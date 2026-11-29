@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { DataProvenance, DtiRiskBand, FindingSeverity, QrScheme, QrServiceCode, RuleCode, VerdictLevel } from '../enums'
 import { decimalString, nonnegativeDecimal } from './decimal'
 import { FinancialHealthRequestSchema } from './profile.dto'
+import { UserFinancialGoalInputSchema, UserLoanAccountInputSchema } from './portfolio.dto'
 import { ProductFreshnessSchema, VerificationReceiptSchema } from './verification.dto'
 
 export const LearningTraceSchema = z.strictObject({
@@ -99,12 +100,15 @@ export const CopilotRichCardSchema = z.discriminatedUnion('kind', [
 ])
 export type CopilotRichCard = z.infer<typeof CopilotRichCardSchema>
 
-export const CopilotActionCardSchema = z.strictObject({
-  kind: z.literal('UPDATE_PROFILE'),
-  values: FinancialHealthRequestSchema.partial(),
+const copilotActionState = {
   confirmationToken: z.string().regex(/^[\w-]{43}$/),
   executedAt: z.iso.datetime().optional(),
-})
+}
+export const CopilotActionCardSchema = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('UPDATE_PROFILE'), values: FinancialHealthRequestSchema.partial(), ...copilotActionState }),
+  z.strictObject({ kind: z.literal('ADD_LOAN_ACCOUNT'), values: UserLoanAccountInputSchema, ...copilotActionState }),
+  z.strictObject({ kind: z.literal('ADD_FINANCIAL_GOAL'), values: UserFinancialGoalInputSchema, ...copilotActionState }),
+])
 export type CopilotActionCard = z.infer<typeof CopilotActionCardSchema>
 
 export const ForensicGuidanceSchema = z.strictObject({
@@ -420,4 +424,4 @@ export const CopilotThreadDetailSchema = CopilotThreadSummarySchema.extend({ mes
   richCards: ForensicGuidanceSchema.shape.richCards, toolTrace: ForensicGuidanceSchema.shape.toolTrace,
   actionCard: CopilotActionCardSchema.optional(),
 })) })
-export const CopilotActionRequestSchema = z.strictObject({ threadId: z.uuid(), confirmationToken: CopilotActionCardSchema.shape.confirmationToken })
+export const CopilotActionRequestSchema = z.strictObject({ threadId: z.uuid(), confirmationToken: copilotActionState.confirmationToken })

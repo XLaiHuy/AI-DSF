@@ -13,6 +13,7 @@ import { z } from 'zod'
 import { maskAccount } from '../../common/pii-masker'
 import { PrismaService } from '../../common/prisma.service'
 import { AiGatewayService } from '../ai-gateway/ai-gateway.service'
+import { ProfileAuthService } from '../profile-auth/profile-auth.service'
 import { extractAuditEvidence, type ForensicExtractionObservation, type Upload } from './forensic-extraction'
 import { buildForensicDossier, buildNarrativeInput, completeNarrativePayment, deterministicNarrative, isGroundedForensicNarrative, mentionsCasePayment } from './forensic-narrative'
 import { evaluateHardRules } from './hard-rules.engine'
@@ -111,6 +112,7 @@ export class ForensicService {
     @Optional() @InjectQueue(communityProposalQueue) private readonly communityQueue?: Queue<CommunityProposal>,
     @Optional() private readonly conversations?: ConversationSessionStore,
     @Optional() private readonly copilotTools?: CopilotToolsService,
+    @Optional() private readonly profiles?: ProfileAuthService,
   ) {}
 
   async screenAudit(fields: ForensicAuditFields, files: readonly Upload[], session?: SessionContext, threadContext?: ConversationThreadContext) {
@@ -430,6 +432,7 @@ export class ForensicService {
   }
 
   private async loadFinancialProfile(session: SessionContext) {
+    if (session.kind === 'user' && this.profiles) return this.profiles.getActiveProfile(session)
     const profile = await this.prisma.financialProfile.findFirst({ where: ownerFilter(session), select: {
       id: true, monthlyIncomeVnd: true, monthlyExpenseVnd: true, existingDebtPaymentVnd: true, liquidSavingsVnd: true,
     } })

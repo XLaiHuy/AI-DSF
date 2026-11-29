@@ -18,6 +18,7 @@ import { RedisService } from '../../common/redis.service'
 import { AiGatewayService } from '../ai-gateway/ai-gateway.service'
 import { normalizeVietnamese } from '../forensic/data/trusted-institutions'
 import { catalogEarlySettlementFeeTiers, classifyProductFreshness, compareCatalogQuality, redemptionFeeTiers, syncProductCatalog } from './product-catalog'
+import { PortfolioService } from '../profile-auth/portfolio.service'
 import { isGroundedSurveyExplanation } from './survey-grounding'
 
 const D = Prisma.Decimal
@@ -154,7 +155,8 @@ function highestScheduledPayment(schedule: readonly { paymentVnd: string }[]) {
 export class SurveyCalcService {
   private readonly logger = new Logger(SurveyCalcService.name)
 
-  constructor(private readonly prisma: PrismaService, private readonly ai: AiGatewayService, @Optional() private readonly redis?: RedisService) {}
+  constructor(private readonly prisma: PrismaService, private readonly ai: AiGatewayService,
+    @Optional() private readonly redis?: RedisService, @Optional() private readonly portfolio?: PortfolioService) {}
 
   async syncTrustedProducts() {
     try {
@@ -225,7 +227,10 @@ export class SurveyCalcService {
 
   private async profile(session: SessionContext) {
     try {
-      return await this.prisma.financialProfile.findUnique({ where: owner(session) })
+      const profile = await this.prisma.financialProfile.findUnique({ where: owner(session) })
+      if (!profile || session.kind !== 'user' || !this.portfolio) return profile
+      const debt = await this.portfolio.trackedDebt(session.userId, profile)
+      return debt.trackedLoanCount ? { ...profile, existingDebtPaymentVnd: new Prisma.Decimal(debt.totalMonthlyDebtVnd) } : profile
     } catch {
       this.logger.warn({ event: 'survey_profile_unavailable' })
       return null
@@ -569,6 +574,8 @@ export class SurveyCalcService {
     })
     if (!terms.success) invalid('Nhập đủ số tiền còn nợ, thời hạn, lãi suất và phí của hợp đồng.')
     if (new D(terms.data.earlySettlementFeePct).gt(100)) invalid('Phí tất toán phải từ 0% đến 100%.')
+    if (terms.data.currentLaterRate && (terms.data.currentLaterRate.afterMonths >= terms.data.remainingTermMonths
+      || new D(terms.data.currentLaterRate.annualRatePct).gt(200))) invalid('Kiểm tra lãi suất và thời điểm hết ưu đãi.')
     const flatBase = terms.data.currentCalcMethod === 'FLAT_RATE' ? terms.data.currentFlatInterestBaseVnd : undefined
     if (flatBase && new D(flatBase).lt(terms.data.remainingPrincipalVnd)) invalid('Số tiền vay ban đầu phải bằng hoặc lớn hơn phần gốc còn nợ.')
     const currentContract: SurveyRefinanceContract = {
@@ -594,7 +601,9 @@ export class SurveyCalcService {
       const newAnnualRatePct = initialRate.toFixed()
       const { verificationReceipt, ...result } = simulateRefinanceBreakEven({
         ...currentContract, newAnnualRatePct, newCalcMethod: calcMethod, newLaterRate,
-        newUpfrontFeeRatePct: product.upfrontFeeRate?.toFixed(), newMonthlyFeeVnd: product.monthlyFeeVnd?.toFixed(),
+        newInterestBasis: InterestBasis.safeParse(product.interestBasis).data,
+        newUpfrontFeeVnd: catalogFees(new D(currentContract.remainingPrincipalVnd), product).total.toFixed(),
+        newMonthlyFeeVnd: product.monthlyFeeVnd?.toFixed(),
       }, { verify: true })
       return [{ institutionId: product.institutionId, offer: {
         ...offerSource(product), newAnnualRatePct, calcMethod, newTermMonths: term, newLaterRate, result,

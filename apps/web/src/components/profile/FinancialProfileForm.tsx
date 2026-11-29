@@ -1,5 +1,6 @@
 'use client'
 
+import { financialProfileDraftTotals } from '@fincopilot/financial-math'
 import {
   FinancialHealthRequestSchema, ProfileCoachResponseSchema, ProfileNaturalRequestSchema, ProfileNaturalResponseSchema,
   type FinancialHealth, type FinancialProfileDto, type ProfileCoachResponse,
@@ -30,25 +31,12 @@ function initialAmounts(profile: FinancialProfileDto | null) {
   return {
     monthlyIncomeVnd: profile?.monthlyIncomeVnd ?? '',
     monthlyExpenseVnd: profile?.monthlyExpenseVnd ?? '',
-    existingDebtPaymentVnd: profile?.existingDebtPaymentVnd ?? '',
+    existingDebtPaymentVnd: profile?.trackedLoanCount ? profile.otherMonthlyDebtVnd ?? '0' : profile?.existingDebtPaymentVnd ?? '',
     liquidSavingsVnd: profile?.liquidSavingsVnd ?? '',
   }
 }
 
-const amountPattern = /^[0-9]{1,16}(?:[.,][0-9]{1,2})?$/
 const selectStyle = 'h-11 w-full rounded-lg border border-input bg-card px-3 text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring'
-
-// Convert decimal currency strings to integer hundredths for exact arithmetic.
-function cents(amount: string) {
-  if (!amountPattern.test(amount)) return null
-  const [whole, fraction = ''] = amount.split(/[.,]/)
-  return BigInt(whole) * 100n + BigInt(fraction.padEnd(2, '0'))
-}
-
-function fixedHundredths(value: bigint) {
-  const absolute = value < 0n ? -value : value
-  return (value < 0n ? '-' : '') + String(absolute / 100n) + '.' + String(absolute % 100n).padStart(2, '0')
-}
 
 export function FinancialProfileForm({
   initial, initialHealth, saved, setSaved,
@@ -75,17 +63,17 @@ export function FinancialProfileForm({
   const [coachRevision, setCoachRevision] = useState(0)
   const busy = saving || parsing || coaching
 
-  const income = cents(amounts.monthlyIncomeVnd)
-  const expense = cents(amounts.monthlyExpenseVnd)
-  const debt = cents(amounts.existingDebtPaymentVnd)
-  const disposable = income !== null && expense !== null && debt !== null ? fixedHundredths(income - expense - debt) : null
-  const draftDti = income !== null && income > 0n && debt !== null
-    ? fixedHundredths((debt * 10_000n + income / 2n) / income).replace('.', ',') + '%' : '—'
-  function parseDraftAmounts() {
+  const tracksLoans = Boolean(initial?.trackedLoanCount)
+  const { debtVnd: debt, disposableVnd: disposable, dtiPct } = financialProfileDraftTotals({
+    incomeVnd: amounts.monthlyIncomeVnd, expenseVnd: amounts.monthlyExpenseVnd, debtVnd: amounts.existingDebtPaymentVnd,
+    trackedDebtVnd: tracksLoans ? initial?.trackedLoanPaymentVnd ?? '0' : undefined,
+  })
+  const draftDti = dtiPct == null ? '—' : dtiPct.replace('.', ',') + '%'
+  function parseDraftAmounts(forCoach = false) {
     return FinancialHealthRequestSchema.safeParse({
       monthlyIncomeVnd: amounts.monthlyIncomeVnd.replace(',', '.') || null,
       monthlyExpenseVnd: amounts.monthlyExpenseVnd.replace(',', '.') || null,
-      existingDebtPaymentVnd: amounts.existingDebtPaymentVnd.replace(',', '.') || null,
+      existingDebtPaymentVnd: forCoach && tracksLoans && debt !== null ? debt : amounts.existingDebtPaymentVnd.replace(',', '.') || null,
       liquidSavingsVnd: amounts.liquidSavingsVnd.replace(',', '.') || null,
     })
   }
@@ -112,9 +100,9 @@ export function FinancialProfileForm({
       const { values } = await apiClient.post('/profile/parse-natural', input.data, { schema: ProfileNaturalResponseSchema })
       const next = { ...amounts }
       for (const [key] of fields) {
-        if (values[key] !== null) next[key] = values[key]
+        if (values[key] !== null && !(tracksLoans && key === 'existingDebtPaymentVnd')) next[key] = values[key]
       }
-      if (Object.values(values).every((value) => value === null)) {
+      if (fields.every(([key]) => values[key] === null || (tracksLoans && key === 'existingDebtPaymentVnd'))) {
         setNaturalError('Chưa nhận ra số tiền. Thử ghi rõ từng khoản hoặc điền vào các ô bên dưới.')
         return
       }
@@ -130,7 +118,7 @@ export function FinancialProfileForm({
   async function requestCoach() {
     if (busy) return
     setCoachError('')
-    const parsed = parseDraftAmounts()
+    const parsed = parseDraftAmounts(true)
     if (!parsed.success) {
       setCoachError('Kiểm tra số tiền trong các ô trước khi xem gợi ý.')
       return
@@ -163,10 +151,13 @@ export function FinancialProfileForm({
     setSaving(true)
     try {
       await queryClient.cancelQueries({ queryKey: profileQuery.queryKey })
-      const result = await apiClient.put('/profile', { ...parsed.data, riskAppetite: risk, primaryGoal: goal }, { schema: profileResponseSchema })
+      const { existingDebtPaymentVnd, ...values } = parsed.data
+      const debts = tracksLoans ? { otherMonthlyDebtVnd: existingDebtPaymentVnd } : { existingDebtPaymentVnd }
+      const result = await apiClient.put('/profile', { ...values, ...debts, riskAppetite: risk, primaryGoal: goal }, { schema: profileResponseSchema })
       setAmounts(initialAmounts(result.profile))
       setHealth(result.health ?? null)
       queryClient.setQueryData(profileQuery.queryKey, result)
+      if (initial?.userId) void queryClient.invalidateQueries({ queryKey: ['portfolio', initial.userId] })
       setSaved(true)
     } catch (cause) {
       setError(requestError(cause, 'Chưa lưu được hồ sơ. Vui lòng thử lại.'))
@@ -202,11 +193,12 @@ export function FinancialProfileForm({
           <fieldset disabled={busy} className="grid gap-4 sm:grid-cols-2">
             {fields.map(([key, title]) => (
               <div key={key} className="grid min-w-0 gap-2">
-                <Label htmlFor={key}>{title} (VNĐ)</Label>
+                <Label htmlFor={key}>{tracksLoans && key === 'existingDebtPaymentVnd' ? 'Trả nợ ngoài Sổ vay mỗi tháng' : title} (VNĐ)</Label>
                 <MoneyInput id={key} name={key} className="font-numeric h-11" value={amounts[key]}
                   onAmountChange={(value) => changeAmounts({ ...amounts, [key]: value })} />
               </div>
             ))}
+            {tracksLoans && <p className="text-xs text-muted-foreground sm:col-span-2">Sổ vay tự cộng {formatVnd(initial?.trackedLoanPaymentVnd)} vào nghĩa vụ mỗi tháng.</p>}
             <div className="grid gap-2">
               <Label htmlFor="risk-appetite">Mức ưu tiên an toàn tài chính</Label>
               <select id="risk-appetite" value={risk} className={selectStyle} onChange={(event) => {

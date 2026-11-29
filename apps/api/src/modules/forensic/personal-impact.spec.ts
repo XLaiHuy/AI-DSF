@@ -61,6 +61,7 @@ describe('personal impact', () => {
       existingDebtPaymentVnd: new Prisma.Decimal(profile.existingDebtPaymentVnd),
       liquidSavingsVnd: new Prisma.Decimal(profile.liquidSavingsVnd),
       riskAppetite: 'BALANCED', primaryGoal: 'BORROW_SAFE', memoryEnabled: true, createdAt: new Date(), updatedAt: new Date(),
+      otherMonthlyDebtVnd: null, proactiveAlertsEnabled: true, dismissedAlertKeys: [],
     })
     const create = vi.spyOn(prisma.forensicAudit, 'create').mockResolvedValue({} as Awaited<ReturnType<typeof prisma.forensicAudit.create>>)
     const config = new ConfigService()

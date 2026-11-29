@@ -22,11 +22,33 @@ export function loanRepaymentHeadroom(income: Decimal.Value, expenses: Decimal.V
   }
 }
 
+export function financialProfileDraftTotals(input: {
+  incomeVnd: string; expenseVnd: string; debtVnd: string; trackedDebtVnd?: string
+}) {
+  const amount = (value: string) => /^[0-9]{1,16}(?:[.,][0-9]{1,2})?$/.test(value) ? new Decimal(value.replace(',', '.')) : null
+  const income = amount(input.incomeVnd)
+  const expense = amount(input.expenseVnd)
+  const otherDebt = amount(input.debtVnd || (input.trackedDebtVnd == null ? '' : '0'))
+  const debt = otherDebt?.add(input.trackedDebtVnd ?? 0)
+  return {
+    debtVnd: debt?.toFixed(2) ?? null,
+    disposableVnd: income && expense && debt ? income.sub(expense).sub(debt).toFixed(2) : null,
+    dtiPct: income?.gt(0) && debt ? debt.mul(100).div(income).toFixed(2) : null,
+  }
+}
+
 export type EarlySettlementFeeTier = { throughMonths: number; ratePct: Decimal.Value }
 
-export function resolveEarlySettlementFeePct(elapsedMonths: number, tiers?: readonly EarlySettlementFeeTier[], fallbackPct: Decimal.Value = '0') {
-  if (!Number.isSafeInteger(elapsedMonths) || elapsedMonths < 0) throw new RangeError('Invalid elapsed months')
-  return new Decimal(tiers?.find(tier => elapsedMonths <= tier.throughMonths)?.ratePct ?? fallbackPct).toFixed()
+export function resolveEarlySettlementFeePct(elapsedMonths: number, tiers?: readonly EarlySettlementFeeTier[],
+  fallbackPct: Decimal.Value = '0', monthOffset = 0) {
+  if ([elapsedMonths, monthOffset].some(month => !Number.isSafeInteger(month) || month < 0)) throw new RangeError('Invalid elapsed months')
+  return new Decimal(tiers?.find(tier => elapsedMonths + monthOffset <= tier.throughMonths)?.ratePct ?? fallbackPct).toFixed()
+}
+
+export function resolvePrepaymentFeeVnd(principalVnd: Decimal.Value, ratePct: Decimal.Value, minFeeVnd: Decimal.Value = '0') {
+  const principal = new Decimal(principalVnd)
+  if (principal.lte(0)) return '0'
+  return money(Decimal.max(minFeeVnd, principal.mul(ratePct).div(100)))
 }
 
 export function loanRateRequiresAnomalyReview(institutionType: string, ratePct: Decimal.Value, period: 'YEAR' | 'MONTH' = 'YEAR',
@@ -64,7 +86,7 @@ export function decliningPrincipalLoan(principal: Decimal.Value, annualRatePct: 
 export function amortizeLoan(
   principal: Decimal.Value, annualRatePct: Decimal.Value, termMonths: number,
   method: 'REDUCING_BALANCE' | 'DECLINING_PRINCIPAL' | 'FLAT_RATE',
-  options: { monthlyFeeVnd?: Decimal.Value; flatInterestBaseVnd?: Decimal.Value; laterRate?: { afterMonths: number; annualRatePct: Decimal.Value }; interestBasis?: InterestBasis; disbursementDate?: string; firstPaymentDate?: string; gracePeriodMonths?: number } = {},
+  options: { monthlyFeeVnd?: Decimal.Value; flatInterestBaseVnd?: Decimal.Value; laterRate?: { afterMonths: number; annualRatePct: Decimal.Value }; interestBasis?: InterestBasis; disbursementDate?: string; firstPaymentDate?: string; paymentDay?: number; gracePeriodMonths?: number } = {},
 ): LoanCalculation {
   const principalInput = new Decimal(principal)
   const annualRateInput = new Decimal(annualRatePct)
@@ -81,8 +103,11 @@ export function amortizeLoan(
     throw new RangeError('Loan amortisation inputs are outside the supported range')
   }
   const interestBasis = options.interestBasis ?? 'MONTHLY_12'
-  if (interestBasis !== 'ACTUAL_365' && options.firstPaymentDate != null) {
+  if (interestBasis !== 'ACTUAL_365' && (options.firstPaymentDate != null || options.paymentDay != null)) {
     throw new RangeError('Custom first payment date is only supported for Actual/365')
+  }
+  if (options.paymentDay != null && (!Number.isInteger(options.paymentDay) || options.paymentDay < 1 || options.paymentDay > 31)) {
+    throw new RangeError('Invalid payment day')
   }
   const disbursementDate = interestBasis === 'ACTUAL_365' ? parseDate(options.disbursementDate) : undefined
   const firstPaymentDate = interestBasis === 'ACTUAL_365' && options.firstPaymentDate != null
@@ -96,7 +121,10 @@ export function amortizeLoan(
   }
   const dueDateForMonth = (month: number) => {
     if (month === 0) return disbursementDate!
-    return firstPaymentDate ? addMonthsClamped(firstPaymentDate, month - 1) : addMonthsClamped(disbursementDate!, month)
+    if (month === 1 && firstPaymentDate) return firstPaymentDate
+    return firstPaymentDate
+      ? addMonthsClamped(firstPaymentDate, month - 1, options.paymentDay)
+      : addMonthsClamped(disbursementDate!, month, options.paymentDay)
   }
   const original = new Decimal(money(principal))
   const monthlyFee = new Decimal(money(options.monthlyFeeVnd ?? 0))
@@ -151,12 +179,18 @@ export type RefinanceInput = {
   remainingTermMonths: number
   currentAnnualRatePct: Decimal.Value
   currentCalcMethod?: Parameters<typeof amortizeLoan>[3]
+  currentInterestBasis?: InterestBasis
+  comparisonDate?: string
   currentMonthlyFeeVnd?: Decimal.Value
   currentFlatInterestBaseVnd?: Decimal.Value
+  currentLaterRate?: NonNullable<Parameters<typeof amortizeLoan>[4]>['laterRate']
   earlySettlementFeePct: Decimal.Value
+  minPrepaymentFeeVnd?: Decimal.Value
   newAnnualRatePct: Decimal.Value
   newCalcMethod?: Exclude<Parameters<typeof amortizeLoan>[3], 'FLAT_RATE'>
+  newInterestBasis?: InterestBasis
   newUpfrontFeeRatePct?: Decimal.Value
+  newUpfrontFeeVnd?: Decimal.Value
   newMonthlyFeeVnd?: Decimal.Value
   newTermMonths?: number
   newLaterRate?: NonNullable<Parameters<typeof amortizeLoan>[4]>['laterRate']
@@ -166,7 +200,8 @@ export function simulateRefinanceBreakEven(input: RefinanceInput, options?: { ve
   const { remainingTermMonths, earlySettlementFeePct, newUpfrontFeeRatePct = '0', newTermMonths = remainingTermMonths } = input
   const principal = new Decimal(money(input.remainingPrincipalVnd))
   const decimals = [input.currentAnnualRatePct, input.newAnnualRatePct, earlySettlementFeePct, newUpfrontFeeRatePct,
-    input.currentMonthlyFeeVnd ?? '0', input.newMonthlyFeeVnd ?? '0', input.newLaterRate?.annualRatePct ?? '0'].map((value) => new Decimal(value))
+    input.currentMonthlyFeeVnd ?? '0', input.newMonthlyFeeVnd ?? '0', input.newLaterRate?.annualRatePct ?? '0',
+    input.newUpfrontFeeVnd ?? '0', input.minPrepaymentFeeVnd ?? '0'].map((value) => new Decimal(value))
   const flatBase = new Decimal(money(input.currentFlatInterestBaseVnd ?? principal))
   const horizon = Math.max(remainingTermMonths, newTermMonths)
   if (!principal.isFinite() || !principal.gt(0) || !flatBase.isFinite() || flatBase.lt(principal) || decimals.some((value) => !value.isFinite() || value.lt(0))
@@ -174,14 +209,17 @@ export function simulateRefinanceBreakEven(input: RefinanceInput, options?: { ve
     throw new RangeError('Thông số khoản vay ngoài phạm vi tính toán.')
   }
 
+  const comparisonDate = input.comparisonDate ?? portfolioToday()
   const current = amortizeLoan(principal, input.currentAnnualRatePct, remainingTermMonths, input.currentCalcMethod ?? 'REDUCING_BALANCE', {
-    monthlyFeeVnd: input.currentMonthlyFeeVnd, flatInterestBaseVnd: flatBase,
+    monthlyFeeVnd: input.currentMonthlyFeeVnd, flatInterestBaseVnd: flatBase, laterRate: input.currentLaterRate,
+    disbursementDate: comparisonDate, interestBasis: input.currentInterestBasis,
   })
   const next = amortizeLoan(principal, input.newAnnualRatePct, newTermMonths, input.newCalcMethod ?? 'REDUCING_BALANCE', {
     monthlyFeeVnd: input.newMonthlyFeeVnd, laterRate: input.newLaterRate,
+    disbursementDate: comparisonDate, interestBasis: input.newInterestBasis,
   })
-  const earlyPenalty = new Decimal(money(principal.mul(earlySettlementFeePct).div(100)))
-  const newUpfrontFee = new Decimal(money(principal.mul(newUpfrontFeeRatePct).div(100)))
+  const earlyPenalty = new Decimal(resolvePrepaymentFeeVnd(principal, earlySettlementFeePct, input.minPrepaymentFeeVnd))
+  const newUpfrontFee = new Decimal(money(principal.mul(newUpfrontFeeRatePct).div(100).add(input.newUpfrontFeeVnd ?? 0)))
   const switchCost = earlyPenalty.add(newUpfrontFee)
   const netSavings = new Decimal(current.totalPayableVnd).sub(next.totalPayableVnd).sub(switchCost)
   const interval = horizon <= 35 ? 1 : 12 * Math.ceil(horizon / (12 * 33))
@@ -206,8 +244,265 @@ export function simulateRefinanceBreakEven(input: RefinanceInput, options?: { ve
     newMonthlyPaymentVnd: next.monthlyPaymentVnd, newTotalPayableVnd: next.totalPayableVnd,
     monthlySavingsVnd: money(new Decimal(current.monthlyPaymentVnd).sub(next.monthlyPaymentVnd)),
     breakEvenMonth, netSavingsVnd: money(netSavings), recommendation, comparisonPoints,
+    ...(input.currentCalcMethod === 'FLAT_RATE' && { settlementNote:
+      'Khoản vay tính lãi phẳng có thể có số tiền tất toán riêng. Hãy xin xác nhận dư nợ, lãi còn phải trả và phí tất toán tại ngày chuyển khoản vay.' }),
   } as const
   return { ...result, ...(options?.verify && { verificationReceipt: verifyRefinanceCalculation(principal, current, next, result) }) }
+}
+
+export type PortfolioLoan = {
+  id: string
+  remainingPrincipalVnd: Decimal.Value
+  remainingTermMonths: number
+  elapsedMonths?: number
+  disbursementDate?: string | null
+  annualRatePct: Decimal.Value
+  rateType: 'FIXED' | 'FLOATING' | 'PROMO_THEN_FLOATING'
+  promoRemainingMonths?: number | null
+  postPromoAnnualRatePct?: Decimal.Value | null
+  calcMethod: Parameters<typeof amortizeLoan>[3]
+  flatInterestBaseVnd?: Decimal.Value | null
+  interestBasis: InterestBasis
+  monthlyFeeVnd?: Decimal.Value
+  earlySettlementFeePct?: Decimal.Value
+  earlySettlementFeeTiers?: readonly EarlySettlementFeeTier[] | null
+  minPrepaymentFeeVnd?: Decimal.Value
+  nextPaymentDay?: number | null
+}
+
+const vietnamDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh', year: 'numeric', month: '2-digit', day: '2-digit' })
+const portfolioToday = () => vietnamDate.format(new Date())
+
+export function schedulePortfolioLoan(loan: PortfolioLoan, rateShockPct: Decimal.Value = '0', asOf = portfolioToday()) {
+  const shock = new Decimal(rateShockPct)
+  const promo = loan.promoRemainingMonths
+  const expired = loan.rateType === 'PROMO_THEN_FLOATING' && promo === 0
+  const isFloating = loan.rateType === 'FLOATING' || expired
+  const currentRate = expired ? loan.postPromoAnnualRatePct ?? loan.annualRatePct : loan.annualRatePct
+  const initialRate = isFloating ? Decimal.max(0, new Decimal(currentRate).add(shock)) : currentRate
+  const laterRate = loan.rateType === 'PROMO_THEN_FLOATING' && promo != null && promo > 0 && promo < loan.remainingTermMonths && loan.postPromoAnnualRatePct != null
+    ? { afterMonths: promo, annualRatePct: Decimal.max(0, new Decimal(loan.postPromoAnnualRatePct).add(shock)) } : undefined
+  let timing: Parameters<typeof amortizeLoan>[4] = { interestBasis: loan.interestBasis }
+  if (loan.interestBasis === 'ACTUAL_365') {
+    const today = parseDate(asOf)
+    const disbursed = loan.disbursementDate ? parseDate(loan.disbursementDate) : null
+    const paymentDay = loan.nextPaymentDay ?? disbursed?.getUTCDate()
+    const elapsed = loan.elapsedMonths ?? 0
+    const lastPayment = disbursed ? addMonthsClamped(disbursed, elapsed, elapsed ? paymentDay : undefined) : null
+    const nextFromContract = lastPayment ? addMonthsClamped(lastPayment, 1, paymentDay) : null
+    if (lastPayment && nextFromContract && nextFromContract >= today) {
+      timing = { ...timing, disbursementDate: formatDate(lastPayment), firstPaymentDate: formatDate(nextFromContract), paymentDay }
+    } else {
+      const inMonth = addMonthsClamped(today, 0, paymentDay)
+      const next = inMonth > today ? inMonth : addMonthsClamped(today, 1, paymentDay)
+      timing = { ...timing, disbursementDate: formatDate(today), firstPaymentDate: formatDate(next), paymentDay }
+    }
+  }
+  const flatInterestBaseVnd = loan.calcMethod === 'FLAT_RATE' ? loan.flatInterestBaseVnd
+    ?? new Decimal(loan.remainingPrincipalVnd).mul(loan.remainingTermMonths + (loan.elapsedMonths ?? 0)).div(loan.remainingTermMonths) : undefined
+  return amortizeLoan(loan.remainingPrincipalVnd, initialRate, loan.remainingTermMonths, loan.calcMethod,
+    { ...timing, laterRate, flatInterestBaseVnd, monthlyFeeVnd: loan.monthlyFeeVnd })
+}
+
+export function portfolioDebtTotals(loans: readonly PortfolioLoan[], otherDebtVnd: Decimal.Value = '0', asOf = portfolioToday()) {
+  const loanDebt = loans.reduce((sum, loan) => sum.add(schedulePortfolioLoan(loan, 0, asOf).monthlyPaymentVnd), new Decimal(0))
+  return { loanMonthlyDebtVnd: loanDebt.toFixed(), otherMonthlyDebtVnd: new Decimal(otherDebtVnd).toFixed(),
+    totalMonthlyDebtVnd: loanDebt.add(otherDebtVnd).toFixed() }
+}
+
+export function portfolioRatePaymentDelta(loan: PortfolioLoan, rateShockPct: Decimal.Value, asOf = portfolioToday()) {
+  const current = schedulePortfolioLoan(loan, 0, asOf).schedule
+  const stressed = schedulePortfolioLoan(loan, rateShockPct, asOf).schedule
+  const month = loan.rateType === 'PROMO_THEN_FLOATING' ? loan.promoRemainingMonths ?? 0 : 0
+  return month >= current.length ? '0' : money(new Decimal(stressed[month].paymentVnd).sub(current[month].paymentVnd))
+}
+
+export function portfolioPromoPaymentDelta(loan: PortfolioLoan, asOf = portfolioToday()) {
+  const schedule = schedulePortfolioLoan(loan, 0, asOf).schedule
+  const month = loan.promoRemainingMonths ?? 0
+  return !month || month >= schedule.length ? '0' : money(new Decimal(schedule[month].paymentVnd).sub(schedule[month - 1].paymentVnd))
+}
+
+type PortfolioProfile = {
+  monthlyIncomeVnd?: Decimal.Value | null
+  monthlyExpenseVnd?: Decimal.Value | null
+  liquidSavingsVnd?: Decimal.Value | null
+  otherMonthlyDebtVnd?: Decimal.Value | null
+}
+
+export function simulatePortfolioStress(profile: PortfolioProfile, loans: readonly PortfolioLoan[],
+  { rateShockPct, incomeDropPct, asOf = portfolioToday() }: { rateShockPct: Decimal.Value; incomeDropPct: Decimal.Value; asOf?: string }) {
+  const incomeDrop = new Decimal(incomeDropPct)
+  if (!incomeDrop.isFinite() || incomeDrop.lt(0) || incomeDrop.gt(100)) throw new RangeError('Invalid income shock')
+  const other = new Decimal(profile.otherMonthlyDebtVnd ?? 0)
+  const current = portfolioDebtTotals(loans, other, asOf)
+  const schedules = loans.map(loan => schedulePortfolioLoan(loan, rateShockPct, asOf).schedule)
+  const horizon = Math.max(1, ...schedules.map(schedule => schedule.length))
+  const stressedByMonth = Array.from({ length: horizon }, (_, month) =>
+    schedules.reduce((sum, schedule) => sum.add(schedule[month]?.paymentVnd ?? 0), other))
+  const peak = Decimal.max(...stressedByMonth)
+  const commitments = profile.monthlyExpenseVnd == null ? null : peak.add(profile.monthlyExpenseVnd)
+  const disposable = profile.monthlyExpenseVnd != null && profile.monthlyIncomeVnd != null
+    ? new Decimal(profile.monthlyIncomeVnd).mul(new Decimal(1).sub(incomeDrop.div(100)))
+      .sub(profile.monthlyExpenseVnd).sub(stressedByMonth[0]) : null
+  return {
+    currentMonthlyDebtVnd: current.totalMonthlyDebtVnd,
+    stressedCurrentMonthlyDebtVnd: stressedByMonth[0].toFixed(), stressedPeakDebtVnd: peak.toFixed(),
+    stressedMonthlyDisposableVnd: disposable?.toFixed() ?? null,
+    jobLossRunwayMonths: commitments?.gt(0) && profile.liquidSavingsVnd != null
+      ? new Decimal(profile.liquidSavingsVnd).div(commitments).toFixed(2) : null,
+  }
+}
+
+function payoffRows(loan: PortfolioLoan, asOf: string) {
+  const schedule = schedulePortfolioLoan(loan, 0, asOf).schedule
+  const end = schedule.findIndex(row => row.remainingBalanceVnd === '0')
+  return (end < 0 ? schedule : schedule.slice(0, end + 1)).map(row => {
+    const rate = loan.rateType === 'PROMO_THEN_FLOATING' && row.month > (loan.promoRemainingMonths ?? Infinity)
+      ? loan.postPromoAnnualRatePct ?? loan.annualRatePct : loan.annualRatePct
+    const fee = new Decimal(row.feeVnd ?? 0)
+    const payment = new Decimal(row.paymentVnd)
+    return {
+      payment, paymentAfterFee: payment.sub(fee), principal: new Decimal(row.principalVnd), fee,
+      rate: new Decimal(rate).mul(row.interestDays ?? 1).div(row.interestDays == null ? 1200 : 36500),
+      flatInterest: loan.calcMethod === 'FLAT_RATE' ? new Decimal(row.interestVnd) : undefined,
+    }
+  })
+}
+
+type PayoffPlan = { loan: PortfolioLoan; rows: ReturnType<typeof payoffRows>; balance: Decimal }
+type PayoffCost = { interest: Decimal; fees: Decimal }
+type PayoffAccount = PayoffPlan & { scheduleType: number; future: PayoffCost }
+
+function scheduledDue(account: PayoffPlan, balance: Decimal, index: number) {
+  const row = account.rows[index]
+  const interest = row.flatInterest ?? balance.mul(row.rate).toDecimalPlaces(0)
+  const expectedPrincipal = account.loan.calcMethod === 'REDUCING_BALANCE' ? row.paymentAfterFee.sub(interest) : row.principal
+  const principal = index === account.rows.length - 1 ? balance : Decimal.min(balance, Decimal.max(0, expectedPrincipal))
+  return { principal, interest, fee: row.fee }
+}
+
+function futureCost(account: PayoffPlan, balance: Decimal, from: number): PayoffCost {
+  let interest = new Decimal(0)
+  let index = from
+  const { rows, loan } = account
+  const annuity = loan.calcMethod === 'REDUCING_BALANCE'
+  while (index < rows.length && balance.gt(0)) {
+    const row = rows[index++]
+    const accrued = row.flatInterest ?? balance.mul(row.rate).toDecimalPlaces(0)
+    interest = interest.add(accrued)
+    const principal = annuity ? row.paymentAfterFee.sub(accrued) : row.principal
+    if (principal.gte(balance)) break
+    if (principal.gt(0)) balance = balance.sub(principal)
+  }
+  return { interest, fees: rows[0].fee.mul(index - from) }
+}
+
+function prepayment(account: PayoffAccount, budget: Decimal, month: number, projections: Map<string, PayoffCost>) {
+  const { loan, balance } = account
+  if (balance.isZero() || budget.lte(0)) return
+  const rate = resolveEarlySettlementFeePct(loan.elapsedMonths ?? 0, loan.earlySettlementFeeTiers ?? undefined, loan.earlySettlementFeePct, month)
+  const minimum = new Decimal(money(loan.minPrepaymentFeeVnd ?? 0))
+  const bound = Decimal.min(balance, budget.div(new Decimal(rate).div(100).add(1)), budget.sub(minimum)).floor()
+  const upper = Decimal.min(balance, bound.add(1))
+  const penalty = (principal: Decimal) => new Decimal(resolvePrepaymentFeeVnd(principal, rate, minimum))
+  const principal = upper.add(penalty(upper)).lte(budget) ? upper : bound
+  if (principal.lte(0)) return
+  if (loan.calcMethod === 'FLAT_RATE' && !principal.eq(balance)) return
+  const fee = penalty(principal)
+  const nextBalance = balance.sub(principal)
+  const key = `${account.scheduleType}:${nextBalance.toFixed()}`
+  let updated = projections.get(key)
+  if (!updated) {
+    updated = futureCost(account, nextBalance, month)
+    projections.set(key, updated)
+  }
+  const interestSaved = account.future.interest.sub(updated.interest)
+  const netSaved = interestSaved.sub(fee).add(account.future.fees).sub(updated.fees)
+  if (netSaved.lt(0)) return
+  return { principal, fee, updated, annualNetRate: netSaved.div(principal).mul(1200).div(account.rows.length - month) }
+}
+
+function payoffResult(months: number, interest: Decimal, fees: Decimal, principal: Decimal,
+  paidOff: { id: string; month: number }[]) {
+  return { months, totalInterestVnd: money(interest), totalFeesVnd: money(fees),
+    totalPaidVnd: money(principal.add(interest).add(fees)), paidOff }
+}
+
+function acceleratePayoff(plans: readonly PayoffAccount[], extra: Decimal, strategy: 'avalanche' | 'snowball') {
+  const accounts = plans.map(account => ({ ...account }))
+  const principal = accounts.reduce((sum, account) => sum.add(account.balance), new Decimal(0))
+  const paidOff: { id: string; month: number }[] = []
+  let interest = new Decimal(0)
+  let fees = new Decimal(0)
+  let months = 0
+  const horizon = Math.max(0, ...accounts.map(account => account.rows.length))
+  for (let month = 1; month <= horizon && paidOff.length < accounts.length; month += 1) {
+    const active = accounts.filter(account => account.balance.gt(0))
+    let freed = new Decimal(0)
+    for (const account of accounts) {
+      const { balance, rows } = account
+      const row = rows[month - 1]
+      if (balance.isZero()) {
+        freed = freed.add((row ?? rows.at(-1))?.payment ?? 0)
+        continue
+      }
+      const due = scheduledDue(account, balance, month - 1)
+      interest = interest.add(due.interest)
+      fees = fees.add(due.fee)
+      freed = freed.add(Decimal.max(0, row.payment.sub(due.principal).sub(due.interest).sub(due.fee)))
+      account.balance = balance.sub(due.principal)
+      account.future = { interest: account.future.interest.sub(due.interest), fees: account.future.fees.sub(due.fee) }
+    }
+    const available = extra.add(freed)
+    let budget = available
+    const projections = new Map<string, PayoffCost>()
+    const stableOrder = (a: PayoffAccount, b: PayoffAccount) => a.loan.id.localeCompare(b.loan.id)
+    const rank = strategy === 'snowball'
+      ? active.sort((a, b) => a.balance.cmp(b.balance) || stableOrder(a, b)).map(account => ({ account, offer: undefined }))
+      : active.flatMap(account => {
+        const offer = prepayment(account, available, month, projections)
+        return offer ? [{ account, offer }] : []
+      }).sort((a, b) => b.offer.annualNetRate.cmp(a.offer.annualNetRate) || stableOrder(a.account, b.account))
+    for (const { account, offer } of rank) {
+      if (budget.lte(0)) break
+      const selected = offer && budget.eq(available) ? offer : prepayment(account, budget, month, projections)
+      if (!selected) continue
+      budget = budget.sub(selected.principal).sub(selected.fee)
+      fees = fees.add(selected.fee)
+      account.balance = account.balance.sub(selected.principal)
+      account.future = selected.updated
+    }
+    for (const account of active) if (account.balance.isZero()) paidOff.push({ id: account.loan.id, month })
+    months = month
+  }
+  return payoffResult(months, interest, fees, principal, paidOff)
+}
+
+export function simulateDebtPayoffStrategies(loans: readonly PortfolioLoan[], extraMonthlyBudgetVnd: Decimal.Value, asOf = portfolioToday()) {
+  const extra = new Decimal(money(extraMonthlyBudgetVnd))
+  if (!extra.isFinite() || extra.lt(0)) throw new RangeError('Invalid extra monthly debt budget')
+  const schedules = new Map<string, number>()
+  const plans = loans.map(loan => {
+    const plan = { loan, rows: payoffRows(loan, asOf), balance: new Decimal(money(loan.remainingPrincipalVnd)) }
+    const signature = JSON.stringify([loan.calcMethod, plan.rows])
+    const scheduleType = schedules.get(signature) ?? schedules.size
+    schedules.set(signature, scheduleType)
+    return { ...plan, scheduleType, future: futureCost(plan, plan.balance, 0) }
+  })
+  const payoffOrder = plans.map(plan => ({ id: plan.loan.id, month: plan.rows.length }))
+    .sort((a, b) => a.month - b.month || a.id.localeCompare(b.id))
+  const principal = plans.reduce((sum, account) => sum.add(account.balance), new Decimal(0))
+  const totals = plans.reduce((total, account) => {
+    const cost = account.future
+    return { interest: total.interest.add(cost.interest), fees: total.fees.add(cost.fees) }
+  }, { interest: new Decimal(0), fees: new Decimal(0) })
+  const baseline = payoffResult(payoffOrder.at(-1)?.month ?? 0, totals.interest, totals.fees, principal, payoffOrder)
+  return { baseline,
+    avalanche: extra.isZero() ? baseline : acceleratePayoff(plans, extra, 'avalanche'),
+    snowball: extra.isZero() ? baseline : acceleratePayoff(plans, extra, 'snowball'),
+    flatRateLoanIds: loans.filter(loan => loan.calcMethod === 'FLAT_RATE').map(loan => loan.id),
+  }
 }
 
 function scheduledPayment(balance: Decimal, monthlyRate: Decimal, months: number) {
@@ -224,8 +519,7 @@ function parseDate(value?: string, errorMessage = 'Actual/365 calculations requi
 }
 
 function formatDate(date: Date) { return date.toISOString().slice(0, 10) }
-function addMonthsClamped(base: Date, months: number) {
-  const day = base.getUTCDate()
+function addMonthsClamped(base: Date, months: number, day = base.getUTCDate()) {
   const result = new Date(Date.UTC(base.getUTCFullYear(), base.getUTCMonth() + months, 1))
   const lastDay = new Date(Date.UTC(result.getUTCFullYear(), result.getUTCMonth() + 1, 0)).getUTCDate()
   result.setUTCDate(Math.min(day, lastDay))

@@ -121,6 +121,18 @@ describe('Verified Copilot tools', () => {
     expect(maskForensicText(evidence, true)).toBe('Chuyển khoản MB [ĐÃ CHE], ACB [ĐÃ CHE]. CMND [ĐÃ CHE]. Gọi [ĐÃ CHE], mã gửi về máy là [ĐÃ CHE].')
   })
 
+  it('offers to record an existing loan or an explicit savings goal only for the speaker', () => {
+    const record = 'Thêm khoản vay vào Sổ vay, mình đang nợ 60tr ở BIDV, còn 12 tháng, lãi 9%/năm'
+    expect(proposeCopilotAction(record)).toMatchObject({ kind: 'ADD_LOAN_ACCOUNT', values: {
+      institutionName: 'BIDV', remainingPrincipalVnd: '60000000', remainingTermMonths: 12, annualRatePct: '9',
+    } })
+    expect(proposeCopilotAction(record.replace('mình đang nợ', 'em trai mình đang nợ'))).toBeUndefined()
+    expect(proposeCopilotAction(record.replace('mình đang nợ', 'mình định vay'))).toBeUndefined()
+    expect(proposeCopilotAction('Lưu mục tiêu mua nhà, muốn có 2 tỏi rưỡi trong 3 năm')).toMatchObject({
+      kind: 'ADD_FINANCIAL_GOAL', values: { goalType: 'HOME', targetAmountVnd: '2500000000', targetMonths: 36 },
+    })
+  })
+
   it('never compares an embedding from a different model', () => {
     const vector = Array.from({ length: 256 }, (_, index) => Number(index === 0))
     const rows = [{ id: 'wrong', summaryText: 'Mục tiêu nhà ở', embeddingJson: vector, embeddingModel: 'other' },

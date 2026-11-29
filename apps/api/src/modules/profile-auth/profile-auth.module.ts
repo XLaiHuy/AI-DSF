@@ -6,6 +6,8 @@ import { OAuthService } from './oauth.service'
 import { ProfileAuthController, PublicAvatarController } from './profile-auth.controller'
 import { ProfileAuthService } from './profile-auth.service'
 import { ProfileCopilotController } from './profile-copilot.controller'
+import { PortfolioController } from './portfolio.controller'
+import { PortfolioService } from './portfolio.service'
 
 @Global()
 @Module({
@@ -13,8 +15,8 @@ import { ProfileCopilotController } from './profile-copilot.controller'
     inject: [ConfigService],
     useFactory: (config: ConfigService) => ({ secret: config.getOrThrow<string>('JWT_SECRET') }),
   })],
-  controllers: [PublicAvatarController, ProfileAuthController, ProfileCopilotController],
-  providers: [ProfileAuthService, OAuthService, GuestSessionGuard],
-  exports: [ProfileAuthService, GuestSessionGuard, JwtModule],
+  controllers: [PublicAvatarController, ProfileAuthController, ProfileCopilotController, PortfolioController],
+  providers: [ProfileAuthService, OAuthService, GuestSessionGuard, PortfolioService],
+  exports: [ProfileAuthService, GuestSessionGuard, JwtModule, PortfolioService],
 })
 export class ProfileAuthModule {}

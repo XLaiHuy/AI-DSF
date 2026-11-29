@@ -1,6 +1,6 @@
 import sharp from 'sharp'
 import { randomUUID } from 'node:crypto'
-import { BadRequestException, ConflictException, Injectable, UnauthorizedException } from '@nestjs/common'
+import { BadRequestException, ConflictException, Injectable, Optional, UnauthorizedException } from '@nestjs/common'
 import { Prisma, type FinancialProfile } from '@prisma/client'
 import {
   AuthProvider, FinancialProfileSchema, UserRole, type AuthLogin, type AuthRegister, type AuthSessionResponse,
@@ -9,12 +9,13 @@ import {
 import { PrismaService } from '../../common/prisma.service'
 import type { OAuthIdentity } from './oauth.service'
 import { hashPassword, verifyPassword } from './password'
+import { PortfolioService } from './portfolio.service'
 
 const publicUser = { id: true, email: true, fullName: true, authProvider: true, role: true, avatarUpdatedAt: true } satisfies Prisma.UserSelect
 type UserDetails = Prisma.UserGetPayload<{ select: typeof publicUser }>
 type SessionUser = Extract<AuthSessionResponse, { kind: 'user' }>['user']
 
-const moneyFields = ['monthlyIncomeVnd', 'monthlyExpenseVnd', 'existingDebtPaymentVnd', 'liquidSavingsVnd'] as const
+const moneyFields = ['monthlyIncomeVnd', 'monthlyExpenseVnd', 'existingDebtPaymentVnd', 'liquidSavingsVnd', 'otherMonthlyDebtVnd'] as const
 
 function profileOwner(session: SessionContext) {
   return session.kind === 'user' ? { userId: session.userId } : { guestSessionId: session.guestSessionId }
@@ -28,13 +29,18 @@ function serializeUser(user: UserDetails): SessionUser {
   }
 }
 
-function serializeProfile(profile: FinancialProfile): FinancialProfileDto {
+function serializeProfile(profile: FinancialProfile, debt?: Awaited<ReturnType<PortfolioService['trackedDebt']>>): FinancialProfileDto {
   return FinancialProfileSchema.parse({
     id: profile.id,
     userId: profile.userId,
     monthlyIncomeVnd: profile.monthlyIncomeVnd?.toFixed() ?? null,
     monthlyExpenseVnd: profile.monthlyExpenseVnd?.toFixed() ?? null,
-    existingDebtPaymentVnd: profile.existingDebtPaymentVnd?.toFixed() ?? null,
+    existingDebtPaymentVnd: debt?.trackedLoanCount ? debt.totalMonthlyDebtVnd : profile.existingDebtPaymentVnd?.toFixed() ?? null,
+    ...(debt?.trackedLoanCount && { trackedLoanCount: debt.trackedLoanCount, trackedLoanPaymentVnd: debt.loanMonthlyDebtVnd }),
+    ...(profile.userId && {
+      otherMonthlyDebtVnd: profile.otherMonthlyDebtVnd?.toFixed(),
+      proactiveAlertsEnabled: profile.proactiveAlertsEnabled,
+    }),
     liquidSavingsVnd: profile.liquidSavingsVnd?.toFixed() ?? null,
     riskAppetite: profile.riskAppetite,
     primaryGoal: profile.primaryGoal,
@@ -47,11 +53,16 @@ function prismaError(error: unknown, code: string): boolean {
 
 @Injectable()
 export class ProfileAuthService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService, @Optional() private readonly portfolio?: PortfolioService) {}
+
+  private async serializeActiveProfile(profile: FinancialProfile, db: Prisma.TransactionClient = this.prisma) {
+    const debt = profile.userId ? await this.portfolio?.trackedDebt(profile.userId, profile, db) : undefined
+    return serializeProfile(profile, debt)
+  }
 
   async getActiveProfile(session: SessionContext): Promise<FinancialProfileDto | null> {
     const profile = await this.prisma.financialProfile.findUnique({ where: profileOwner(session) })
-    return profile ? serializeProfile(profile) : null
+    return profile ? this.serializeActiveProfile(profile) : null
   }
 
   async updateProfile(session: SessionContext, data: FinancialProfileUpdate, db: Prisma.TransactionClient = this.prisma): Promise<FinancialProfileDto> {
@@ -71,7 +82,7 @@ export class ProfileAuthService {
       create: { ...data, ...owner, id: randomUUID() },
       update: { ...data, updatedAt: new Date() },
     })
-    return serializeProfile(profile)
+    return this.serializeActiveProfile(profile, db)
   }
 
   async saveAvatar(id: string, input: Buffer) {

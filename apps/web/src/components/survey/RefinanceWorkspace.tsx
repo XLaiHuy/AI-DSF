@@ -79,6 +79,11 @@ export function RefinanceWorkspace({ sourceAuditId, restored }: {
       currentAnnualRatePct: decimal(form.rate), currentCalcMethod: form.method,
       currentFlatInterestBaseVnd: form.method === 'FLAT_RATE' ? stripSpacedAmount(form.flatBase) || undefined : undefined,
       currentMonthlyFeeVnd: stripSpacedAmount(form.monthlyFee) || '0', earlySettlementFeePct: decimal(form.exitFee) || '0',
+      minPrepaymentFeeVnd: stripSpacedAmount(form.minExitFee) || undefined,
+      currentLaterRate: form.promoMonths || form.postPromoRate
+        ? { afterMonths: Number(form.promoMonths), annualRatePct: decimal(form.postPromoRate) } : undefined,
+      currentInterestBasis: form.basis === 'ACTUAL_365' ? form.basis : undefined,
+      comparisonDate: form.comparisonDate || undefined,
       productCategory: form.category, newTermMonths: form.newMonths ? Number(form.newMonths) : undefined,
     })
     if (!checked.success) {
@@ -125,6 +130,20 @@ export function RefinanceWorkspace({ sourceAuditId, restored }: {
               </select>
             </label>
             <Field id="refinance-new-term" label="Kỳ hạn mới (tháng, tùy chọn)" value={form.newMonths} onChange={edit('newMonths')} term optional />
+            <details className="rounded-lg border border-border p-3 sm:col-span-2">
+              <summary className="cursor-pointer text-sm font-medium">Hết ưu đãi, phí tối thiểu và ngày tính</summary>
+              <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                <Field id="refinance-promo-term" label="Số tháng ưu đãi còn lại" value={form.promoMonths} onChange={edit('promoMonths')} term optional />
+                <Field id="refinance-later-rate" label="Lãi sau ưu đãi (%/năm)" value={form.postPromoRate} onChange={edit('postPromoRate')} optional />
+                <MoneyField id="refinance-minimum-fee" label="Phí tất toán tối thiểu (VNĐ)" value={form.minExitFee} onChange={edit('minExitFee')} />
+                <label className="min-w-0 space-y-1.5 text-sm font-medium">Cơ sở tính lãi hiện tại
+                  <select className={fieldStyle} value={form.basis} onChange={event => edit('basis')(event.target.value as typeof form.basis)}>
+                    <option value="MONTHLY_12">Theo tháng</option><option value="ACTUAL_365">Ngày thực tế / 365</option>
+                  </select>
+                </label>
+                <Field id="refinance-date" label="Ngày dự kiến đổi khoản vay" value={form.comparisonDate} onChange={edit('comparisonDate')} date optional />
+              </div>
+            </details>
             <Button type="submit" className="sm:col-span-2">{loading ? 'Đang đối chiếu…' : 'So sánh khoản vay'}</Button>
           </fieldset>
         </form>
@@ -177,6 +196,7 @@ function RefinanceOffer({ offer, contract }: {
       <a href={offer.sourceUrl} target="_blank" rel="noreferrer" className="font-medium underline">Xem nguồn niêm yết</a>
       {offer.newLaterRate && <p className="mt-1">Sau {offer.newLaterRate.afterMonths} tháng, mô phỏng dùng mức {percent(offer.newLaterRate.annualRatePct)} công bố trong danh mục.</p>}
       {offer.rateType === 'FLOATING' && <p className="mt-1">Mô phỏng dùng mức thả nổi cao nhất trong khoảng lãi suất niêm yết.</p>}
+      {value.settlementNote && <p className="mt-1 text-muted-foreground">{value.settlementNote}</p>}
     </div>
     <dl className="grid grid-cols-2 gap-2 sm:grid-cols-3">
       {metrics.map(([label, amount]) => <div key={label} className="min-w-0 rounded-lg bg-muted/60 p-2.5">

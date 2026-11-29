@@ -16,6 +16,7 @@ import { ThreatTrendBoard } from '@/components/radar/ThreatTrendBoard'
 import { EditorialImage } from '@/components/radar/EditorialImage'
 import { getReadingHistory, getSavedArticles, readingStoreEvent, toggleSavedArticle, type ReadingEntry } from '@/components/radar/ReadingStore'
 import { QuickSurvey, RecentActivity, ProfileStatus } from '@/components/home/OverviewWidgets'
+import { PersonalFinanceStrip } from '@/components/home/PersonalFinanceStrip'
 import { RadarDailyBrief, type DailyBriefResponse } from '@/components/radar/RadarDailyBrief'
 import { ApiError, apiClient } from '@/lib/api-client'
 import { marketOverviewQuery, sessionQuery } from '@/lib/workspace-data'
@@ -438,6 +439,8 @@ function RadarWorkspace() {
             <input aria-label="Nội dung cần giám định" value={quickCheck} maxLength={2000} onChange={(event) => setQuickCheck(event.target.value)} placeholder="Tên tổ chức, lời mời vay hoặc tin nhắn…" required />
             <button type="submit">Giám định <ArrowUpRight size={14} /></button>
           </form></header>
+        {tab === 'articles' && readRadarTab(searchParams) === 'articles' && session.data?.kind === 'user' &&
+          <PersonalFinanceStrip userId={session.data.user.id} />}
         <div className="desk-tools"><div className="desk-actions">
           <label className="desk-search"><Search size={22} aria-hidden="true"/><input type="search" aria-label="Tìm tin theo tiêu đề" placeholder="Tìm kiếm tin tức" value={search} onChange={e=>{setSearch(e.target.value); if (tab !== 'articles') selectView('articles')}} /></label>
           <button className="desk-bell" aria-label="Xem cảnh báo lừa đảo" onClick={()=>selectView('alerts')}><Bell size={20}/></button></div>

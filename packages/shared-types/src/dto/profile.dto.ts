@@ -11,10 +11,17 @@ const financialProfileFields = z.strictObject({
   primaryGoal: PrimaryGoal,
 })
 
-export const FinancialProfileUpdateSchema = financialProfileFields.partial()
+const portfolioProfileFields = {
+  otherMonthlyDebtVnd: nonnegativeDecimal.nullable().optional(),
+  proactiveAlertsEnabled: z.boolean().optional(),
+}
+export const FinancialProfileUpdateSchema = financialProfileFields.partial().extend(portfolioProfileFields)
 export type FinancialProfileUpdate = z.infer<typeof FinancialProfileUpdateSchema>
 
 export const FinancialProfileSchema = financialProfileFields.extend({
+  ...portfolioProfileFields,
+  trackedLoanCount: z.number().int().min(0).max(15).optional(),
+  trackedLoanPaymentVnd: nonnegativeDecimal.optional(),
   id: z.uuid(),
   userId: z.uuid().nullable(),
 })

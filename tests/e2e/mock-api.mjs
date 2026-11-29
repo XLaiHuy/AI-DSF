@@ -90,6 +90,18 @@ const server = createServer(async (request, response) => {
     response.end(JSON.stringify({ enabled: true, items: [] }))
     return
   }
+  if (request.method === 'GET' && request.url === '/api/v1/profile/proactive-alerts') {
+    response.end(JSON.stringify({ enabled: false, requiresLogin: true, items: [] }))
+    return
+  }
+  if (request.method === 'GET' && request.url === '/api/v1/profile/loans') {
+    response.end(JSON.stringify({ loans: [], loanMonthlyDebtVnd: '0', otherMonthlyDebtVnd: '0', totalMonthlyDebtVnd: '0' }))
+    return
+  }
+  if (request.method === 'GET' && request.url === '/api/v1/profile/goals') {
+    response.end(JSON.stringify({ goals: [] }))
+    return
+  }
   if (request.method === 'GET' && request.url === '/api/v1/profile') {
     response.end(JSON.stringify({ profile: null, health: null }))
     return

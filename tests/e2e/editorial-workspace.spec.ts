@@ -1,6 +1,15 @@
 import { randomUUID } from 'node:crypto'
 import { expect, test } from '@playwright/test'
 
+test.beforeEach(async ({ page }) => {
+  await page.route(/\/api\/v1\/profile\/(loans|goals|proactive-alerts)$/, route => {
+    const path = new URL(route.request().url()).pathname
+    const json = path.endsWith('/loans') ? { loans: [], loanMonthlyDebtVnd: '0', otherMonthlyDebtVnd: '0', totalMonthlyDebtVnd: '0' }
+      : path.endsWith('/goals') ? { goals: [] } : { enabled: false, requiresLogin: true, items: [] }
+    return route.fulfill({ json })
+  })
+})
+
 for (const width of [1280, 390, 320]) {
   test('Khung biên tập và điều hướng ' + width, async ({ page }, info) => {
     await page.setViewportSize({ width, height: width === 1280 ? 800 : 844 })

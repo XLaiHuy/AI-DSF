@@ -19,6 +19,11 @@ export function refinanceDraft(contract?: SurveyRefinanceContract) {
     rate: contract?.currentAnnualRatePct ?? '', method: contract?.currentCalcMethod ?? 'REDUCING_BALANCE' as const,
     flatBase: contract?.currentFlatInterestBaseVnd ?? '',
     monthlyFee: contract?.currentMonthlyFeeVnd ?? '0', exitFee: contract?.earlySettlementFeePct ?? '0',
+    minExitFee: contract?.minPrepaymentFeeVnd ?? '',
+    promoMonths: contract?.currentLaterRate == null ? '' : String(contract.currentLaterRate.afterMonths),
+    postPromoRate: contract?.currentLaterRate?.annualRatePct ?? '',
+    basis: contract?.currentInterestBasis ?? 'MONTHLY_12' as const,
+    comparisonDate: contract?.comparisonDate ?? '',
     category: contract?.productCategory ?? 'UNSECURED_LOAN' as const,
     newMonths: contract?.newTermMonths == null ? '' : String(contract.newTermMonths),
   }

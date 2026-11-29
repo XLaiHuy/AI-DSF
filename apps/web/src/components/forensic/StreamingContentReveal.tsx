@@ -73,10 +73,9 @@ export function StreamingTextReveal({ text, complete = true, animate = true, onC
 
   if (!enabled || settled) return text
   const count = Math.min(visible, words.length)
-  const stillRevealing = !complete || count < words.length
   const firstActive = Math.max(0, count - 6)
   return (
-    <span data-scr-streaming={stillRevealing || undefined}>
+    <span data-scr-streaming>
       <span className="sr-only">{complete ? text : ''}</span>
       <span aria-hidden="true">
         {leading + words.slice(0, firstActive).join('')}

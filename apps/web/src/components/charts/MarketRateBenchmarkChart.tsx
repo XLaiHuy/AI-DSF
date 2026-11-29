@@ -48,7 +48,7 @@ export function MarketRateBenchmarkChart({ className }: { className?: string }) 
       const { ticks, percent } = rateAxis(Math.min(0, ...rows.map(row => row.minRatePct)), Math.max(0, ...rows.map(row => row.maxRatePct)))
       const color = group === 'LOAN' ? '#c25a46' : '#397561'
       return <section key={group} className="mb-5" data-testid={`benchmark-group-${group}`}>
-        <h3 className="font-semibold">{group === 'LOAN' ? 'Lãi suất vay niêm yết' : 'Lãi suất tiết kiệm & Quỹ mở'}</h3>
+        <h3 className="font-semibold">{group === 'LOAN' ? 'Lãi suất vay niêm yết' : 'Tiết kiệm và lợi suất quỹ mở'}</h3>
         <p className="text-sm text-muted-foreground">{group === 'LOAN' ? 'Lãi thấp hơn có lợi khi các điều kiện và phí tương đương.' : 'Lợi suất quỹ mở chỉ để tham khảo và có thể thay đổi.'}</p>
         {rows.map(row => {
           const isSingleRate = row.maxRatePct === row.minRatePct
@@ -92,7 +92,7 @@ export function MarketRateBenchmarkChart({ className }: { className?: string }) 
     })}
     <footer className="space-y-1 border-t pt-3 text-sm"><strong>Nguồn số liệu</strong>
       <p>Trung vị là mức ở giữa các gói niêm yết, ít bị kéo lệch bởi vài gói có tỷ lệ quá cao hoặc quá thấp.</p>
-      <p>{rates.reduce((sum, row) => sum + row.sampleCount, 0)} gói đang hoạt động · Hiệu lực mới nhất {latest?.split('-').reverse().join('/')}</p>
+      <p>Đối chiếu {rates.reduce((sum, row) => sum + row.sampleCount, 0)} gói vay, tiết kiệm &amp; quỹ mở chính thống · Hiệu lực mới nhất {latest?.split('-').reverse().join('/')}</p>
       <p>{[...new Set(rates.flatMap(row => row.institutions))].join(', ')}</p>
       <Link className="font-semibold text-primary underline" href={ROUTES.survey}>Tính thử khoản vay &amp; tích lũy</Link>
     </footer>

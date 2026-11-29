@@ -9,6 +9,7 @@ import { PrismaService } from '../../common/prisma.service'
 import { hasInternalIdentifierLeak } from '../../common/untrusted-text'
 import { AiGatewayService } from '../ai-gateway/ai-gateway.service'
 import { calculateFinancialHealth } from '../profile-auth/financial-health.engine'
+import { PortfolioService } from '../profile-auth/portfolio.service'
 import { readThreatTrends } from '../radar/threat-trends'
 import { compareCatalogQuality } from '../survey-calc/product-catalog'
 import { SurveyCalcService } from '../survey-calc/survey-calc.service'
@@ -87,7 +88,8 @@ function derivedFigures(cards: readonly CopilotRichCard[]) {
 @Injectable()
 export class CopilotToolsService {
   // Verified calculations do not need an AI provider.
-  constructor(private readonly survey: SurveyCalcService, private readonly prisma: PrismaService, @Optional() private readonly ai?: AiGatewayService) {}
+  constructor(private readonly survey: SurveyCalcService, private readonly prisma: PrismaService,
+    @Optional() private readonly ai?: AiGatewayService, @Optional() private readonly portfolio?: PortfolioService) {}
 
   async planAndExecute(input: CopilotInput, options?: VoiceOptions): Promise<Guidance | undefined> {
     if (input.rawText.length > 2000) return
@@ -178,15 +180,16 @@ export class CopilotToolsService {
       const inline = profileFields.some(key => stated[key] != null)
       const stored = await this.prisma.financialProfile.findUnique({
         where: input.session.kind === 'user' ? { userId: input.session.userId } : { guestSessionId: input.session.guestSessionId },
-        select: { monthlyIncomeVnd: true, monthlyExpenseVnd: true, existingDebtPaymentVnd: true, liquidSavingsVnd: true },
+        select: { monthlyIncomeVnd: true, monthlyExpenseVnd: true, existingDebtPaymentVnd: true, liquidSavingsVnd: true, otherMonthlyDebtVnd: true },
       }).catch((cause: unknown) => {
         if (!inline) throw cause
         return null
       })
+      const tracked = input.session.kind === 'user' ? await this.portfolio?.trackedDebt(input.session.userId, stored) : undefined
       const values: FinancialHealthRequest = {
         monthlyIncomeVnd: stated.monthlyIncomeVnd ?? stored?.monthlyIncomeVnd?.toFixed() ?? null,
         monthlyExpenseVnd: stated.monthlyExpenseVnd ?? stored?.monthlyExpenseVnd?.toFixed() ?? null,
-        existingDebtPaymentVnd: stated.existingDebtPaymentVnd ?? stored?.existingDebtPaymentVnd?.toFixed() ?? null,
+        existingDebtPaymentVnd: stated.existingDebtPaymentVnd ?? (tracked?.trackedLoanCount ? tracked.totalMonthlyDebtVnd : stored?.existingDebtPaymentVnd?.toFixed()) ?? null,
         liquidSavingsVnd: stated.liquidSavingsVnd ?? stored?.liquidSavingsVnd?.toFixed() ?? null,
       }
       const assumedDebt = inline && values.existingDebtPaymentVnd == null && values.monthlyIncomeVnd != null && values.monthlyExpenseVnd != null

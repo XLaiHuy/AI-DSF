@@ -186,6 +186,8 @@ model User {
   forensicAudits      ForensicAudit[]
   copilotThreads      CopilotThread[]
   copilotMemories     UserMemory[]
+  loanAccounts        UserLoanAccount[]
+  financialGoals      UserFinancialGoal[]
 
   @@map("users")
 }
@@ -201,6 +203,9 @@ model FinancialProfile {
   riskAppetite           String                  @default("BALANCED") @map("risk_appetite") @db.VarChar(20)
   primaryGoal            String                  @default("BORROW_SAFE") @map("primary_goal") @db.VarChar(30)
   memoryEnabled          Boolean                 @default(true) @map("memory_enabled")
+  otherMonthlyDebtVnd    Decimal?                @map("other_monthly_debt_vnd") @db.Decimal(18, 2)
+  proactiveAlertsEnabled Boolean                 @default(true) @map("proactive_alerts_enabled")
+  dismissedAlertKeys     Json                    @default("[]") @map("dismissed_alert_keys") @db.JsonB
   createdAt              DateTime                @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt              DateTime                @default(now()) @map("updated_at") @db.Timestamptz(6)
   user                   User?                   @relation(fields: [userId], references: [id], onDelete: NoAction, onUpdate: NoAction)
@@ -209,6 +214,58 @@ model FinancialProfile {
   forensicAudits         ForensicAudit[]
 
   @@map("financial_profiles")
+}
+
+model UserLoanAccount {
+  id                      String         @id @default(uuid()) @db.Uuid
+  userId                  String         @map("user_id") @db.Uuid
+  label                   String         @db.VarChar(120)
+  institutionName         String?        @map("institution_name") @db.VarChar(160)
+  loanCategory            String         @map("loan_category") @db.VarChar(30)
+  remainingPrincipalVnd   Decimal        @map("remaining_principal_vnd") @db.Decimal(18, 2)
+  remainingTermMonths     Int            @map("remaining_term_months")
+  elapsedMonths           Int            @default(0) @map("elapsed_months")
+  disbursementDate        DateTime?      @map("disbursement_date") @db.Date
+  annualRatePct           Decimal        @map("annual_rate_pct") @db.Decimal(7, 4)
+  rateType                String         @map("rate_type") @db.VarChar(20)
+  promoRemainingMonths    Int?           @map("promo_remaining_months")
+  postPromoAnnualRatePct  Decimal?       @map("post_promo_annual_rate_pct") @db.Decimal(7, 4)
+  calcMethod              String         @map("calc_method") @db.VarChar(30)
+  flatInterestBaseVnd     Decimal?       @map("flat_interest_base_vnd") @db.Decimal(18, 2)
+  interestBasis           String         @map("interest_basis") @db.VarChar(20)
+  monthlyFeeVnd           Decimal        @default(0) @map("monthly_fee_vnd") @db.Decimal(18, 2)
+  earlySettlementFeePct   Decimal        @default(0) @map("early_settlement_fee_pct") @db.Decimal(7, 4)
+  earlySettlementFeeTiers Json?          @map("early_settlement_fee_tiers") @db.JsonB
+  minPrepaymentFeeVnd     Decimal        @default(0) @map("min_prepayment_fee_vnd") @db.Decimal(18, 2)
+  nextPaymentDay          Int?           @map("next_payment_day")
+  sourceAuditId           String?        @map("source_audit_id") @db.Uuid
+  createdAt               DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt               DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
+  user                    User           @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  sourceAudit             ForensicAudit? @relation(fields: [sourceAuditId], references: [id], onDelete: SetNull, onUpdate: NoAction)
+
+  @@index([userId, createdAt])
+  @@index([sourceAuditId])
+  @@map("user_loan_accounts")
+}
+
+model UserFinancialGoal {
+  id                     String   @id @default(uuid()) @db.Uuid
+  userId                 String   @map("user_id") @db.Uuid
+  title                  String   @db.VarChar(120)
+  goalType               String   @map("goal_type") @db.VarChar(30)
+  targetAmountVnd        Decimal  @map("target_amount_vnd") @db.Decimal(18, 2)
+  currentSavedVnd        Decimal  @default(0) @map("current_saved_vnd") @db.Decimal(18, 2)
+  monthlyContributionVnd Decimal @default(0) @map("monthly_contribution_vnd") @db.Decimal(18, 2)
+  targetMonths           Int      @map("target_months")
+  expectedReturnPct      Decimal  @default(0) @map("expected_return_pct") @db.Decimal(7, 4)
+  maxLoanSharePct        Decimal? @map("max_loan_share_pct") @db.Decimal(7, 4)
+  createdAt              DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt              DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  user                   User     @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([userId, createdAt])
+  @@map("user_financial_goals")
 }
 
 model ArticleImpactAnalysis {
@@ -383,6 +440,7 @@ model ForensicAudit {
   feedbackExamples      ThreatFeedbackExample[]
   copilotThread         CopilotThread?
   copilotMessages       CopilotMessage[]
+  savedLoanAccounts     UserLoanAccount[]
 
   @@index([profileId])
   @@index([sourceAlertId])

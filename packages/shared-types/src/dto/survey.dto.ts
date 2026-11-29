@@ -264,9 +264,13 @@ const refinanceTerms = {
   remainingTermMonths: SurveyTermMonthsSchema,
   currentAnnualRatePct: nonnegativeDecimal.max(16),
   currentCalcMethod: loanCalcMethod,
+  currentInterestBasis: InterestBasis.optional(),
+  comparisonDate: z.iso.date().optional(),
   currentFlatInterestBaseVnd: positiveDecimal.max(18).regex(/^\d+$/u).optional(),
   currentMonthlyFeeVnd: nonnegativeDecimal.max(18),
+  currentLaterRate: z.strictObject({ afterMonths: SurveyTermMonthsSchema, annualRatePct: nonnegativeDecimal.max(16) }).optional(),
   earlySettlementFeePct: nonnegativeDecimal.max(16),
+  minPrepaymentFeeVnd: nonnegativeDecimal.max(18).optional(),
   productCategory: LoanCategory,
   newTermMonths: SurveyTermMonthsSchema.optional(),
 }
@@ -292,6 +296,7 @@ const refinanceResult = z.strictObject({
   newMonthlyPaymentVnd: nonnegativeDecimal, newTotalPayableVnd: nonnegativeDecimal, monthlySavingsVnd: decimalString,
   breakEvenMonth: SurveyTermMonthsSchema.nullable(), netSavingsVnd: decimalString,
   recommendation: z.enum(['WORTH_REFINANCING', 'MARGINAL', 'KEEP_CURRENT']),
+  settlementNote: z.string().optional(),
   comparisonPoints: z.array(z.strictObject({
     month: z.number().int().min(0).max(600), currentCumulativeVnd: nonnegativeDecimal, refinanceCumulativeVnd: nonnegativeDecimal,
   })).max(36),

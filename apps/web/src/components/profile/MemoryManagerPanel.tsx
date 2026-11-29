@@ -16,9 +16,13 @@ export function MemoryManagerPanel({ userId, expanded = false }: { userId: strin
   const data = useQuery({ queryKey, enabled: open, retry: false,
     queryFn: ({ signal }) => apiClient.get('/profile/memories', { schema: UserMemoryListSchema, signal, cache: 'no-store' }) })
   const toggle = useMutation({ mutationFn: (enabled: boolean) => apiClient.put('/profile/memories/settings', { enabled }, { schema: UserMemorySettingsSchema }),
-    onSuccess: ({ enabled }) => cache.setQueryData(queryKey, (current: typeof data.data) => current ? { ...current, enabled } : current) })
+    onSuccess: ({ enabled }) => {
+      cache.setQueryData(queryKey, (current: typeof data.data) => current ? { ...current, enabled } : current)
+      void cache.invalidateQueries({ queryKey: ['portfolio', userId, 'alerts'] })
+    } })
   const remove = useMutation({ mutationFn: (id: string | null) => apiClient.delete(`/profile/memories${id ? `/${id}` : ''}`), onSuccess: () => {
     setConfirmClear(false)
+    void cache.invalidateQueries({ queryKey: ['portfolio', userId, 'alerts'] })
     return cache.invalidateQueries({ queryKey })
   } })
   const contents = <div className="space-y-3 pt-3 text-sm">
