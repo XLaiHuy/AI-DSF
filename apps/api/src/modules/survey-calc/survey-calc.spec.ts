@@ -1,4 +1,5 @@
 import { Prisma } from '@prisma/client'
+import { actual365DayCountNote } from '@fincopilot/financial-math'
 import { AdminProductSyncResultSchema, LoanUseCase, ManualCompareRequestSchema, ManualCompareResponseSchema, SurveyInvestResponseSchema, SurveyLoanResponseSchema, SurveyRefinanceRequestSchema, SurveyRefinanceResponseSchema } from '@fincopilot/shared-types'
 import { describe, expect, it, vi } from 'vitest'
 import type { PrismaService } from '../../common/prisma.service'
@@ -114,7 +115,7 @@ describe('Survey API contracts', () => {
     expect(prisma.financialProduct.findMany.mock.calls[0][0].where.loanUseCase).toBe(loanUseCase)
     expect(result).toMatchObject({ loanUseCase, nominalRatePct: '12' })
     expect(result.stressPaymentFirstVnd).toBe(
-      result.stressSchedule!.slice(6).reduce((max, row) => max > row.paymentVnd ? max : row.paymentVnd, '0'),
+      Prisma.Decimal.max(...result.stressSchedule!.slice(6).map((row) => row.paymentVnd)).toFixed(0),
     )
   })
 
@@ -161,7 +162,7 @@ describe('Survey API contracts', () => {
     prisma.financialProfile.findUnique.mockResolvedValue({ id: profileId, monthlyIncomeVnd: decimal('18000000'),
       monthlyExpenseVnd: decimal('8000000'), existingDebtPaymentVnd: decimal('2000000') })
     const result = await service.loan({ ...loan }, session)
-    const highest = result.offers[0].schedule.reduce((max, row) => max > row.paymentVnd ? max : row.paymentVnd, '0')
+    const highest = Prisma.Decimal.max(...result.offers[0].schedule.map((row) => row.paymentVnd)).toFixed(0)
     const expectedDti = new Prisma.Decimal('2000000').add(highest).div('18000000').mul(100).toDecimalPlaces(2).toFixed(2)
     expect(result.offers[0].dtiPct).toBe(expectedDti)
   })
@@ -178,6 +179,15 @@ describe('Survey API contracts', () => {
     expect(prisma.calculationSession.create).toHaveBeenCalledWith({ data: expect.objectContaining({ profileId, sourceArticleId, sourceAuditId, guestSessionId }) })
     expect(generateStructured).toHaveBeenCalledWith('SURVEY_EXPLAIN', expect.anything(), expect.anything())
     expect(data.meta).toMatchObject({ degradedMode: false, savedToHistory: true })
+  })
+
+  it('falls back when the explanation invents an amount or interest rate', async () => {
+    const { service, generateStructured } = setup()
+    generateStructured.mockResolvedValue({ summary: 'Lãi là 37% và phải trả 91 triệu đồng.', tradeoffs: [] })
+    const result = await service.loan(loan, session)
+    expect(result.meta?.degradedMode).toBe(true)
+    expect(result.aiExplanation?.summary).not.toMatch(/37%|91 triệu/)
+    expect(result.offers[0].verificationReceipt?.verified).toBe(true)
   })
 
   it('rejects a handoff to an audit owned by another session', async () => {
@@ -208,6 +218,7 @@ describe('Survey API contracts', () => {
     }])
     const result = SurveyLoanResponseSchema.parse(await service.loan({ ...loan, termMonths: 12, disbursementDate: '2026-01-31' }, session))
     expect(result.offers[0]).toMatchObject({ interestBasis: 'ACTUAL_365', rateValidUntil: '2027-12-31', upfrontFeeVnd: '175000' })
+    expect(result.offers[0].verificationReceipt).toMatchObject({ verified: true, dayCountNote: actual365DayCountNote })
     expect(result.offers[0].schedule[0]).toMatchObject({ paymentDate: '2026-02-28', interestDays: 28 })
     expect(result.offers[0].feeSummary).toMatchObject({ rateBasedVnd: '100000', fixedVnd: '75000', appraisalVnd: '25000' })
     expect((prisma.calculationSession.create.mock.calls[0][0].data.inputParamsJson as { disbursementDate: string }).disbursementDate).toBe('2026-01-31')
@@ -344,7 +355,7 @@ describe('Survey API contracts', () => {
     const prisma = { $transaction: (run: (value: typeof transaction) => unknown) => run(transaction) }
     const service = new SurveyCalcService(prisma as unknown as PrismaService, {} as AiGatewayService)
     const initial = AdminProductSyncResultSchema.parse(await service.syncTrustedProducts())
-    expect(initial.productsActivated).toBe(21)
+    expect(initial.productsActivated).toBe(34)
     expect(initial.sourcesReachable).toBe(0)
     const first = [...catalog.values()][0]
     first.catalogSyncFingerprint = null

@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, Optional, Logger, NotFoundException, ServiceUnavailableException, UnprocessableEntityException } from '@nestjs/common'
+import { BadRequestException, Injectable, Optional, Logger, InternalServerErrorException, NotFoundException, ServiceUnavailableException, UnprocessableEntityException } from '@nestjs/common'
 import { Prisma, type FinancialProduct } from '@prisma/client'
 import { randomUUID } from 'node:crypto'
 import {
@@ -8,14 +8,16 @@ import {
   type SurveyInvestRequest, type SurveyInvestResponse, type SurveyLoanRequest, type SurveyLoanResponse, type SurveySessionDetailResponse,
   type SurveyRefinanceContract, type SurveyRefinanceRequest, type SurveyRefinanceResponse,
 } from '@fincopilot/shared-types'
-import { amortizeLoan, assessDti, compoundDca, effectiveLoanApr, openFundScenarioBands, simulateEarlySettlement, simulateRefinanceBreakEven } from '@fincopilot/financial-math'
+import { amortizeLoan, assessDti, compoundDca, effectiveLoanApr, effectiveLoanEarFromApr, openFundScenarioBands, simulateEarlySettlement, simulateRefinanceBreakEven,
+  verifyInvestmentCalculation, verifyLoanCalculation, type VerificationReceipt, type ScheduleRow } from '@fincopilot/financial-math'
 import { z } from 'zod'
 import { PrismaService } from '../../common/prisma.service'
 import { homeMarketCacheKey } from '../../common/public-cache-keys'
 import { RedisService } from '../../common/redis.service'
 import { AiGatewayService } from '../ai-gateway/ai-gateway.service'
 import { normalizeVietnamese } from '../forensic/data/trusted-institutions'
-import { redemptionFeeTiers, syncProductCatalog } from './product-catalog'
+import { classifyProductFreshness, compareCatalogQuality, redemptionFeeTiers, syncProductCatalog } from './product-catalog'
+import { isGroundedSurveyExplanation } from './survey-grounding'
 
 const D = Prisma.Decimal
 const sessionIdSchema = z.guid()
@@ -84,6 +86,7 @@ function offerSource(product: FinancialProduct & { institution: { name: string }
   return {
     productId: product.id, institutionName: product.institution.name, productName: product.productName,
     dataProvenance, sourceUrl: product.sourceUrl, effectiveDate: product.effectiveDate.toISOString().slice(0, 10),
+    freshnessTier: classifyProductFreshness(product.effectiveDate),
     rateValidUntil: product.rateValidUntil?.toISOString().slice(0, 10) ?? null,
     rateType: RateType.parse(product.rateType),
     interestBasis: InterestBasis.parse(product.interestBasis ?? 'MONTHLY_12'),
@@ -92,6 +95,20 @@ function offerSource(product: FinancialProduct & { institution: { name: string }
     floatingMarginPct: product.floatingMargin?.toFixed() ?? null,
     sourceLabel: dataProvenance === 'CATALOG_VERIFIED' ? 'Danh mục đã xác minh' : 'Tham khảo từ nguồn công bố',
   }
+}
+
+function requireVerification(result: VerificationReceipt) {
+  if (!result.verified) throw new InternalServerErrorException('Không thể xác nhận phép tính tài chính.')
+  return result
+}
+
+function checkedLoan(principal: Prisma.Decimal, net: Prisma.Decimal, schedule: readonly ScheduleRow[]) {
+  const apr = effectiveLoanApr(net, schedule)
+  const isActual365 = schedule.length > 0 && schedule.every((row) => row.paymentDate != null && row.interestDays != null)
+  const ear = isActual365 ? apr : effectiveLoanEarFromApr(apr)
+  return { effectiveAprPct: apr, verificationReceipt: requireVerification(verifyLoanCalculation(
+    principal, net, schedule, apr, ear,
+  )) }
 }
 
 function dtiAssessment(input: SurveyLoanRequest['dtiOverride'], payment: string) {
@@ -122,11 +139,12 @@ export class SurveyCalcService {
   }
 
   private async catalog(selection: Pick<Prisma.FinancialProductWhereInput, 'productCategory' | 'loanUseCase'>, input: {
-    enableWebFallback?: boolean; bankOnly?: boolean; termMonths: number; amount: Prisma.Decimal
+    enableWebFallback?: boolean; bankOnly?: boolean; institutionCodes?: readonly string[]; termMonths: number; amount: Prisma.Decimal
   }, calcMethod: Prisma.StringFilter) {
     const base = {
       isActive: true, ...selection, calcMethod,
-      institution: { trustStatus: 'LICENSED', ...(input.bankOnly ? { licenseIssuer: 'NHNN', institutionType: 'BANK' } : {}) },
+      institution: { trustStatus: 'LICENSED', ...(input.bankOnly ? { licenseIssuer: 'NHNN', institutionType: 'BANK' } : {}),
+        ...(input.institutionCodes?.length ? { code: { in: [...input.institutionCodes] } } : {}) },
       effectiveDate: { lte: new Date() },
       OR: [{ rateValidUntil: null }, { rateValidUntil: { gte: new Date() } }],
       dataProvenance: { in: input.enableWebFallback === false ? ['CATALOG_VERIFIED'] : [...DataProvenance.options] },
@@ -213,7 +231,9 @@ export class SurveyCalcService {
     }
   }
 
-  async loan(input: SurveyLoanRequest, session: SessionContext): Promise<SurveyLoanResponse> {
+  async loan(input: SurveyLoanRequest, session: SessionContext, options: {
+    verifiedBanksOnly?: boolean; deterministic?: boolean; persistDtiOverride?: boolean; institutionCodes?: readonly string[]
+  } = {}): Promise<SurveyLoanResponse> {
     await this.checkTrust(input.checkEntityName)
     const shock = new D(input.rateShockDeltaPct ?? 0).toDecimalPlaces(3)
     if (shock.abs().gt(200)) invalid('Mức điều chỉnh lãi suất nằm ngoài phạm vi mô phỏng.')
@@ -223,7 +243,7 @@ export class SurveyCalcService {
     const [links, profile, catalog] = await Promise.all([
       this.sourceLinks(input, session), this.profile(session),
       this.catalog({ productCategory: input.productCategory, ...(input.loanUseCase ? { loanUseCase: input.loanUseCase } : {}) },
-        { ...input, amount: principal }, { in: [...loanMethods] }),
+        { ...input, amount: principal, bankOnly: options.verifiedBanksOnly, institutionCodes: options.institutionCodes }, { in: [...loanMethods] }),
     ])
     const dtiInput = input.dtiOverride ?? (profile?.monthlyIncomeVnd != null && profile.monthlyExpenseVnd != null && profile.existingDebtPaymentVnd != null
       ? { monthlyIncomeVnd: profile.monthlyIncomeVnd.toString(), monthlyExpenseVnd: profile.monthlyExpenseVnd.toString(),
@@ -284,6 +304,7 @@ export class SurveyCalcService {
       const stressSchedule = amortizeLoan(principal, recipe.annualRatePct, input.termMonths, calcMethod, {
         ...mathOptions, laterRate: recipe.laterRate,
       }).schedule
+      checkedLoan(principal, net, stressSchedule)
       const stressPaymentFirstVnd = laterRate
         ? D.max(...stressSchedule.slice(laterRate.afterMonths).map(({ paymentVnd }) => paymentVnd)).toFixed(0)
         : stressSchedule[0].paymentVnd
@@ -305,7 +326,7 @@ export class SurveyCalcService {
         loanUseCase: LoanUseCase.safeParse(product.loanUseCase).data ?? null,
         nominalRatePct: initialCatalogRate.toFixed(), stressPaymentFirstVnd, stressSchedule,
         principalNetVnd: net.toFixed(0), monthlyPaymentFirstVnd: calculation.monthlyPaymentVnd,
-        effectiveAprPct: effectiveLoanApr(net, calculation.schedule), totalPayableVnd: calculation.totalPayableVnd,
+        ...checkedLoan(principal, net, calculation.schedule), totalPayableVnd: calculation.totalPayableVnd,
         totalInterestAndFeesVnd: new D(calculation.totalPayableVnd).sub(net).toFixed(0),
         trustScore: source.dataProvenance === 'CATALOG_VERIFIED' ? 94 : 78, fitScore,
         dtiPct: dti?.bestOfferDtiPct ?? null, dtiAssessment: dti, schedule: calculation.schedule,
@@ -317,17 +338,20 @@ export class SurveyCalcService {
       LOWEST_APR: 'effectiveAprPct', LOWEST_MONTHLY_PAYMENT: 'monthlyPaymentFirstVnd', LOWEST_TOTAL_COST: 'totalInterestAndFeesVnd',
     } as const
     const field = priorityField[input.priority]
-    offers.sort((a, b) => b.trustScore - a.trustScore || new D(a[field]).cmp(b[field]) || (b.fitScore ?? 0) - (a.fitScore ?? 0))
+    offers.sort((a, b) => compareCatalogQuality(a, b) || new D(a[field]).cmp(b[field]) || (b.fitScore ?? 0) - (a.fitScore ?? 0))
     let aiExplanation: SurveyLoanResponse['aiExplanation'] = offers.length ? fallbackExplanation : null
     let degradedMode = false
-    if (offers.length) {
+    if (offers.length && !options.deterministic) {
       try {
-        aiExplanation = await this.ai.generateStructured('SURVEY_EXPLAIN', AI_TASK_SCHEMAS.SURVEY_EXPLAIN, {
+        const computed = { ...input, offers: offers.slice(0, 5).map(
+          ({ monthlyPaymentFirstVnd, totalInterestAndFeesVnd, effectiveAprPct, rateType }) =>
+            ({ monthlyPaymentFirstVnd, totalInterestAndFeesVnd, effectiveAprPct, rateType })) }
+        const proposed = await this.ai.generateStructured('SURVEY_EXPLAIN', AI_TASK_SCHEMAS.SURVEY_EXPLAIN, {
           instruction: 'Giải thích bằng tiếng Việt sự đánh đổi giữa khoản trả tháng và tổng chi phí. Không tính lại, sửa số liệu, nhắc thông tin định danh hay khuyên chọn một gói.',
-          termMonths: input.termMonths,
-          offers: offers.slice(0, 5).map(({ monthlyPaymentFirstVnd, totalInterestAndFeesVnd, effectiveAprPct, rateType }) =>
-            ({ monthlyPaymentFirstVnd, totalInterestAndFeesVnd, effectiveAprPct, rateType })),
+          termMonths: computed.termMonths, offers: computed.offers,
         })
+        if (!isGroundedSurveyExplanation(proposed, [computed, offers])) throw new Error('Unverified survey narrative')
+        aiExplanation = proposed
       } catch {
         degradedMode = true
       }
@@ -339,7 +363,7 @@ export class SurveyCalcService {
     }
     const meta = { degradedMode, catalogStatus, savedToHistory: true,
       ...(degradedMode ? { errorCode: 'ERR_AI_DEGRADED_FALLBACK' as const } : {}) }
-    const savedInput = { ...input, disbursementDate }
+    const savedInput = { ...(options.persistDtiOverride === false ? { ...input, dtiOverride: undefined } : input), disbursementDate }
     const savedToHistory = await this.saveSession(session, 'LOAN_SURVEY', savedInput, { ...result, meta },
       { ...links, profileId: profile?.id }, dti, shock.toString(), {
         result: { ...result, meta, offers: offers.map(({ stressSchedule: _schedule, ...offer }) => ({ ...offer, schedule: [] })) },
@@ -376,6 +400,11 @@ export class SurveyCalcService {
         return { base, bands }
       }
       const { base: scenario, bands: scenarios } = project(input.termMonths)
+      const verificationReceipt = requireVerification(verifyInvestmentCalculation(scenario))
+      if (scenarios) {
+        requireVerification(verifyInvestmentCalculation(scenarios.conservative))
+        requireVerification(verifyInvestmentCalculation(scenarios.optimistic))
+      }
       const step = Math.max(1, Math.ceil(input.termMonths / 24))
       const months = Array.from({ length: Math.ceil(input.termMonths / step) }, (_, index) => index * step)
       const projection = [...months, input.termMonths].map((month) => {
@@ -387,10 +416,10 @@ export class SurveyCalcService {
       })
       return {
         ...source, productCategory,
-        sourceLabel: product.rateNote ?? source.sourceLabel,
-        scenario, scenarios, projection,
+        rateNote: product.rateNote ?? undefined,
+        scenario, scenarios, projection, verificationReceipt,
       }
-    })
+    }).sort(compareCatalogQuality)
     const result = { sessionId: randomUUID(), offers, meta: { catalogStatus: catalog.catalogStatus, savedToHistory: true } }
     const savedToHistory = await this.saveSession(session, 'INVESTMENT_SURVEY', input, result, { profileId: profile?.id })
     return { ...result, meta: { catalogStatus: catalog.catalogStatus, savedToHistory } }
@@ -418,7 +447,7 @@ export class SurveyCalcService {
       })
       return {
         label: item.label, monthlyPaymentVnd: calc.monthlyPaymentVnd, totalInterestVnd: calc.totalInterestVnd,
-        totalPayableVnd: calc.totalPayableVnd, effectiveAprPct: effectiveLoanApr(net, calc.schedule),
+        totalPayableVnd: calc.totalPayableVnd, ...checkedLoan(principal, net, calc.schedule),
         principalNetVnd: net.toFixed(0), upfrontFeeVnd: fee.toFixed(0),
         calcMethod, interestBasis, monthlyFeeVnd, schedule: calc.schedule,
         earlySettlement: earlySettlementMonth != null
@@ -493,12 +522,13 @@ export class SurveyCalcService {
       const initialRate = product.rateType === 'FIXED' || promo ? product.nominalRateMin : product.nominalRateMax
       const newLaterRate = promo && promo < term ? { afterMonths: promo, annualRatePct: catalogFloatingRate(product).toFixed() } : undefined
       const newAnnualRatePct = initialRate.toFixed()
-      const result = simulateRefinanceBreakEven({
+      const { verificationReceipt, ...result } = simulateRefinanceBreakEven({
         ...currentContract, newAnnualRatePct, newCalcMethod: calcMethod, newLaterRate,
         newUpfrontFeeRatePct: product.upfrontFeeRate?.toFixed(), newMonthlyFeeVnd: product.monthlyFeeVnd?.toFixed(),
-      })
+      }, { verify: true })
       return [{ institutionId: product.institutionId, offer: {
         ...offerSource(product), newAnnualRatePct, calcMethod, newTermMonths: term, newLaterRate, result,
+        verificationReceipt: requireVerification(verificationReceipt!),
       } }]
     }).sort((a, b) => new D(b.offer.result.netSavingsVnd).cmp(a.offer.result.netSavingsVnd))
     const institutions = new Set<string>()

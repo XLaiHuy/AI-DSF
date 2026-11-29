@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { CalcMethod, DataProvenance, DtiRiskBand, InterestBasis, InvestmentCategory, LoanCategory, LoanUseCase, RateType } from '../enums'
 import { decimalString, nonnegativeDecimal, positiveDecimal } from './decimal'
+import { ProductFreshnessSchema, VerificationReceiptSchema } from './verification.dto'
 
 const dtiOverrideSchema = z.strictObject({
   monthlyIncomeVnd: nonnegativeDecimal.max(64),
@@ -58,6 +59,8 @@ const offerSource = {
   dataProvenance: DataProvenance,
   sourceUrl: z.url(),
   effectiveDate: z.iso.date(),
+  freshnessTier: ProductFreshnessSchema.optional(),
+  verificationReceipt: VerificationReceiptSchema.optional(),
   rateValidUntil: z.iso.date().nullable().optional(),
   interestBasis: InterestBasis.optional(),
   referenceRateName: z.string().nullable().optional(),
@@ -89,7 +92,7 @@ export const SurveyLoanResponseSchema = z.strictObject({
     fitScore: z.number().int().min(0).max(100).optional(),
     sourceLabel: z.string(),
     rateType: RateType,
-    interestBasis: InterestBasis,
+    interestBasis: InterestBasis.default('MONTHLY_12'),
     calcMethod: CalcMethod,
     loanUseCase: LoanUseCase.nullable().optional(),
     nominalRatePct: decimalString.optional(),
@@ -104,7 +107,7 @@ export const SurveyLoanResponseSchema = z.strictObject({
       registrationVnd: nonnegativeDecimal,
       otherVnd: nonnegativeDecimal,
       earlySettlementFeePct: nonnegativeDecimal,
-    }),
+    }).optional(),
     monthlyFeeVnd: nonnegativeDecimal,
     principalNetVnd: nonnegativeDecimal,
     monthlyPaymentFirstVnd: nonnegativeDecimal,
@@ -161,7 +164,8 @@ export const SurveyInvestResponseSchema = z.strictObject({
       base: investmentScenarioSchema,
       optimistic: investmentScenarioSchema,
     }).optional(),
-    projection: z.array(z.strictObject({
+    rateNote: z.string().max(800).optional(),
+  projection: z.array(z.strictObject({
       month: z.number().int().nonnegative(),
       contributedVnd: nonnegativeDecimal,
       baseVnd: nonnegativeDecimal,
@@ -200,6 +204,7 @@ export const ManualCompareResponseSchema = z.strictObject({
   sessionId: z.guid(),
   offers: z.array(z.strictObject({
     label: z.string(),
+    verificationReceipt: VerificationReceiptSchema.optional(),
     monthlyPaymentVnd: nonnegativeDecimal,
     totalInterestVnd: nonnegativeDecimal,
     totalPayableVnd: nonnegativeDecimal,

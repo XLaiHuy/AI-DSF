@@ -7,7 +7,7 @@ import type { Prisma } from '@prisma/client'
 import {
   AI_TASK_SCHEMAS, ForensicAuditListResponseSchema, ForensicAuditResponseSchema,
   ForensicFollowUpResponseSchema, ForensicQrMetadataSchema, UserAuditFeedbackResponseSchema, type UserAuditFeedback,
-  type ForensicAuditFields, type ForensicAuditResponse, type ForensicAuditStage, type ForensicFollowUpRequest, type SessionContext,
+  type ForensicAuditFields, type ForensicAuditResponse, type ForensicAuditStage, type ForensicFollowUpRequest, type ForensicFollowUpResponse, type SessionContext,
 } from '@fincopilot/shared-types'
 import { z } from 'zod'
 import { maskAccount } from '../../common/pii-masker'
@@ -21,14 +21,15 @@ import { maskedQrLink, maskForensicText } from './qr-evidence'
 import { threatIndicatorFilters } from './threat-indicator-lookup'
 import { classifyAuditComplexity, hasSuspiciousContext } from './complexity-router'
 import { elevateVerdict, groundReasoningFindings } from './deep-reasoning'
-import { followUpEvents, screened } from './forensic-chat-stream'
-import { classifyFollowUpIntent, prepareFollowUp, statedTransferAmount } from './forensic-follow-up'
+import { copilotFollowUpEvents, followUpEvents, screened } from './forensic-chat-stream'
+import { classifyFollowUpIntent, followUpTool, prepareFollowUp, statedTransferAmount } from './forensic-follow-up'
 import { evaluatePersonalImpact } from './personal-impact.engine'
 import { selectLegalCitations } from './data/vn-legal-registry'
 import { ChannelIntelligenceService } from './channel-intelligence.service'
 import { expandTeencode, stripZeroWidthAndBidi } from './forensic-prompt-guard'
 import { extractThreatIocs } from './threat-iocs'
 import { communityProposalQueue } from './community-proposal.processor'
+import { CopilotToolsService } from './copilot-tools.service'
 import { ConversationSessionStore } from './conversation-session.store'
 import type { PreAuditTurn } from './context-compressor'
 import { buildForensicRiskAssessment } from './risk-assessment.engine'
@@ -109,17 +110,22 @@ export class ForensicService {
     private readonly threatMemory?: ThreatMemoryService,
     @Optional() @InjectQueue(communityProposalQueue) private readonly communityQueue?: Queue<CommunityProposal>,
     @Optional() private readonly conversations?: ConversationSessionStore,
+    @Optional() private readonly copilotTools?: CopilotToolsService,
   ) {}
 
   async screenAudit(fields: ForensicAuditFields, files: readonly Upload[], session?: SessionContext) {
     const { conversationId, rawText } = fields
     const store = this.conversations
     const aliases = this.threatMemory?.cachedAliases()
-    if (!session || !conversationId || !store) return routeForensicConversation(fields, files.length > 0, this.ai, aliases)
+    const copilot = this.copilotTools
+    const runCopilot = session && copilot
+      ? (input: Omit<Parameters<CopilotToolsService['planAndExecute']>[0], 'session'>) => copilot.planAndExecute({ ...input, session })
+      : undefined
+    if (!session || !conversationId || !store) return routeForensicConversation(fields, files.length > 0, this.ai, aliases, undefined, runCopilot)
 
     let pending: ReturnType<ConversationSessionStore['load']> | undefined
     const load = () => (pending ??= store.load(session, conversationId)).catch(() => undefined)
-    const result = await routeForensicConversation(fields, files.length > 0, this.ai, aliases, async () => (await load())?.state)
+    const result = await routeForensicConversation(fields, files.length > 0, this.ai, aliases, async () => (await load())?.state, runCopilot)
     if (result?.type !== 'guidance' || !rawText) return result
 
     const snapshot = await load()
@@ -320,7 +326,8 @@ export class ForensicService {
     if (shouldReason) stage('REASONING', 'done')
     const { verdictLevel, riskScore } = elevateVerdict(baseline, reasoningFindings)
     const claimedEntityName = evidence.claimedEntityName ? redact(evidence.claimedEntityName) : null
-    const legalCitations = selectLegalCitations({ verdictLevel, mathBreakdown, findings, qrPayloads, entityLicense: rules.entityLicense, claimedEntityName })
+    const legalCitations = selectLegalCitations({ verdictLevel, mathBreakdown, findings, qrPayloads, entityLicense: rules.entityLicense, claimedEntityName,
+      maskedEvidence: shouldReason ? maskedEvidence : [...evidence.evidence, ...evidence.visionQuotes].map(redact) })
     const dossier = buildForensicDossier({
       verdictLevel, riskScore, claimedEntityName, entityLicense: rules.entityLicense, qrPayloads,
       mathBreakdown, personalImpact, findings, reasoningFindings, legalCitations,
@@ -434,20 +441,35 @@ export class ForensicService {
     } : null
   }
 
-  private async prepareReply(session: SessionContext, id: string, input: ForensicFollowUpRequest) {
+  private async prepareReply(session: SessionContext, id: string, input: ForensicFollowUpRequest, signal?: AbortSignal) {
     const audit = await this.read(session, id)
     const aliases = this.threatMemory?.cachedAliases()
+    const tool = this.copilotTools && !signal?.aborted ? followUpTool(input.question, audit, aliases) : undefined
+    if (tool && this.copilotTools) {
+      let llmProvider: string | null = null
+      const guidance = await this.copilotTools.planAndExecute({ ...tool, session }, {
+        signal, onProvider: provider => { llmProvider = provider },
+      })
+      if (guidance?.intent === 'NEEDS_DETAILS' || guidance?.intent === 'FINANCIAL_EDUCATION') {
+        const planning: ForensicFollowUpResponse = ForensicFollowUpResponseSchema.parse({
+          answer: guidance.message, toolTrace: guidance.toolTrace, richCard: guidance.richCard, cta: guidance.cta,
+          meta: { llmProvider, degradedMode: false, intent: guidance.intent },
+        })
+        return { planning }
+      }
+    }
     const profile = classifyFollowUpIntent(input.question, audit, aliases) === 'NEW_CONTEXT' ? await this.loadFinancialProfile(session) : null
-    return prepareFollowUp(audit, input, profile, aliases)
+    return { reply: prepareFollowUp(audit, input, profile, aliases) }
   }
 
   async followUp(session: SessionContext, id: string, input: ForensicFollowUpRequest) {
-    const reply = await this.prepareReply(session, id, input)
+    const { planning, reply } = await this.prepareReply(session, id, input)
+    if (planning) return planning
     if (reply.directAnswer) return { answer: reply.directAnswer, meta: { llmProvider: null, degradedMode: false, ...reply.meta } }
 
     const task = 'FORENSIC_VERDICT_NARRATIVE'
     const result = await this.ai.generateWithProvider(task, AI_TASK_SCHEMAS[task], reply.modelInput).catch(() => null)
-    const narrative = result && screened(result.output.narrative, reply.guard)
+    const narrative = result && reply.isGrounded(result.output.narrative) && screened(result.output.narrative, reply.guard)
     return ForensicFollowUpResponseSchema.parse({
       answer: [reply.prefix, narrative || reply.fallback].filter(Boolean).join('\n\n'),
       meta: { llmProvider: narrative ? result.provider : null, degradedMode: !narrative, ...reply.meta },
@@ -455,8 +477,8 @@ export class ForensicService {
   }
 
   async streamFollowUp(session: SessionContext, id: string, input: ForensicFollowUpRequest, signal: AbortSignal) {
-    const reply = await this.prepareReply(session, id, input)
-    return followUpEvents(this.ai, reply, signal)
+    const { planning, reply } = await this.prepareReply(session, id, input, signal)
+    return planning ? copilotFollowUpEvents(planning, signal) : followUpEvents(this.ai, reply, signal)
   }
 
   async list(session: SessionContext) {

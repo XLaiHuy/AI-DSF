@@ -1,11 +1,12 @@
 import { setTimeout as pause } from 'node:timers/promises'
 import type { ForensicFollowUpResponse } from '@fincopilot/shared-types'
+import { hasInternalIdentifierLeak } from '../../common/untrusted-text'
 import type { AiGatewayService } from '../ai-gateway/ai-gateway.service'
 import { normalizeVietnamese } from './data/trusted-institutions'
 import type { prepareFollowUp } from './forensic-follow-up'
 import { maskForensicText } from './qr-evidence'
 
-type Event = { delta: string } | { done: true; meta: ForensicFollowUpResponse['meta'] }
+type Event = { delta: string } | ({ done: true } & Omit<ForensicFollowUpResponse, 'answer'>)
 const riskyAdvice = new RegExp([
   /\b(?:an toan|yen tam|dang tin(?: cay)?|tin cay|hop phap|bo qua canh bao)\b/,
   /\b(?:(?:chuyen|gui|nap|tra) (?:khoan |so )?tien|chuyen khoan|thanh toan|dong phi(?: giai ngan)?|giai ngan|quyet dinh chuyen|(?:thuc hien|tiep tuc|xac nhan|hoan tat) giao dich)\b/,
@@ -73,7 +74,7 @@ function hasRiskyAdvice(sentence: string) {
 export function screened(sentence: string, guarded: boolean) {
   const text = maskForensicText(sentence.normalize('NFKC').replace(/\p{Cf}/gu, '')).trim()
   if (!text) return ''
-  if (leaksInternalText(text)) return ''
+  if (leaksInternalText(text) || hasInternalIdentifierLeak([text])) return ''
   if (guarded && (/(?:https?:|www\.)/i.test(text) || hasRiskyAdvice(text))) return ''
   return text
 }
@@ -85,6 +86,13 @@ async function* deltas(text: string, signal: AbortSignal) {
     yield { delta: words.slice(index, index + 2).join('') }
     if (index + 2 < words.length) await pause(28, undefined, { signal })
   }
+}
+
+export async function* copilotFollowUpEvents({ answer, ...details }: ForensicFollowUpResponse, signal: AbortSignal): AsyncGenerator<Event> {
+  if (signal.aborted) return
+  // The verified answer is already complete, so send the text in one frame.
+  yield { delta: answer }
+  if (!signal.aborted) yield { done: true, ...details }
 }
 
 export async function* followUpEvents(
@@ -113,7 +121,7 @@ export async function* followUpEvents(
     if (leaksInternalText(sentence.normalize('NFKC').replace(/\p{Cf}/gu, ''))) leaked = true
     if (leaked) { blocked = true; return }
     const safe = screened(sentence, reply.guard)
-    if (!safe) { blocked = true; return }
+    if (!safe || !reply.isGrounded(safe)) { blocked = true; return }
     yield* deltas((sent ? ' ' : '') + safe, signal)
     sent = true
   }

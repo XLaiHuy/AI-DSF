@@ -54,7 +54,7 @@ export function manualInput(item: ManualDraft): ManualOffer {
   return {
     label: item.label, principalVnd: stripSpacedAmount(item.principalVnd), annualRatePct: decimal(item.annualRatePct),
     termMonths: Number(item.termMonths), calcMethod: item.calcMethod,
-    interestBasis: item.interestBasis, disbursementDate: item.disbursementDate,
+    interestBasis: item.interestBasis, disbursementDate: item.disbursementDate || undefined,
     upfrontFeeVnd: stripSpacedAmount(item.upfrontFeeVnd) || undefined,
     monthlyFeeVnd: stripSpacedAmount(item.monthlyFeeVnd) || undefined,
     promoMonths: item.promoMonths ? Number(item.promoMonths) : undefined,
@@ -69,7 +69,7 @@ export function ManualOfferFields({ item, onChange, onRemove }: {
 }) {
   const id = (field: string) => 'manual-' + item.id + '-' + field
   const label = (field: string) => item.label + ' · ' + field
-  const edit = (key: keyof Omit<ManualDraft, 'id' | 'calcMethod'>) => (value: string) => onChange({ ...item, [key]: value })
+  const edit = (key: keyof Omit<ManualDraft, 'id' | 'calcMethod' | 'interestBasis'>) => (value: string) => onChange({ ...item, [key]: value })
   const hasAdvanced = Boolean(item.promoMonths || item.floatingRatePct || item.earlySettlementMonth || item.earlySettlementFeePct)
   return <fieldset className="min-w-0 space-y-3 rounded-xl border p-3">
     <legend className="max-w-full break-words px-1 font-semibold">{item.label}</legend>
