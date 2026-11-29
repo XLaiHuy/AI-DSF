@@ -145,6 +145,8 @@ for (const viewport of [...viewports, { width: 320, height: 844 }]) {
         const loan = amortizeLoan(offer.principalVnd, offer.annualRatePct, offer.termMonths, calcMethod, {
           monthlyFeeVnd, laterRate: offer.promoMonths != null && offer.floatingRatePct != null
             ? { afterMonths: offer.promoMonths, annualRatePct: offer.floatingRatePct } : undefined,
+          interestBasis: offer.interestBasis, disbursementDate: offer.disbursementDate,
+          firstPaymentDate: offer.firstPaymentDate, gracePeriodMonths: offer.gracePeriodMonths,
         })
         return { ...loan, label: offer.label, calcMethod, interestBasis: offer.interestBasis ?? 'MONTHLY_12', monthlyFeeVnd, principalNetVnd: offer.principalVnd,
           upfrontFeeVnd: '0', effectiveAprPct: effectiveLoanApr(offer.principalVnd, loan.schedule),

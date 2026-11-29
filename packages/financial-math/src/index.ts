@@ -33,51 +33,76 @@ export function decliningPrincipalLoan(principal: Decimal.Value, annualRatePct: 
 export function amortizeLoan(
   principal: Decimal.Value, annualRatePct: Decimal.Value, termMonths: number,
   method: 'REDUCING_BALANCE' | 'DECLINING_PRINCIPAL' | 'FLAT_RATE',
-  options: { monthlyFeeVnd?: Decimal.Value; flatInterestBaseVnd?: Decimal.Value; laterRate?: { afterMonths: number; annualRatePct: Decimal.Value }; interestBasis?: InterestBasis; disbursementDate?: string } = {},
+  options: { monthlyFeeVnd?: Decimal.Value; flatInterestBaseVnd?: Decimal.Value; laterRate?: { afterMonths: number; annualRatePct: Decimal.Value }; interestBasis?: InterestBasis; disbursementDate?: string; firstPaymentDate?: string; gracePeriodMonths?: number } = {},
 ): LoanCalculation {
   const principalInput = new Decimal(principal)
   const annualRateInput = new Decimal(annualRatePct)
   const monthlyFeeInput = new Decimal(options.monthlyFeeVnd ?? 0)
   const flatInterestBaseInput = new Decimal(options.flatInterestBaseVnd ?? principal)
   const laterRateInput = options.laterRate ? new Decimal(options.laterRate.annualRatePct) : undefined
+  const gracePeriodMonths = options.gracePeriodMonths ?? 0
   if (!principalInput.isFinite() || !principalInput.gt(0) || !annualRateInput.isFinite() || annualRateInput.lt(0)
     || !monthlyFeeInput.isFinite() || monthlyFeeInput.lt(0) || !flatInterestBaseInput.isFinite() || !flatInterestBaseInput.gt(0)
     || !Number.isInteger(termMonths) || termMonths < 1 || termMonths > 600
+    || !Number.isInteger(gracePeriodMonths) || gracePeriodMonths < 0 || gracePeriodMonths >= termMonths
     || (options.laterRate != null && (!Number.isInteger(options.laterRate.afterMonths) || options.laterRate.afterMonths < 1
       || options.laterRate.afterMonths >= termMonths || !laterRateInput?.isFinite() || laterRateInput.lt(0)))) {
     throw new RangeError('Loan amortisation inputs are outside the supported range')
   }
   const interestBasis = options.interestBasis ?? 'MONTHLY_12'
+  if (interestBasis !== 'ACTUAL_365' && options.firstPaymentDate != null) {
+    throw new RangeError('Custom first payment date is only supported for Actual/365')
+  }
   const disbursementDate = interestBasis === 'ACTUAL_365' ? parseDate(options.disbursementDate) : undefined
+  const firstPaymentDate = interestBasis === 'ACTUAL_365' && options.firstPaymentDate != null
+    ? parseDate(options.firstPaymentDate, 'Actual/365 calculations require a valid first payment date')
+    : undefined
+  if (disbursementDate && firstPaymentDate) {
+    const firstDays = daysBetween(disbursementDate, firstPaymentDate)
+    if (firstDays < 1 || firstDays > 366) {
+      throw new RangeError('First payment date must be between 1 and 366 days after disbursement')
+    }
+  }
+  const dueDateForMonth = (month: number) => {
+    if (month === 0) return disbursementDate!
+    return firstPaymentDate ? addMonthsClamped(firstPaymentDate, month - 1) : addMonthsClamped(disbursementDate!, month)
+  }
   const original = new Decimal(money(principal))
   const monthlyFee = new Decimal(money(options.monthlyFeeVnd ?? 0))
   const flatInterestBase = options.flatInterestBaseVnd == null ? original : new Decimal(money(options.flatInterestBaseVnd))
-  const principalPart = new Decimal(money(original.div(termMonths)))
+  const repaymentMonths = termMonths - gracePeriodMonths
+  const principalPart = new Decimal(money(original.div(repaymentMonths)))
   let balance = original
   let monthlyRate = new Decimal(annualRatePct).div(1200)
-  let regularPayment = interestBasis === 'ACTUAL_365'
-    ? scheduledPaymentForRates(balance, periodRates(annualRateInput, disbursementDate!, termMonths, 1), termMonths)
-    : scheduledPayment(balance, monthlyRate, termMonths)
+  let regularPayment = new Decimal(0)
   let totalInterest = new Decimal(0)
   let totalPayable = new Decimal(0)
   const schedule: ScheduleRow[] = []
   for (let month = 1; month <= termMonths; month += 1) {
-    if (options.laterRate && month === options.laterRate.afterMonths + 1) {
-      monthlyRate = new Decimal(options.laterRate.annualRatePct).div(1200)
-      regularPayment = interestBasis === 'ACTUAL_365'
-        ? scheduledPaymentForRates(balance, periodRates(laterRateInput!, disbursementDate!, termMonths, month), termMonths - month + 1)
-        : scheduledPayment(balance, monthlyRate, termMonths - month + 1)
+    const rateChangesNow = options.laterRate != null && month === options.laterRate.afterMonths + 1
+    if (rateChangesNow) {
+      monthlyRate = new Decimal(options.laterRate!.annualRatePct).div(1200)
     }
-    const dueDate = interestBasis === 'ACTUAL_365' ? addMonthsClamped(disbursementDate!, month) : undefined
-    const previousDate = interestBasis === 'ACTUAL_365' ? addMonthsClamped(disbursementDate!, month - 1) : undefined
+    const activeAnnualRate = options.laterRate && month > options.laterRate.afterMonths ? laterRateInput! : annualRateInput
+    if (month > gracePeriodMonths && (month === gracePeriodMonths + 1 || rateChangesNow)) {
+      const remaining = termMonths - month + 1
+      regularPayment = interestBasis === 'ACTUAL_365'
+        ? scheduledPaymentForRates(balance, periodRates(activeAnnualRate, dueDateForMonth, termMonths, month), remaining)
+        : scheduledPayment(balance, monthlyRate, remaining)
+    }
+    const dueDate = interestBasis === 'ACTUAL_365' ? dueDateForMonth(month) : undefined
+    const previousDate = interestBasis === 'ACTUAL_365' ? dueDateForMonth(month - 1) : undefined
     const interestDays = dueDate && previousDate ? daysBetween(previousDate, dueDate) : undefined
     const periodRate = interestBasis === 'ACTUAL_365'
-      ? (month > (options.laterRate?.afterMonths ?? termMonths) ? laterRateInput! : annualRateInput).mul(interestDays!).div(36500)
+      ? activeAnnualRate.mul(interestDays!).div(36500)
       : monthlyRate
     const interestBase = method === 'FLAT_RATE' && balance.gt(0) ? flatInterestBase : balance
     const interest = new Decimal(money(interestBase.mul(periodRate)))
-    const scheduledPrincipal = method === 'REDUCING_BALANCE' ? regularPayment.sub(interest) : principalPart
-    const principalPaid = month === termMonths ? balance : Decimal.min(Decimal.max(scheduledPrincipal, 0), balance)
+    const principalPaid = month <= gracePeriodMonths
+      ? new Decimal(0)
+      : month === termMonths
+        ? balance
+        : Decimal.min(Decimal.max(method === 'REDUCING_BALANCE' ? regularPayment.sub(interest) : principalPart, 0), balance)
     const fee = balance.gt(0) ? monthlyFee : new Decimal(0)
     const payment = principalPaid.add(interest).add(fee)
     balance = balance.sub(principalPaid)
@@ -160,10 +185,10 @@ function scheduledPayment(balance: Decimal, monthlyRate: Decimal, months: number
   return new Decimal(money(balance.mul(monthlyRate).mul(factor).div(factor.sub(1))))
 }
 
-function parseDate(value?: string) {
-  if (!value || !/^\d{4}-\d{2}-\d{2}$/u.test(value)) throw new RangeError('Actual/365 calculations require a valid disbursement date')
+function parseDate(value?: string, errorMessage = 'Actual/365 calculations require a valid disbursement date') {
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/u.test(value)) throw new RangeError(errorMessage)
   const date = new Date(`${value}T00:00:00.000Z`)
-  if (Number.isNaN(date.getTime()) || formatDate(date) !== value) throw new RangeError('Actual/365 calculations require a valid disbursement date')
+  if (Number.isNaN(date.getTime()) || formatDate(date) !== value) throw new RangeError(errorMessage)
   return date
 }
 
@@ -176,10 +201,10 @@ function addMonthsClamped(base: Date, months: number) {
   return result
 }
 function daysBetween(start: Date, end: Date) { return Math.round((end.getTime() - start.getTime()) / 86400000) }
-function periodRates(annualRate: Decimal, disbursementDate: Date, termMonths: number, startMonth: number) {
+function periodRates(annualRate: Decimal, dueDateForMonth: (month: number) => Date, termMonths: number, startMonth: number) {
   return Array.from({ length: termMonths - startMonth + 1 }, (_, index) => {
     const month = startMonth + index
-    const days = daysBetween(addMonthsClamped(disbursementDate, month - 1), addMonthsClamped(disbursementDate, month))
+    const days = daysBetween(dueDateForMonth(month - 1), dueDateForMonth(month))
     return annualRate.mul(days).div(36500)
   })
 }

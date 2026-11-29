@@ -144,7 +144,8 @@ export default function SurveyWorkspace({ handoff }: { handoff: Handoff }) {
         setSource({ sourceArticleId: input.sourceArticleId, sourceAuditId: input.sourceAuditId })
         setTouched({ amount: true, term: true })
         setForm((old) => ({ ...old, principal: input.principalVnd, loan: String(input.termMonths),
-          shock: input.rateShockDeltaPct ?? '0', entity: input.checkEntityName ?? '', disbursementDate: input.disbursementDate ?? old.disbursementDate }))
+          shock: input.rateShockDeltaPct ?? '0', entity: input.checkEntityName ?? '', disbursementDate: input.disbursementDate ?? old.disbursementDate,
+          firstPaymentDate: input.firstPaymentDate ?? '', gracePeriodMonths: input.gracePeriodMonths == null ? '' : String(input.gracePeriodMonths) }))
         setDtiEdits({ income: input.dtiOverride?.monthlyIncomeVnd ?? '', expense: input.dtiOverride?.monthlyExpenseVnd ?? '',
           debt: input.dtiOverride?.existingDebtPaymentVnd ?? '' })
         setResult({ tab: 'loan', data: saved.result, term: input.termMonths, amount: input.principalVnd })
@@ -208,6 +209,15 @@ export default function SurveyWorkspace({ handoff }: { handoff: Handoff }) {
       setError('Nhập đủ thu nhập, chi phí và khoản trả nợ để tính tỷ lệ trả nợ trên thu nhập (DTI). Nhập 0 nếu không phát sinh.')
       return
     }
+    const gracePeriodMonths = form.gracePeriodMonths.trim() ? Number(form.gracePeriodMonths) : undefined
+    if (tab === 'loan' && gracePeriodMonths != null && (!Number.isInteger(gracePeriodMonths) || gracePeriodMonths < 0 || gracePeriodMonths >= term)) {
+      setError('Thời gian ân hạn gốc phải là số nguyên từ 0 và nhỏ hơn kỳ hạn vay.')
+      return
+    }
+    if (tab === 'loan' && form.firstPaymentDate && form.disbursementDate && form.firstPaymentDate <= form.disbursementDate) {
+      setError('Ngày trả kỳ đầu phải sau ngày giải ngân.')
+      return
+    }
     const controller = new AbortController()
     request.current = controller
     setLoading(true)
@@ -221,6 +231,8 @@ export default function SurveyWorkspace({ handoff }: { handoff: Handoff }) {
           principalVnd: amount, termMonths: term, productCategory: category, loanUseCase: loanUseCase || undefined, priority,
           checkEntityName: form.entity.trim() || undefined, rateShockDeltaPct: decimal(form.shock) || undefined,
           disbursementDate: form.disbursementDate || undefined,
+          firstPaymentDate: form.firstPaymentDate || undefined,
+          gracePeriodMonths,
           ...source,
           dtiOverride: income && expense && debt ? {
             monthlyIncomeVnd: stripSpacedAmount(income), monthlyExpenseVnd: stripSpacedAmount(expense),
@@ -238,7 +250,7 @@ export default function SurveyWorkspace({ handoff }: { handoff: Handoff }) {
       } else {
         const input = ManualCompareRequestSchema.safeParse({ offers: manualOffers.map(manualInput) })
         if (!input.success) {
-          setError('Nhập số tiền, lãi suất và kỳ hạn hợp lệ cho 2–4 gói.')
+          setError(input.error.issues[0]?.message || 'Nhập số tiền, lãi suất và kỳ hạn hợp lệ cho 2–4 gói.')
           return
         }
         const data = await apiClient.post('/calculator/manual-compare', input.data, { schema: ManualCompareResponseSchema, signal })
@@ -311,6 +323,10 @@ export default function SurveyWorkspace({ handoff }: { handoff: Handoff }) {
                   onChange={(v) => { setTouched((old) => ({ ...old, term: true })); set('loan', v) }} term />
                 <Field id="survey-disbursement-date" label="Ngày giải ngân dự kiến (tính theo ngày thực tế)" value={form.disbursementDate}
                   onChange={(v) => set('disbursementDate', v)} date />
+                <Field id="survey-first-payment-date" label="Ngày trả kỳ đầu (tùy chọn, cho ngày thực tế)" value={form.firstPaymentDate}
+                  onChange={(v) => set('firstPaymentDate', v)} date optional />
+                <div className="sm:col-span-2"><Field id="survey-grace-months" label="Ân hạn gốc (tháng, nếu có)" value={form.gracePeriodMonths}
+                  onChange={(v) => set('gracePeriodMonths', v)} term min={0} optional /></div>
                 {fromProfile && <p className="sm:col-span-2 text-sm text-muted-foreground" role="status">Đã nạp từ Hồ sơ cá nhân</p>}
                 <MoneyField id="survey-income" label="Thu nhập mỗi tháng (VNĐ)" value={income} onChange={(v) => setDtiEdits((old) => ({ ...old, income: v }))} />
                 <MoneyField id="survey-expense" label="Chi phí sinh hoạt (VNĐ)" value={expense} onChange={(v) => setDtiEdits((old) => ({ ...old, expense: v }))} />

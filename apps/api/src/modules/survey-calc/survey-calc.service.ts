@@ -34,6 +34,8 @@ const stressRecipeSchema = z.strictObject({
   laterRate: z.strictObject({ afterMonths: z.number().int().min(1).max(600), annualRatePct: storedRate }).optional(),
   interestBasis: InterestBasis.optional(),
   disbursementDate: z.iso.date().optional(),
+  firstPaymentDate: z.iso.date().optional(),
+  gracePeriodMonths: z.number().int().min(0).max(599).optional(),
 })
 const storedLoanSchema = z.strictObject({ result: z.unknown(), stressRecipes: z.array(stressRecipeSchema), baseRecipes: z.array(stressRecipeSchema).optional() })
 const blockedTerms = ['app vay', 'vay nong', 'tin dung den', 'tindungden', 'ponzi', 'lua dao', 'bao loi']
@@ -53,6 +55,14 @@ function invalid(message: string): never {
 function validateRate(rate: Prisma.Decimal) {
   if (rate.lt(0) || rate.gt(200)) invalid('Lãi suất hằng năm sau điều chỉnh phải từ 0% đến 200%.')
   return rate
+}
+
+function validateFirstPaymentDate(disbursementDate: string, firstPaymentDate?: string) {
+  if (!firstPaymentDate) return
+  const diffDays = Math.round((new Date(`${firstPaymentDate}T00:00:00.000Z`).getTime() - new Date(`${disbursementDate}T00:00:00.000Z`).getTime()) / 86400000)
+  if (!Number.isFinite(diffDays) || diffDays < 1 || diffDays > 366) {
+    invalid('Ngày trả kỳ đầu phải sau ngày giải ngân từ 1 đến 366 ngày.')
+  }
 }
 
 function disbursement(principal: Prisma.Decimal, fee: Prisma.Decimal) {
@@ -239,7 +249,11 @@ export class SurveyCalcService {
     if (shock.abs().gt(200)) invalid('Mức điều chỉnh lãi suất nằm ngoài phạm vi mô phỏng.')
     const principal = new D(input.principalVnd).toDecimalPlaces(0)
     const disbursementDate = input.disbursementDate ?? new Date().toISOString().slice(0, 10)
+    const gracePeriodMonths = input.gracePeriodMonths ?? 0
+    const firstPaymentDate = input.firstPaymentDate
     if (!principal.gt(0)) invalid('Số tiền vay phải từ 1 đồng.')
+    if (gracePeriodMonths >= input.termMonths) invalid('Thời gian ân hạn gốc phải ngắn hơn kỳ hạn vay.')
+    validateFirstPaymentDate(disbursementDate, firstPaymentDate)
     const [links, profile, catalog] = await Promise.all([
       this.sourceLinks(input, session), this.profile(session),
       this.catalog({ productCategory: input.productCategory, ...(input.loanUseCase ? { loanUseCase: input.loanUseCase } : {}) },
@@ -289,33 +303,48 @@ export class SurveyCalcService {
       const monthlyFee = new D(product.monthlyFeeVnd ?? 0).toDecimalPlaces(0)
       const net = principal.sub(upfrontFee).toDecimalPlaces(0)
       if (upfrontFee.gte(principal) || !net.gt(0)) return []
-      const mathOptions = { monthlyFeeVnd: monthlyFee, laterRate, interestBasis: source.interestBasis, disbursementDate }
+      const offerFirstPaymentDate = source.interestBasis === 'ACTUAL_365' ? firstPaymentDate : undefined
+      const mathOptions = {
+        monthlyFeeVnd: monthlyFee, laterRate, interestBasis: source.interestBasis, disbursementDate,
+        ...(offerFirstPaymentDate ? { firstPaymentDate: offerFirstPaymentDate } : {}),
+        ...(gracePeriodMonths > 0 ? { gracePeriodMonths } : {}),
+      }
       const calculation = amortizeLoan(principal, initialRate, input.termMonths, calcMethod, mathOptions)
       const shockedRate = (rate: Prisma.Decimal) => D.min(200, rate.add(2))
       const recipe = {
         annualRatePct: (laterRate ? initialRate : shockedRate(initialRate)).toFixed(),
         ...(laterRate && { laterRate: { afterMonths: laterRate.afterMonths, annualRatePct: shockedRate(laterRate.annualRatePct).toFixed() } }),
         interestBasis: source.interestBasis, disbursementDate,
+        ...(offerFirstPaymentDate ? { firstPaymentDate: offerFirstPaymentDate } : {}),
+        ...(gracePeriodMonths > 0 ? { gracePeriodMonths } : {}),
       }
       baseRecipes.set(product.id, { annualRatePct: initialRate.toFixed(),
         ...(laterRate && { laterRate: { afterMonths: laterRate.afterMonths, annualRatePct: laterRate.annualRatePct.toFixed() } }),
-        interestBasis: source.interestBasis, disbursementDate })
+        interestBasis: source.interestBasis, disbursementDate,
+        ...(offerFirstPaymentDate ? { firstPaymentDate: offerFirstPaymentDate } : {}),
+        ...(gracePeriodMonths > 0 ? { gracePeriodMonths } : {}) })
       recipes.set(product.id, recipe)
       const stressSchedule = amortizeLoan(principal, recipe.annualRatePct, input.termMonths, calcMethod, {
         ...mathOptions, laterRate: recipe.laterRate,
       }).schedule
       checkedLoan(principal, net, stressSchedule)
-      const stressPaymentFirstVnd = laterRate
-        ? D.max(...stressSchedule.slice(laterRate.afterMonths).map(({ paymentVnd }) => paymentVnd)).toFixed(0)
+      const stressStart = Math.max(laterRate?.afterMonths ?? 0, gracePeriodMonths)
+      const stressPaymentFirstVnd = stressStart > 0
+        ? D.max(...stressSchedule.slice(stressStart).map(({ paymentVnd }) => paymentVnd)).toFixed(0)
         : stressSchedule[0].paymentVnd
       const dti = dtiAssessment(dtiInput, highestScheduledPayment(calculation.schedule))
       const fitScore = dti?.bestOfferDtiPct == null ? 50
         : D.max(0, D.min(100, new D(100).sub(dti.bestOfferDtiPct))).toDecimalPlaces(0).toNumber()
+      const assumptionParts = [
+        rateAssumption,
+        source.interestBasis === 'ACTUAL_365'
+          ? `Tính lãi theo số ngày thực tế/365 từ ngày ${disbursementDate}${offerFirstPaymentDate ? `, kỳ đầu ngày ${offerFirstPaymentDate}` : ''}.`
+          : undefined,
+        gracePeriodMonths > 0 ? `Ân hạn gốc ${gracePeriodMonths} tháng đầu (chỉ trả lãi).` : undefined,
+      ].filter(Boolean)
       return [{
         ...source, calcMethod,
-        rateAssumption: source.interestBasis === 'ACTUAL_365'
-          ? [rateAssumption, `Tính lãi theo số ngày thực tế/365 từ ngày ${disbursementDate}.`].filter(Boolean).join(' ')
-          : rateAssumption,
+        rateAssumption: assumptionParts.length ? assumptionParts.join(' ') : undefined,
         upfrontFeeVnd: upfrontFee.toFixed(0),
         feeSummary: {
           rateBasedVnd: fees.rateBasedVnd.toFixed(0), fixedVnd: fees.fixed.toFixed(0), insuranceVnd: fees.insuranceVnd.toFixed(0),
@@ -430,9 +459,16 @@ export class SurveyCalcService {
       const principal = new D(item.principalVnd).toDecimalPlaces(0)
       const fee = new D(item.upfrontFeeVnd ?? 0).toDecimalPlaces(0)
       const net = disbursement(principal, fee)
-      const { termMonths, promoMonths, floatingRatePct, earlySettlementMonth, earlySettlementFeePct, interestBasis = 'MONTHLY_12', disbursementDate } = item
+      const { termMonths, promoMonths, floatingRatePct, earlySettlementMonth, earlySettlementFeePct, interestBasis = 'MONTHLY_12', disbursementDate, firstPaymentDate, gracePeriodMonths = 0 } = item
       if ((promoMonths === undefined) !== (floatingRatePct === undefined) || (promoMonths != null && promoMonths >= termMonths)) {
         invalid('Nhập cả lãi suất thả nổi và thời gian ưu đãi ngắn hơn kỳ hạn vay.')
+      }
+      if (gracePeriodMonths >= termMonths) invalid('Thời gian ân hạn gốc phải ngắn hơn kỳ hạn vay.')
+      if (firstPaymentDate) {
+        if (interestBasis !== 'ACTUAL_365' || !disbursementDate) {
+          invalid('Ngày trả kỳ đầu tùy chỉnh chỉ áp dụng khi tính theo ngày thực tế/365 và có ngày giải ngân.')
+        }
+        validateFirstPaymentDate(disbursementDate, firstPaymentDate)
       }
       if ((earlySettlementMonth != null && earlySettlementMonth > termMonths) ||
         (earlySettlementFeePct != null && (earlySettlementMonth == null || new D(earlySettlementFeePct).gt(100)))) {
@@ -444,6 +480,8 @@ export class SurveyCalcService {
         ? { afterMonths: promoMonths, annualRatePct: validateRate(new D(floatingRatePct)) } : undefined
       const calc = amortizeLoan(principal, validateRate(new D(item.annualRatePct)), termMonths, calcMethod, {
         monthlyFeeVnd, laterRate, interestBasis, disbursementDate,
+        ...(firstPaymentDate ? { firstPaymentDate } : {}),
+        ...(gracePeriodMonths > 0 ? { gracePeriodMonths } : {}),
       })
       return {
         label: item.label, monthlyPaymentVnd: calc.monthlyPaymentVnd, totalInterestVnd: calc.totalInterestVnd,
@@ -588,11 +626,15 @@ export class SurveyCalcService {
           if (!base) throw notFound()
           offer.schedule = amortizeLoan(saved.inputParams.principalVnd, base.annualRatePct, saved.inputParams.termMonths,
             method, { monthlyFeeVnd: offer.monthlyFeeVnd, laterRate: base.laterRate,
-              interestBasis: base.interestBasis, disbursementDate: base.disbursementDate ?? saved.inputParams.disbursementDate }).schedule
+              interestBasis: base.interestBasis, disbursementDate: base.disbursementDate ?? saved.inputParams.disbursementDate,
+              firstPaymentDate: base.firstPaymentDate ?? (base.interestBasis === 'ACTUAL_365' ? saved.inputParams.firstPaymentDate : undefined),
+              gracePeriodMonths: base.gracePeriodMonths ?? saved.inputParams.gracePeriodMonths }).schedule
         }
         offer.stressSchedule = amortizeLoan(saved.inputParams.principalVnd, recipe.annualRatePct,
           saved.inputParams.termMonths, method, { monthlyFeeVnd: offer.monthlyFeeVnd, laterRate: recipe.laterRate,
-            interestBasis: recipe.interestBasis, disbursementDate: recipe.disbursementDate ?? saved.inputParams.disbursementDate }).schedule
+            interestBasis: recipe.interestBasis, disbursementDate: recipe.disbursementDate ?? saved.inputParams.disbursementDate,
+            firstPaymentDate: recipe.firstPaymentDate ?? (recipe.interestBasis === 'ACTUAL_365' ? saved.inputParams.firstPaymentDate : undefined),
+            gracePeriodMonths: recipe.gracePeriodMonths ?? saved.inputParams.gracePeriodMonths }).schedule
       })
     }
     if (saved.sessionMode === 'MANUAL_COMPARE') {
@@ -604,6 +646,7 @@ export class SurveyCalcService {
             laterRate: input.promoMonths != null && input.floatingRatePct != null
               ? { afterMonths: input.promoMonths, annualRatePct: input.floatingRatePct } : undefined,
             interestBasis: input.interestBasis, disbursementDate: input.disbursementDate,
+            firstPaymentDate: input.firstPaymentDate, gracePeriodMonths: input.gracePeriodMonths,
           }).schedule
         }
       })

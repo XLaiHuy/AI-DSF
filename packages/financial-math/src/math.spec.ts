@@ -92,6 +92,59 @@ describe('Survey cash flows', () => {
     expect(verifyLoanCalculation('50000000', '49000000', reducing.schedule, '5', '5').verified).toBe(false)
   })
 
+  it('supports custom first payment dates under Actual/365 and reconciles XIRR verification', () => {
+    const shortFirst = amortizeLoan('36500000', '36.5', 3, 'DECLINING_PRINCIPAL', {
+      interestBasis: 'ACTUAL_365', disbursementDate: '2026-01-28', firstPaymentDate: '2026-02-15',
+    })
+    expect(shortFirst.schedule[0]).toMatchObject({ paymentDate: '2026-02-15', interestDays: 18, interestVnd: '657000' })
+    expect(shortFirst.schedule[1]).toMatchObject({ paymentDate: '2026-03-15', interestDays: 28 })
+    expect(shortFirst.schedule[2]).toMatchObject({ paymentDate: '2026-04-15', interestDays: 31, remainingBalanceVnd: '0' })
+    const shortApr = effectiveLoanApr('36500000', shortFirst.schedule)
+    expect(verifyLoanCalculation('36500000', '36500000', shortFirst.schedule, shortApr, shortApr).verified).toBe(true)
+
+    const longFirst = amortizeLoan('100000000', '12', 6, 'REDUCING_BALANCE', {
+      interestBasis: 'ACTUAL_365', disbursementDate: '2026-01-28', firstPaymentDate: '2026-03-05',
+    })
+    expect(longFirst.schedule[0]).toMatchObject({ paymentDate: '2026-03-05', interestDays: 36 })
+    const longApr = effectiveLoanApr('100000000', longFirst.schedule)
+    expect(verifyLoanCalculation('100000000', '100000000', longFirst.schedule, longApr, longApr).verified).toBe(true)
+  })
+
+  it('models principal grace periods across all methods and combinations with laterRate', () => {
+    for (const method of ['REDUCING_BALANCE', 'DECLINING_PRINCIPAL', 'FLAT_RATE'] as const) {
+      const monthly = amortizeLoan('120000000', '12', 12, method, { gracePeriodMonths: 3 })
+      expect(monthly.schedule.slice(0, 3).every((row) => row.principalVnd === '0' && row.remainingBalanceVnd === '120000000')).toBe(true)
+      expect(monthly.schedule[3].principalVnd).not.toBe('0')
+      expect(monthly.schedule.at(-1)?.remainingBalanceVnd).toBe('0')
+      const apr = effectiveLoanApr('120000000', monthly.schedule)
+      expect(verifyLoanCalculation('120000000', '120000000', monthly.schedule, apr, effectiveLoanEarFromApr(apr)).verified).toBe(true)
+    }
+
+    for (const afterMonths of [2, 3, 6]) {
+      const combo = amortizeLoan('240000000', '7', 12, 'REDUCING_BALANCE', {
+        interestBasis: 'ACTUAL_365', disbursementDate: '2026-01-20', firstPaymentDate: '2026-02-05',
+        gracePeriodMonths: 3, laterRate: { afterMonths, annualRatePct: '11.5' },
+      })
+      expect(combo.schedule[0]).toMatchObject({ paymentDate: '2026-02-05', interestDays: 16, principalVnd: '0' })
+      expect(combo.schedule.slice(0, 3).every((row) => row.principalVnd === '0' && row.remainingBalanceVnd === '240000000')).toBe(true)
+      expect(combo.schedule.at(-1)?.remainingBalanceVnd).toBe('0')
+      const comboApr = effectiveLoanApr('240000000', combo.schedule)
+      expect(verifyLoanCalculation('240000000', '240000000', combo.schedule, comboApr, comboApr).verified).toBe(true)
+    }
+  })
+
+  it('rejects invalid grace periods or first payment dates', () => {
+    expect(() => amortizeLoan('10000000', '12', 12, 'REDUCING_BALANCE', { gracePeriodMonths: -1 })).toThrow(RangeError)
+    expect(() => amortizeLoan('10000000', '12', 12, 'REDUCING_BALANCE', { gracePeriodMonths: 12 })).toThrow(RangeError)
+    expect(() => amortizeLoan('10000000', '12', 12, 'REDUCING_BALANCE', { firstPaymentDate: '2026-02-15' })).toThrow(RangeError)
+    expect(() => amortizeLoan('10000000', '12', 12, 'REDUCING_BALANCE', {
+      interestBasis: 'ACTUAL_365', disbursementDate: '2026-02-01', firstPaymentDate: '2026-02-01',
+    })).toThrow(RangeError)
+    expect(() => amortizeLoan('10000000', '12', 12, 'REDUCING_BALANCE', {
+      interestBasis: 'ACTUAL_365', disbursementDate: '2026-01-01', firstPaymentDate: '2027-01-03',
+    })).toThrow(RangeError)
+  })
+
   it('adds principal and penalty to the last payment of the shortened schedule', () => {
     const { schedule } = amortizeLoan('12000000', '12', 12, 'DECLINING_PRINCIPAL', { monthlyFeeVnd: '20000' })
     const exit = simulateEarlySettlement('11800000', schedule, 3, '2')

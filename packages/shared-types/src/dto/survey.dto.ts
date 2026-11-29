@@ -38,9 +38,17 @@ export const SurveyLoanRequestSchema = z.strictObject({
   sourceArticleId: z.uuid().optional(),
   sourceAuditId: z.uuid().optional(),
   disbursementDate: z.iso.date().optional(),
+  firstPaymentDate: z.iso.date().optional(),
+  gracePeriodMonths: z.number().int().min(0).max(599).optional(),
 }).superRefine((input, context) => {
   if (input.loanUseCase && loanUseCaseCategory[input.loanUseCase] !== input.productCategory) {
     context.addIssue({ code: 'custom', path: ['loanUseCase'], message: 'Mục đích vay không khớp loại khoản vay.' })
+  }
+  if (input.gracePeriodMonths != null && input.gracePeriodMonths >= input.termMonths) {
+    context.addIssue({ code: 'custom', path: ['gracePeriodMonths'], message: 'Thời gian ân hạn gốc phải ngắn hơn kỳ hạn vay.' })
+  }
+  if (input.firstPaymentDate && input.disbursementDate && input.firstPaymentDate <= input.disbursementDate) {
+    context.addIssue({ code: 'custom', path: ['firstPaymentDate'], message: 'Ngày trả kỳ đầu phải sau ngày giải ngân.' })
   }
 })
 export type SurveyLoanRequest = z.infer<typeof SurveyLoanRequestSchema>
@@ -190,11 +198,22 @@ const manualOffer = z.strictObject({
   floatingRatePct: nonnegativeDecimal.max(64).optional(),
   interestBasis: InterestBasis.optional(),
   disbursementDate: z.iso.date().optional(),
+  firstPaymentDate: z.iso.date().optional(),
+  gracePeriodMonths: z.number().int().min(0).max(599).optional(),
   earlySettlementMonth: SurveyTermMonthsSchema.optional(),
   earlySettlementFeePct: nonnegativeDecimal.max(64).optional(),
 }).superRefine((input, context) => {
   if (input.interestBasis === 'ACTUAL_365' && !input.disbursementDate) {
     context.addIssue({ code: 'custom', path: ['disbursementDate'], message: 'Cần nhập ngày giải ngân khi tính theo ngày thực tế.' })
+  }
+  if (input.gracePeriodMonths != null && input.gracePeriodMonths >= input.termMonths) {
+    context.addIssue({ code: 'custom', path: ['gracePeriodMonths'], message: 'Thời gian ân hạn gốc phải ngắn hơn kỳ hạn vay.' })
+  }
+  if (input.firstPaymentDate && input.interestBasis !== 'ACTUAL_365') {
+    context.addIssue({ code: 'custom', path: ['firstPaymentDate'], message: 'Ngày trả kỳ đầu tùy chỉnh chỉ áp dụng khi tính theo ngày thực tế/365.' })
+  }
+  if (input.firstPaymentDate && input.disbursementDate && input.firstPaymentDate <= input.disbursementDate) {
+    context.addIssue({ code: 'custom', path: ['firstPaymentDate'], message: 'Ngày trả kỳ đầu phải sau ngày giải ngân.' })
   }
 })
 export const ManualCompareRequestSchema = z.strictObject({ offers: z.array(manualOffer).min(2).max(4) })
