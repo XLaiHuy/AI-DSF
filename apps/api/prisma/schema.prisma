@@ -251,11 +251,17 @@ model FinancialProduct {
   productName            String               @map("product_name") @db.VarChar(200)
   calcMethod             String               @map("calc_method") @db.VarChar(30)
   rateType               String               @map("rate_type") @db.VarChar(20)
+  interestBasis          String               @default("MONTHLY_12") @map("interest_basis") @db.VarChar(20)
   nominalRateMin         Decimal              @map("nominal_rate_min") @db.Decimal(7, 4)
   nominalRateMax         Decimal              @map("nominal_rate_max") @db.Decimal(7, 4)
   promoMonths            Int?                 @map("promo_months")
   floatingMargin         Decimal?             @map("floating_margin") @db.Decimal(7, 4)
   upfrontFeeRate         Decimal?             @default(0) @map("upfront_fee_rate") @db.Decimal(7, 4)
+  upfrontFeeVnd          Decimal?             @default(0) @map("upfront_fee_vnd") @db.Decimal(18, 2)
+  insuranceFeeRate       Decimal?             @default(0) @map("insurance_fee_rate") @db.Decimal(7, 4)
+  appraisalFeeVnd        Decimal?             @default(0) @map("appraisal_fee_vnd") @db.Decimal(18, 2)
+  registrationFeeVnd     Decimal?             @default(0) @map("registration_fee_vnd") @db.Decimal(18, 2)
+  otherUpfrontFeeVnd     Decimal?             @default(0) @map("other_upfront_fee_vnd") @db.Decimal(18, 2)
   monthlyFeeVnd          Decimal?             @default(0) @map("monthly_fee_vnd") @db.Decimal(18, 2)
   earlySettlementFeeRate Decimal?             @default(0) @map("early_settlement_fee_rate") @db.Decimal(7, 4)
   redemptionFeeTiers     Json?                @map("redemption_fee_tiers")
@@ -269,6 +275,9 @@ model FinancialProduct {
   maxTermMonths          Int                  @map("max_term_months")
   sourceUrl              String               @map("source_url") @db.Text
   effectiveDate          DateTime             @map("effective_date") @db.Date
+  rateValidUntil         DateTime?            @map("rate_valid_until") @db.Date
+  referenceRateName      String?              @map("reference_rate_name") @db.VarChar(160)
+  referenceRatePct       Decimal?             @map("reference_rate_pct") @db.Decimal(7, 4)
   dataProvenance         String               @default("CATALOG_VERIFIED") @map("data_provenance") @db.VarChar(20)
   isActive               Boolean              @default(true) @map("is_active")
   createdAt              DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)

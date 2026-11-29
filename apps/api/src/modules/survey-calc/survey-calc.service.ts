@@ -2,7 +2,7 @@ import { BadRequestException, Injectable, Optional, Logger, NotFoundException, S
 import { Prisma, type FinancialProduct } from '@prisma/client'
 import { randomUUID } from 'node:crypto'
 import {
-  AI_TASK_SCHEMAS, DataProvenance, ForensicAuditResponseSchema, InvestmentCategory, LoanUseCase, RateType,
+  AI_TASK_SCHEMAS, DataProvenance, ForensicAuditResponseSchema, InterestBasis, InvestmentCategory, LoanUseCase, RateType,
   SurveyRefinanceTermsSchema, SurveySessionDetailResponseSchema, handoffRoutes,
   type ManualCompareRequest, type ManualCompareResponse, type SessionContext,
   type SurveyInvestRequest, type SurveyInvestResponse, type SurveyLoanRequest, type SurveyLoanResponse, type SurveySessionDetailResponse,
@@ -30,6 +30,8 @@ const storedRate = z.string().max(64).regex(/^\d+(?:\.\d+)?$/)
 const stressRecipeSchema = z.strictObject({
   annualRatePct: storedRate,
   laterRate: z.strictObject({ afterMonths: z.number().int().min(1).max(600), annualRatePct: storedRate }).optional(),
+  interestBasis: InterestBasis.optional(),
+  disbursementDate: z.iso.date().optional(),
 })
 const storedLoanSchema = z.strictObject({ result: z.unknown(), stressRecipes: z.array(stressRecipeSchema), baseRecipes: z.array(stressRecipeSchema).optional() })
 const blockedTerms = ['app vay', 'vay nong', 'tin dung den', 'tindungden', 'ponzi', 'lua dao', 'bao loi']
@@ -58,12 +60,36 @@ function disbursement(principal: Prisma.Decimal, fee: Prisma.Decimal) {
   return net
 }
 
+function catalogFloatingRate(product: FinancialProduct) {
+  if (product.referenceRatePct != null) return product.referenceRatePct.add(product.floatingMargin ?? 0)
+  return product.nominalRateMax
+}
+
+function catalogFees(principal: Prisma.Decimal, product: FinancialProduct) {
+  const rateBasedVnd = principal.mul(new D(product.upfrontFeeRate ?? 0).add(product.insuranceFeeRate ?? 0)).div(100).toDecimalPlaces(0)
+  const fixed = new D(product.upfrontFeeVnd ?? 0).add(product.appraisalFeeVnd ?? 0)
+    .add(product.registrationFeeVnd ?? 0).add(product.otherUpfrontFeeVnd ?? 0).toDecimalPlaces(0)
+  return {
+    rateBasedVnd, fixed,
+    insuranceVnd: principal.mul(product.insuranceFeeRate ?? 0).div(100).toDecimalPlaces(0),
+    appraisalVnd: new D(product.appraisalFeeVnd ?? 0).toDecimalPlaces(0),
+    registrationVnd: new D(product.registrationFeeVnd ?? 0).toDecimalPlaces(0),
+    otherVnd: new D(product.otherUpfrontFeeVnd ?? 0).toDecimalPlaces(0),
+    total: rateBasedVnd.add(fixed).toDecimalPlaces(0),
+  }
+}
+
 function offerSource(product: FinancialProduct & { institution: { name: string } }) {
   const dataProvenance = DataProvenance.parse(product.dataProvenance)
   return {
     productId: product.id, institutionName: product.institution.name, productName: product.productName,
     dataProvenance, sourceUrl: product.sourceUrl, effectiveDate: product.effectiveDate.toISOString().slice(0, 10),
+    rateValidUntil: product.rateValidUntil?.toISOString().slice(0, 10) ?? null,
     rateType: RateType.parse(product.rateType),
+    interestBasis: InterestBasis.parse(product.interestBasis ?? 'MONTHLY_12'),
+    referenceRateName: product.referenceRateName ?? null,
+    referenceRatePct: product.referenceRatePct?.toFixed() ?? null,
+    floatingMarginPct: product.floatingMargin?.toFixed() ?? null,
     sourceLabel: dataProvenance === 'CATALOG_VERIFIED' ? 'Danh mục đã xác minh' : 'Tham khảo từ nguồn công bố',
   }
 }
@@ -75,6 +101,10 @@ function dtiAssessment(input: SurveyLoanRequest['dtiOverride'], payment: string)
     bestOfferDtiPct: dti.dtiPct, riskBand: dti.riskBand, disposableCashflowVnd: dti.disposableVnd,
     disclaimer: 'Kết quả ước tính không thay thế đánh giá tín dụng của tổ chức cho vay.',
   }
+}
+
+function highestScheduledPayment(schedule: readonly { paymentVnd: string }[]) {
+  return D.max(...schedule.map(({ paymentVnd }) => paymentVnd)).toFixed(0)
 }
 
 @Injectable()
@@ -98,6 +128,7 @@ export class SurveyCalcService {
       isActive: true, ...selection, calcMethod,
       institution: { trustStatus: 'LICENSED', ...(input.bankOnly ? { licenseIssuer: 'NHNN', institutionType: 'BANK' } : {}) },
       effectiveDate: { lte: new Date() },
+      OR: [{ rateValidUntil: null }, { rateValidUntil: { gte: new Date() } }],
       dataProvenance: { in: input.enableWebFallback === false ? ['CATALOG_VERIFIED'] : [...DataProvenance.options] },
     } satisfies Prisma.FinancialProductWhereInput
     try {
@@ -187,10 +218,11 @@ export class SurveyCalcService {
     const shock = new D(input.rateShockDeltaPct ?? 0).toDecimalPlaces(3)
     if (shock.abs().gt(200)) invalid('Mức điều chỉnh lãi suất nằm ngoài phạm vi mô phỏng.')
     const principal = new D(input.principalVnd).toDecimalPlaces(0)
+    const disbursementDate = input.disbursementDate ?? new Date().toISOString().slice(0, 10)
     if (!principal.gt(0)) invalid('Số tiền vay phải từ 1 đồng.')
     const [links, profile, catalog] = await Promise.all([
       this.sourceLinks(input, session), this.profile(session),
-      this.catalog(input.loanUseCase ? { loanUseCase: input.loanUseCase } : { productCategory: input.productCategory },
+      this.catalog({ productCategory: input.productCategory, ...(input.loanUseCase ? { loanUseCase: input.loanUseCase } : {}) },
         { ...input, amount: principal }, { in: [...loanMethods] }),
     ])
     const dtiInput = input.dtiOverride ?? (profile?.monthlyIncomeVnd != null && profile.monthlyExpenseVnd != null && profile.existingDebtPaymentVnd != null
@@ -204,7 +236,8 @@ export class SurveyCalcService {
       const calcMethod = loanMethods.find((method) => method === product.calcMethod)
       if (!calcMethod) return []
       const source = offerSource(product)
-      const initialRate = product.nominalRateMin.add(shock)
+      const initialCatalogRate = source.rateType === 'FLOATING' ? catalogFloatingRate(product) : product.nominalRateMin
+      const initialRate = initialCatalogRate.add(shock)
       if (initialRate.lt(0) || initialRate.gt(200)) {
         rateOutOfRange = true
         return []
@@ -212,10 +245,14 @@ export class SurveyCalcService {
       let rateAssumption = product.rateNote ?? undefined
       let laterRate
       if (source.rateType === 'FLOATING' || source.rateType === 'PROMO_THEN_FLOATING') {
+        const hasCatalogPostPromoRate = product.referenceRatePct != null || product.nominalRateMax.gt(product.nominalRateMin)
+        const postPromoRateMissing = source.rateType === 'PROMO_THEN_FLOATING' && product.promoMonths != null
+          && product.promoMonths < input.termMonths && !hasCatalogPostPromoRate
+        if (postPromoRateMissing) return []
         const hasLaterRate = source.rateType === 'PROMO_THEN_FLOATING' && product.promoMonths != null
-          && product.promoMonths < input.termMonths && product.nominalRateMax.gt(product.nominalRateMin)
+          && product.promoMonths < input.termMonths && hasCatalogPostPromoRate
         if (hasLaterRate && product.promoMonths != null) {
-          const rate = product.nominalRateMax.add(shock)
+          const rate = catalogFloatingRate(product).add(shock)
           if (rate.lt(0) || rate.gt(200)) {
             rateOutOfRange = true
             return []
@@ -227,32 +264,46 @@ export class SurveyCalcService {
           rateAssumption = [rateAssumption, 'Mô phỏng giữ mức lãi công bố vì danh mục chưa có lãi tham chiếu cho các kỳ tiếp theo.'].filter(Boolean).join(' ')
         }
       }
-      const upfrontFee = principal.mul(product.upfrontFeeRate ?? 0).div(100).toDecimalPlaces(0)
+      const fees = catalogFees(principal, product)
+      const upfrontFee = fees.total
       const monthlyFee = new D(product.monthlyFeeVnd ?? 0).toDecimalPlaces(0)
       const net = principal.sub(upfrontFee).toDecimalPlaces(0)
       if (upfrontFee.gte(principal) || !net.gt(0)) return []
-      const calculation = amortizeLoan(principal, initialRate, input.termMonths, calcMethod, { monthlyFeeVnd: monthlyFee, laterRate })
+      const mathOptions = { monthlyFeeVnd: monthlyFee, laterRate, interestBasis: source.interestBasis, disbursementDate }
+      const calculation = amortizeLoan(principal, initialRate, input.termMonths, calcMethod, mathOptions)
       const shockedRate = (rate: Prisma.Decimal) => D.min(200, rate.add(2))
       const recipe = {
         annualRatePct: (laterRate ? initialRate : shockedRate(initialRate)).toFixed(),
         ...(laterRate && { laterRate: { afterMonths: laterRate.afterMonths, annualRatePct: shockedRate(laterRate.annualRatePct).toFixed() } }),
+        interestBasis: source.interestBasis, disbursementDate,
       }
       baseRecipes.set(product.id, { annualRatePct: initialRate.toFixed(),
-        ...(laterRate && { laterRate: { afterMonths: laterRate.afterMonths, annualRatePct: laterRate.annualRatePct.toFixed() } }) })
+        ...(laterRate && { laterRate: { afterMonths: laterRate.afterMonths, annualRatePct: laterRate.annualRatePct.toFixed() } }),
+        interestBasis: source.interestBasis, disbursementDate })
       recipes.set(product.id, recipe)
       const stressSchedule = amortizeLoan(principal, recipe.annualRatePct, input.termMonths, calcMethod, {
-        monthlyFeeVnd: monthlyFee, laterRate: recipe.laterRate,
+        ...mathOptions, laterRate: recipe.laterRate,
       }).schedule
       const stressPaymentFirstVnd = laterRate
-        ? D.max(...calculation.schedule.slice(laterRate.afterMonths).map(({ paymentVnd }) => paymentVnd)).toFixed(0)
+        ? D.max(...stressSchedule.slice(laterRate.afterMonths).map(({ paymentVnd }) => paymentVnd)).toFixed(0)
         : stressSchedule[0].paymentVnd
-      const dti = dtiAssessment(dtiInput, calculation.monthlyPaymentVnd)
+      const dti = dtiAssessment(dtiInput, highestScheduledPayment(calculation.schedule))
       const fitScore = dti?.bestOfferDtiPct == null ? 50
         : D.max(0, D.min(100, new D(100).sub(dti.bestOfferDtiPct))).toDecimalPlaces(0).toNumber()
       return [{
-        ...source, calcMethod, rateAssumption, upfrontFeeVnd: upfrontFee.toFixed(0), monthlyFeeVnd: monthlyFee.toFixed(0),
+        ...source, calcMethod,
+        rateAssumption: source.interestBasis === 'ACTUAL_365'
+          ? [rateAssumption, `Tính lãi theo số ngày thực tế/365 từ ngày ${disbursementDate}.`].filter(Boolean).join(' ')
+          : rateAssumption,
+        upfrontFeeVnd: upfrontFee.toFixed(0),
+        feeSummary: {
+          rateBasedVnd: fees.rateBasedVnd.toFixed(0), fixedVnd: fees.fixed.toFixed(0), insuranceVnd: fees.insuranceVnd.toFixed(0),
+          appraisalVnd: fees.appraisalVnd.toFixed(0), registrationVnd: fees.registrationVnd.toFixed(0), otherVnd: fees.otherVnd.toFixed(0),
+          earlySettlementFeePct: new D(product.earlySettlementFeeRate ?? 0).toFixed(),
+        },
+        monthlyFeeVnd: monthlyFee.toFixed(0),
         loanUseCase: LoanUseCase.safeParse(product.loanUseCase).data ?? null,
-        nominalRatePct: product.nominalRateMin.toFixed(), stressPaymentFirstVnd, stressSchedule,
+        nominalRatePct: initialCatalogRate.toFixed(), stressPaymentFirstVnd, stressSchedule,
         principalNetVnd: net.toFixed(0), monthlyPaymentFirstVnd: calculation.monthlyPaymentVnd,
         effectiveAprPct: effectiveLoanApr(net, calculation.schedule), totalPayableVnd: calculation.totalPayableVnd,
         totalInterestAndFeesVnd: new D(calculation.totalPayableVnd).sub(net).toFixed(0),
@@ -288,7 +339,8 @@ export class SurveyCalcService {
     }
     const meta = { degradedMode, catalogStatus, savedToHistory: true,
       ...(degradedMode ? { errorCode: 'ERR_AI_DEGRADED_FALLBACK' as const } : {}) }
-    const savedToHistory = await this.saveSession(session, 'LOAN_SURVEY', input, { ...result, meta },
+    const savedInput = { ...input, disbursementDate }
+    const savedToHistory = await this.saveSession(session, 'LOAN_SURVEY', savedInput, { ...result, meta },
       { ...links, profileId: profile?.id }, dti, shock.toString(), {
         result: { ...result, meta, offers: offers.map(({ stressSchedule: _schedule, ...offer }) => ({ ...offer, schedule: [] })) },
         baseRecipes: offers.map(offer => baseRecipes.get(offer.productId)),
@@ -349,7 +401,7 @@ export class SurveyCalcService {
       const principal = new D(item.principalVnd).toDecimalPlaces(0)
       const fee = new D(item.upfrontFeeVnd ?? 0).toDecimalPlaces(0)
       const net = disbursement(principal, fee)
-      const { termMonths, promoMonths, floatingRatePct, earlySettlementMonth, earlySettlementFeePct } = item
+      const { termMonths, promoMonths, floatingRatePct, earlySettlementMonth, earlySettlementFeePct, interestBasis = 'MONTHLY_12', disbursementDate } = item
       if ((promoMonths === undefined) !== (floatingRatePct === undefined) || (promoMonths != null && promoMonths >= termMonths)) {
         invalid('Nhập cả lãi suất thả nổi và thời gian ưu đãi ngắn hơn kỳ hạn vay.')
       }
@@ -361,12 +413,14 @@ export class SurveyCalcService {
       const monthlyFeeVnd = new D(item.monthlyFeeVnd ?? 0).toFixed(0)
       const laterRate = promoMonths != null && floatingRatePct != null
         ? { afterMonths: promoMonths, annualRatePct: validateRate(new D(floatingRatePct)) } : undefined
-      const calc = amortizeLoan(principal, validateRate(new D(item.annualRatePct)), termMonths, calcMethod, { monthlyFeeVnd, laterRate })
+      const calc = amortizeLoan(principal, validateRate(new D(item.annualRatePct)), termMonths, calcMethod, {
+        monthlyFeeVnd, laterRate, interestBasis, disbursementDate,
+      })
       return {
         label: item.label, monthlyPaymentVnd: calc.monthlyPaymentVnd, totalInterestVnd: calc.totalInterestVnd,
         totalPayableVnd: calc.totalPayableVnd, effectiveAprPct: effectiveLoanApr(net, calc.schedule),
         principalNetVnd: net.toFixed(0), upfrontFeeVnd: fee.toFixed(0),
-        calcMethod, monthlyFeeVnd, schedule: calc.schedule,
+        calcMethod, interestBasis, monthlyFeeVnd, schedule: calc.schedule,
         earlySettlement: earlySettlementMonth != null
           ? simulateEarlySettlement(net, calc.schedule, earlySettlementMonth, earlySettlementFeePct ?? '0') : null,
       }
@@ -434,8 +488,10 @@ export class SurveyCalcService {
       const calcMethod = refinanceMethods.find((method) => method === product.calcMethod)
       if (!calcMethod || product.rateType === 'VARIABLE_NAV') return []
       const promo = product.rateType === 'PROMO_THEN_FLOATING' ? product.promoMonths : null
+      const hasCatalogPostPromoRate = product.referenceRatePct != null || product.nominalRateMax.gt(product.nominalRateMin)
+      if (promo && promo < term && !hasCatalogPostPromoRate) return []
       const initialRate = product.rateType === 'FIXED' || promo ? product.nominalRateMin : product.nominalRateMax
-      const newLaterRate = promo && promo < term ? { afterMonths: promo, annualRatePct: product.nominalRateMax.toFixed() } : undefined
+      const newLaterRate = promo && promo < term ? { afterMonths: promo, annualRatePct: catalogFloatingRate(product).toFixed() } : undefined
       const newAnnualRatePct = initialRate.toFixed()
       const result = simulateRefinanceBreakEven({
         ...currentContract, newAnnualRatePct, newCalcMethod: calcMethod, newLaterRate,
@@ -501,10 +557,12 @@ export class SurveyCalcService {
           const base = compact.baseRecipes?.[index]
           if (!base) throw notFound()
           offer.schedule = amortizeLoan(saved.inputParams.principalVnd, base.annualRatePct, saved.inputParams.termMonths,
-            method, { monthlyFeeVnd: offer.monthlyFeeVnd, laterRate: base.laterRate }).schedule
+            method, { monthlyFeeVnd: offer.monthlyFeeVnd, laterRate: base.laterRate,
+              interestBasis: base.interestBasis, disbursementDate: base.disbursementDate ?? saved.inputParams.disbursementDate }).schedule
         }
         offer.stressSchedule = amortizeLoan(saved.inputParams.principalVnd, recipe.annualRatePct,
-          saved.inputParams.termMonths, method, { monthlyFeeVnd: offer.monthlyFeeVnd, laterRate: recipe.laterRate }).schedule
+          saved.inputParams.termMonths, method, { monthlyFeeVnd: offer.monthlyFeeVnd, laterRate: recipe.laterRate,
+            interestBasis: recipe.interestBasis, disbursementDate: recipe.disbursementDate ?? saved.inputParams.disbursementDate }).schedule
       })
     }
     if (saved.sessionMode === 'MANUAL_COMPARE') {
@@ -515,6 +573,7 @@ export class SurveyCalcService {
             monthlyFeeVnd: offer.monthlyFeeVnd,
             laterRate: input.promoMonths != null && input.floatingRatePct != null
               ? { afterMonths: input.promoMonths, annualRatePct: input.floatingRatePct } : undefined,
+            interestBasis: input.interestBasis, disbursementDate: input.disbursementDate,
           }).schedule
         }
       })
