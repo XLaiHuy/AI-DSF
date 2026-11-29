@@ -2,7 +2,7 @@
 
 import { createContext, useContext, useMemo, useState, type ReactNode } from 'react'
 
-export type DeskPanel = 'brief' | 'topics' | 'sources' | 'quick' | 'history' | 'profile' | 'preferences'
+export type DeskPanel = 'brief' | 'topics' | 'quick' | 'history' | 'profile' | 'preferences'
 export type RadarTab = 'articles' | 'alerts' | 'personal' | 'saved' | 'history'
 type RadarDeskControls = {
   openPanel: (panel: DeskPanel) => void

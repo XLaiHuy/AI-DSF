@@ -76,12 +76,12 @@ export default function RadarArticlePage() {
         <p className="threat-detail-source-summary">{evidenceSources.length ? <>Dẫn chứng: {evidenceSources.join(', ')} · <a href="#evidence-heading">Xem nguồn</a></> : 'Chưa có nguồn dẫn chứng được cung cấp.'}</p>
       </header>
       <section className="detail-section threat-detail-section" aria-labelledby="indicators-heading">
-        <div className="detail-section-heading"><span className="threat-section-number">01</span><h2 id="indicators-heading">Dấu hiệu cần chú ý</h2></div>
+        <div className="detail-section-heading threat-step-heading"><span className="threat-section-number" aria-hidden="true">01</span><div><p>NHẬN DIỆN</p><h2 id="indicators-heading">Dấu hiệu cần chú ý</h2></div></div>
         <p className="detail-intro">Chỉ dấu để đối chiếu, không phải kết luận tự động về mọi trường hợp tương tự.</p>
         {alert.data.indicators.length > 0 ? <ul className="indicator-list">{alert.data.indicators.map((item, i) => <li key={`${item.indicatorType}-${i}`}><span>{indicatorLabels[item.indicatorType] ?? item.indicatorType}</span><code>{concealedIndicator(item.indicatorType, item.indicatorText) ? 'Chỉ dấu được che; đối chiếu trong Giám định' : item.indicatorText}</code></li>)}</ul> : <p className="detail-muted">Chưa có dấu hiệu cụ thể được cung cấp.</p>}
       </section>
       <section className="detail-section threat-detail-section threat-evidence-section" aria-labelledby="evidence-heading">
-        <div className="detail-section-heading"><span className="threat-section-number">02</span><h2 id="evidence-heading">Bằng chứng &amp; nguồn</h2></div>
+        <div className="detail-section-heading threat-step-heading"><span className="threat-section-number" aria-hidden="true">02</span><div><p>KIỂM CHỨNG</p><h2 id="evidence-heading">Bằng chứng &amp; nguồn</h2></div></div>
         <p className="detail-intro">Các liên kết bên dưới đến từ dữ liệu nguồn của cảnh báo.</p>
         {alert.data.evidence.length > 0 ? <ul className="evidence-list">{alert.data.evidence.map((item) => <li key={`${item.articleId}-${item.url}`}><span className="threat-evidence-source">{item.sourceName}</span><span className="threat-evidence-title">{item.title}</span>{item.url ? <a href={item.url} target="_blank" rel="noreferrer">Mở nguồn gốc <ExternalLink size={13} aria-hidden="true"/><span className="sr-only"> trong tab mới</span></a> : <span className="detail-muted">Chưa có liên kết nguồn</span>}<p>{item.publishedAt ? <>Nguồn công bố <time dateTime={item.publishedAt}>{formatDateTime(item.publishedAt) ?? 'chưa rõ thời gian'}</time></> : 'Chưa rõ ngày nguồn công bố'}</p></li>)}</ul> : <p className="detail-muted">Chưa có nguồn dẫn chứng được cung cấp.</p>}
       </section>

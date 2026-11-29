@@ -2,7 +2,7 @@
 
 import { ROUTES } from '@fincopilot/shared-types'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { AudioLines, Calculator, ChevronDown, CircleUserRound, Bookmark, History, House, ListFilter, Menu, Radio, ScanLine, Settings2 } from 'lucide-react'
+import { AudioLines, Calculator, ChevronDown, CircleUserRound, Bookmark, History, House, ListFilter, Menu, ScanLine, Settings2 } from 'lucide-react'
 import Image from 'next/image'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
@@ -50,11 +50,10 @@ export function DeskNavigation() {
       <div className="desk-nav-group"><Link className="desk-nav-item desk-nav-priority" aria-current={activePath === ROUTES.forensic ? 'page' : undefined} href={ROUTES.forensic} onNavigate={event => navigate(event, ROUTES.forensic)}><ScanLine/>Giám định lừa đảo & QR</Link>
         {selectView ? <button type="button" className="desk-nav-item" aria-current={activePath === ROUTES.home || activePath === ROUTES.radar ? 'page' : undefined} onPointerEnter={prefetchMarket} onFocus={prefetchMarket} onClick={()=>selectView('articles')}><House/>Bảng tin & Thị trường</button> : <Link className="desk-nav-item" href="/" aria-current={activePath === '/' || activePath.startsWith('/radar') ? 'page' : undefined} onNavigate={event => navigate(event, ROUTES.home)} onPointerEnter={prefetchMarket} onFocus={prefetchMarket}><House/>Bảng tin & Thị trường</Link>}
         <Link className="desk-nav-item" aria-current={activePath === ROUTES.survey ? 'page' : undefined} href={ROUTES.survey} onNavigate={event => navigate(event, ROUTES.survey)}><Calculator/>Khảo sát & Tính toán</Link></div>
-      <div className="desk-nav-group">{!selectView && <Link className="desk-nav-item" href="/?feed=saved"><Bookmark/>Tin đã lưu</Link>}<Link className="desk-nav-item" href="/?feed=history"><History/>Lịch sử đọc</Link>
-        {openPanel && <button type="button" className="desk-nav-item" onClick={()=>openPanel('history')}><History/>Hoạt động gần đây</button>}</div>
-      <div className="desk-nav-group">{openPanel && <><button type="button" className="desk-nav-item" onClick={()=>openPanel('topics')}><ListFilter/>Chủ đề & thời gian</button>
-        <button type="button" className="desk-nav-item" onClick={()=>openPanel('sources')}><Radio/>Nguồn thu thập</button>
-        <button type="button" className="desk-nav-item" onClick={()=>openPanel('quick')}><Calculator/>Khảo sát nhanh</button></>}
+      {openPanel && <div className="desk-nav-group desk-nav-group--filters"><button type="button" className="desk-nav-item desk-nav-filter" onClick={()=>openPanel('topics')}><ListFilter/>Chủ đề & thời gian</button></div>}
+      <div className="desk-nav-group">{!selectView && <Link className="desk-nav-item" href="/?feed=saved"><Bookmark/>Tin đã lưu</Link>}<Link className="desk-nav-item" href="/?feed=history"><History/>Lịch sử đọc tin</Link>
+        {openPanel && <button type="button" className="desk-nav-item" onClick={()=>openPanel('history')}><History/>Hoạt động Giám định & Khảo sát</button>}</div>
+      <div className="desk-nav-group">{openPanel && <button type="button" className="desk-nav-item" onClick={()=>openPanel('quick')}><Calculator/>Khảo sát nhanh</button>}
         {(user?.role === 'ADMIN' || pathname === ROUTES.admin) && <Link className="desk-nav-item" aria-current={activePath === ROUTES.admin ? 'page' : undefined} href={ROUTES.admin} onNavigate={event => navigate(event, ROUTES.admin)}><Settings2/>Vận hành</Link>}</div>
     </div>
   </nav>

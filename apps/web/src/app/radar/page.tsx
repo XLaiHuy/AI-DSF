@@ -137,12 +137,6 @@ function RecommendationStory({ article, reason, lead = false }: { article: Artic
   </article>
 }
 
-function sourceState(status: string | null) {
-  if (status === 'SUCCESS') return { label: 'Đang hoạt động', className: 'is-success' }
-  if (status === 'ERROR') return { label: 'Quét lỗi', className: 'is-error' }
-  return { label: status ? 'Chưa rõ trạng thái' : 'Chưa có lần quét', className: 'is-idle' }
-}
-
 function readRadarTab(params: Pick<URLSearchParams, 'get'>): RadarTab {
   const feed = params.get('feed')
   const view = params.get('tab')
@@ -325,8 +319,6 @@ function RadarWorkspace() {
     enabled: personalizationEnabled && (includeProfileGoal || includeSurveyTopics || includeForensicHistory),
   })
   const articles = useMemo(() => articlesQuery.data?.pages.flatMap((page) => page.items) ?? [], [articlesQuery.data])
-  const sources = articlesQuery.data?.pages[0]?.sources ?? []
-  const staleSources = sources.filter((source) => source.lastFetchStatus === 'ERROR')
   const useTrending = !category && !search && period === 'all'
   const featured: Article[] = useTrending && market.data?.trending?.length ? market.data.trending.slice(0, 2).map((item) => {
     const full = articles.find((article) => article.id === item.id)
@@ -400,7 +392,7 @@ function RadarWorkspace() {
   const isGuest = session.data?.kind === 'guest'
   const hasPersonalStories = personalizationEnabled && recommendations.length > 0
 
-  const panelTitles = {brief: 'Bản tin trong ngày', topics: 'Chủ đề & thời gian', sources: 'Trạng thái nguồn', quick: 'Khảo sát nhanh', history: 'Hoạt động gần đây', profile: 'Tổng quan hồ sơ', preferences: 'Tùy chỉnh gợi ý'}
+  const panelTitles = {brief: 'Bản tin trong ngày', topics: 'Chủ đề & thời gian', quick: 'Khảo sát nhanh', history: 'Hoạt động gần đây', profile: 'Tổng quan hồ sơ', preferences: 'Tùy chỉnh gợi ý'}
   const showTopics = (entries: [string,string][]) => entries.map(([code,label]) =>
     <button key={code} type="button" aria-pressed={category===code} onClick={()=>chooseTopic(code)}>{label}</button>)
   const preferenceControls = <section className="radar-v2-personal" aria-labelledby="radar-v2-personal-title">
@@ -557,30 +549,13 @@ function RadarWorkspace() {
           <div className="desk-pick-foot"><Published article={article}/><details><summary>Vì sao?</summary><p>{highlightReasons(article).join(' · ') || 'Theo thời gian công bố.'}</p></details></div>
         </article>)}
         {tab === 'personal' && !market.isPending && !market.isError && railItems.length === 0 && railFallback.length === 0 && <p className="desk-rail-empty">Chưa có tin khác ngoài bản tin đang đọc.</p>}
-        <section className="desk-section"><h2>Trạng thái nguồn</h2>{sources.length ? sources.map((source) => <p className="desk-source-line" key={source.sourceKey}>{source.name}<span><i className={'radar-source-state ' + sourceState(source.lastFetchStatus).className} aria-label={sourceState(source.lastFetchStatus).label} /> {source.lastAttemptAt ? formatDateTime(source.lastAttemptAt, true) : sourceState(source.lastFetchStatus).label}</span></p>) : <p>Chưa có dữ liệu trạng thái.</p>}
-          <button className="desk-underline" onClick={() => setPanel('sources')}>Xem chi tiết nguồn</button></section>
-        <section className="desk-section"><h2>Hoạt động gần đây</h2><button className="desk-underline" onClick={() => setPanel('history')}>Xem hoạt động</button></section></>}
+        <section className="desk-section desk-activity-entry"><p className="desk-section-kicker">TIẾP TỤC CÔNG VIỆC</p><h2>Hoạt động gần đây</h2><p>Các lần Giám định và Khảo sát đã lưu, tách khỏi lịch sử đọc tin.</p><button className="desk-underline" onClick={() => setPanel('history')}>Xem hoạt động <ArrowUpRight size={14} aria-hidden="true" /></button></section></>}
       </aside>
     </div></main>
     {panel && <DeskDialog title={panelTitles[panel]} close={()=>setPanel(null)}>
       {panel==='preferences' && preferenceControls}
       {panel==='brief' && <RadarDailyBrief data={dailyBriefQuery.data} isPending={dailyBriefQuery.isPending} isError={dailyBriefQuery.isError} onRetry={()=>void dailyBriefQuery.refetch()}/>}
       {panel==='quick' && <QuickSurvey/>}{panel==='history' && <RecentActivity/>}{panel==='profile' && <ProfileStatus/>}
-      {panel==='sources' && <section className="radar-context-sources">
-          <div className="radar-context-heading"><p className="radar-context-kicker">DATA DESK</p><h2>Nguồn thu thập</h2></div>
-          {staleSources.length > 0 && <p role="status" className="radar-stale-note">Nguồn tạm gián đoạn: {staleSources.map(source=>source.name).join(', ')}. Ngày công bố tin cũ được giữ nguyên.</p>}
-          {sources.length > 0 ? <ul>
-            {sources.map((source) => {
-              const state = sourceState(source.lastFetchStatus)
-              const stateTime = source.lastFetchStatus === 'ERROR' ? source.lastAttemptAt : source.lastSuccessAt ?? source.lastAttemptAt
-              return <li key={source.sourceKey}>
-                <div><span className={`radar-source-state ${state.className}`} aria-hidden="true" /><span className="radar-source-name">{source.name}</span></div>
-                <span className={`radar-source-status ${state.className}`}>{state.label}</span>
-                <time dateTime={stateTime ?? undefined}>{stateTime ? formatDateTime(stateTime, true) : 'Chưa có lần quét'}</time>
-              </li>
-            })}
-          </ul> : <p className="radar-context-empty">Trạng thái nguồn chưa được API cung cấp.</p>}
-        </section>}
       {panel==='topics' && <><div className="desk-cloud">{showTopics(Object.entries(categoryLabels))}</div><div className="radar-date-controls">
             <label><span className="sr-only">Lọc thời gian</span><select aria-label="Lọc thời gian" value={period} onChange={(event) => setPeriod(event.target.value as typeof period)}>
               <option value="all">Mọi thời gian</option><option value="today">Hôm nay</option><option value="7d">7 ngày qua</option><option value="month">Tháng này</option><option value="year">Lưu trữ theo năm</option><option value="custom">Chọn ngày</option>

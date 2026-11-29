@@ -191,21 +191,22 @@ export function RecentActivity() {
   const audits = useQuery(auditListQuery)
   const survey = useQuery(surveyHistoryQuery)
   const entries = [
-    ...(audits.data?.audits ?? []).map((audit) => ({ id: audit.auditId, date: audit.createdAt, href: auditHref(audit.auditId),
+    ...(audits.data?.audits ?? []).map((audit) => ({ id: audit.auditId, kind: 'Giám định', date: audit.createdAt, href: auditHref(audit.auditId),
       title: audit.claimedEntityName || 'Giám định tài chính', summary: verdictLabels[audit.verdictLevel] })),
-    ...(survey.data?.sessions ?? []).map((item) => ({ id: item.id, date: item.createdAt, href: surveySessionHref(item.sessionMode, item.id),
+    ...(survey.data?.sessions ?? []).map((item) => ({ id: item.id, kind: 'Khảo sát', date: item.createdAt, href: surveySessionHref(item.sessionMode, item.id),
       title: surveySessionLabel(item.sessionMode), summary: item.dtiRatioPct ? `DTI ${item.dtiRatioPct}%` : 'Khảo sát' })),
   ].sort((a, b) => Date.parse(b.date) - Date.parse(a.date)).slice(0, 6)
-  return <Card className="gap-2 p-4 sm:px-6">
-    <div className="flex flex-wrap items-center justify-between gap-2">
-      <h2 className="text-base font-semibold">Hoạt động gần đây</h2>
-      <Link href={ROUTES.profile + '?returnTo=%2F'} className="py-1 text-sm font-medium text-primary hover:underline">Xem lịch sử</Link>
+  return <Card className="gap-3 rounded-md border-0 p-4 shadow-none sm:px-6">
+    <div className="flex flex-wrap items-end justify-between gap-2 border-b pb-4">
+      <div><p className="mb-1 text-[10px] font-bold tracking-[.12em] text-muted-foreground">TIẾP TỤC CÔNG VIỆC</p><h2 className="font-serif text-2xl text-primary">Hoạt động gần đây</h2></div>
+      <Link href={ROUTES.profile + '?returnTo=%2F'} className="min-h-9 py-2 text-sm font-semibold text-primary underline underline-offset-4">Xem lịch sử đầy đủ</Link>
     </div>
     {entries.length > 0 ? <ul className="divide-y">
       {entries.map((entry) => <li key={entry.id}>
-        <Link className="flex min-h-11 flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2 text-sm hover:text-primary" href={entry.href}>
-          <span className="break-words font-medium">{entry.title}</span>
-          <span className="text-xs text-muted-foreground">{entry.summary} · <time dateTime={entry.date}>{formatVietnamTime(entry.date)}</time></span>
+        <Link className="grid min-h-16 gap-1 py-3 text-sm hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary" href={entry.href}>
+          <span className="text-[10px] font-bold uppercase tracking-[.1em] text-muted-foreground">{entry.kind} · <time dateTime={entry.date}>{formatVietnamTime(entry.date)}</time></span>
+          <span className="break-words font-semibold leading-snug">{entry.title}</span>
+          <span className="text-xs text-muted-foreground">{entry.summary}</span>
         </Link>
       </li>)}
     </ul> : <p className="text-sm text-muted-foreground" role="status">

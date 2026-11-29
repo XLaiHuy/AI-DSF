@@ -6,7 +6,7 @@ import {
   SurveySessionDetailResponseSchema, SurveyTermMonthsSchema, type ManualCompareRequest, type ManualCompareResponse, type SurveyInvestResponse,
   type SurveyLoanRequest, type SurveyLoanResponse, type SurveyRefinanceResponse, type parseSurveyHandoff,
 } from '@fincopilot/shared-types'
-import { AlertTriangle, Calculator, Loader2, ShieldCheck } from 'lucide-react'
+import { AlertTriangle, Calculator, Loader2 } from 'lucide-react'
 import dynamic from 'next/dynamic'
 import Link from 'next/link'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
@@ -318,18 +318,25 @@ export default function SurveyWorkspace({ handoff }: { handoff: Handoff }) {
         {result?.data.meta?.savedToHistory === false && <p role="status" className="text-sm text-muted-foreground">Kết quả chưa lưu được vào lịch sử.</p>}
         {result && <Results key={result.data.sessionId} result={result} investmentFilter={investmentFilter} />}
       </div>
-      <aside className="min-w-0 space-y-4 self-start lg:sticky lg:top-4">
-        <Card><CardHeader><CardTitle>Nguồn được kiểm tra</CardTitle></CardHeader>
-          <CardContent className="space-y-2 text-sm"><p>Mỗi phương án có liên kết đến nguồn niêm yết để bạn đối chiếu lãi và phí.</p>
-          <Link className="font-semibold text-primary underline" href="/forensic">Giám định hợp đồng hoặc lời mời vay</Link></CardContent>
-        </Card><Card className="bg-accent/50">
-        <CardHeader><CardTitle className="flex items-center gap-2"><ShieldCheck aria-hidden="true" size={19} className="text-primary" />Cách đọc nhanh</CardTitle></CardHeader>
-        <CardContent className="space-y-3 text-sm leading-relaxed text-muted-foreground">
-          <p><strong className="text-foreground">APR</strong> tính chi phí theo số tiền thực nhận và toàn bộ lịch trả.</p>
-          <p><strong className="text-foreground">DTI</strong> cho biết phần thu nhập dùng trả nợ mỗi tháng. Đối chiếu cả khoản trả sau ưu đãi.</p>
-          <p><strong className="text-foreground">Uy tín</strong> phản ánh độ tin cậy của nguồn. Mở <Link className="font-semibold text-primary underline" href="/forensic">Giám định</Link> để kiểm tra một hợp đồng cụ thể.</p>
-        </CardContent>
-      </Card></aside>
+      <aside className="min-w-0 self-start lg:sticky lg:top-4" aria-label="Hướng dẫn đọc phương án">
+        <section className="survey-reading-guide">
+          <p className="survey-guide-kicker">ĐỌC KẾT QUẢ</p>
+          <h2>Cách đọc nhanh</h2>
+          <p className="survey-guide-intro">{tab === 'invest' ? 'Ba điều cần đọc trước khi chọn cách tích lũy.' : 'Ba điều cần đối chiếu trước khi chọn một phương án vay.'}</p>
+          <ol className="survey-guide-steps">
+            {tab === 'invest' ? <>
+              <li><span aria-hidden="true">01</span><div><h3>Lợi suất tham khảo</h3><p>Lợi suất quỹ mở có thể thay đổi. Kết quả mô phỏng không bảo đảm khoản nhận được.</p></div></li>
+              <li><span aria-hidden="true">02</span><div><h3>Dòng tiền & kỳ hạn</h3><p>Đối chiếu số tiền góp đều, thời gian tích lũy và các kịch bản kết quả.</p></div></li>
+              <li><span aria-hidden="true">03</span><div><h3>Nguồn & điều kiện</h3><p>Mở nguồn sản phẩm để kiểm tra mức công bố, điều kiện và phí trước khi quyết định.</p></div></li>
+            </> : <>
+              <li><span aria-hidden="true">01</span><div><h3>Chi phí thực</h3><p><strong>APR</strong> tính theo số tiền thực nhận và toàn bộ lịch trả, gồm cả các khoản phí được đưa vào phép tính.</p></div></li>
+              <li><span aria-hidden="true">02</span><div><h3>Sức trả hằng tháng</h3><p><strong>DTI</strong> là phần thu nhập dùng trả nợ. Hãy xem cả khoản trả sau giai đoạn ưu đãi.</p></div></li>
+              <li><span aria-hidden="true">03</span><div><h3>Độ tin cậy của nguồn</h3><p>Liên kết nguồn giúp bạn đối chiếu lãi và phí. Nguồn đáng tin chưa xác minh một lời mời vay cụ thể.</p></div></li>
+            </>}
+          </ol>
+          <div className="survey-guide-footer"><p>Có hợp đồng hoặc lời mời vay cần kiểm tra?</p><Link href="/forensic">Mở Giám định <span aria-hidden="true">↗</span></Link></div>
+        </section>
+      </aside>
     </div>
   </main>
 }
