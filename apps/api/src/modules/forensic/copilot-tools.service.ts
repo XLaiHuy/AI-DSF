@@ -233,7 +233,8 @@ export class CopilotToolsService {
     const { amount, term } = copilotAmounts(input.rawText, 'LOAN', input.slots)
     const goalNote = copilotLoanGoal(input.rawText) ?? input.slots.goalNote
     const loanUseCase = copilotLoanUseCase(goalNote ?? '')
-    const secured = (loanUseCase && loanUseCase !== 'UNSECURED_SALARY') || /\bthe chap\b/.test(normalizeVietnamese(input.rawText))
+    const secured = (loanUseCase != null && loanUseCase !== 'UNSECURED_SALARY' && loanUseCase !== 'CONSUMER_FLAT_INSTALLMENT')
+      || /\bthe chap\b/.test(normalizeVietnamese(input.rawText))
     const checked = SurveyLoanRequestSchema.safeParse({
       principalVnd: amount, termMonths: term, loanUseCase, productCategory: secured ? 'SECURED_LOAN' : 'UNSECURED_LOAN',
       priority: 'LOWEST_APR', enableWebFallback: true,

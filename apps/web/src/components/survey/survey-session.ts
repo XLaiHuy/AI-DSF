@@ -25,7 +25,7 @@ export function refinanceDraft(contract?: SurveyRefinanceContract) {
 
 export type SurveySession = {
   tab: SurveyTab
-  form: Record<'principal' | 'initial' | 'contribution' | 'loan' | 'invest' | 'entity' | 'shock', string>
+  form: Record<'principal' | 'initial' | 'contribution' | 'loan' | 'invest' | 'entity' | 'shock' | 'disbursementDate', string>
   source: { sourceArticleId?: string; sourceAuditId?: string }
   touched: { amount: boolean; term: boolean }
   loanUseCase: LoanUseCase | ''
@@ -41,7 +41,7 @@ export type SurveySession = {
 
 export function createSurveySession(): SurveySession {
   return {
-    tab: 'loan', form: { principal: '50000000', initial: '20000000', contribution: '3000000', loan: '24', invest: '12', entity: '', shock: '0' },
+    tab: 'loan', form: { principal: '50000000', initial: '20000000', contribution: '3000000', loan: '24', invest: '12', entity: '', shock: '0', disbursementDate: new Date().toISOString().slice(0, 10) },
     source: {}, touched: { amount: false, term: false }, loanUseCase: 'UNSECURED_SALARY', category: 'UNSECURED_LOAN',
     priority: 'LOWEST_APR', investmentFilter: 'ALL', manualOffers: [manualDraft(0), manualDraft(1)],
     dtiEdits: {}, resultsByTab: {}, refinanceForm: refinanceDraft(),

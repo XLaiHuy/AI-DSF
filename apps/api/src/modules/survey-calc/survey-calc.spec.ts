@@ -1,4 +1,5 @@
 import { Prisma } from '@prisma/client'
+import { actual365DayCountNote } from '@fincopilot/financial-math'
 import { AdminProductSyncResultSchema, LoanUseCase, ManualCompareRequestSchema, ManualCompareResponseSchema, SurveyInvestResponseSchema, SurveyLoanResponseSchema, SurveyRefinanceRequestSchema, SurveyRefinanceResponseSchema } from '@fincopilot/shared-types'
 import { describe, expect, it, vi } from 'vitest'
 import type { PrismaService } from '../../common/prisma.service'
@@ -91,6 +92,15 @@ describe('Contract comparison', () => {
     expect(prisma.financialProduct.findMany).not.toHaveBeenCalled()
     expect(prisma.calculationSession.create).not.toHaveBeenCalled()
   })
+
+  it('does not refinance with a promotional rate when the post-promotion rate is unknown', async () => {
+    const { service, prisma } = setup([{ ...offer, rateType: 'PROMO_THEN_FLOATING', promoMonths: 6,
+      nominalRateMin: decimal('9'), nominalRateMax: decimal('9'), calcMethod: 'REDUCING_BALANCE' }])
+    const result = await service.refinance({ ...terms, remainingTermMonths: 12 }, borrower)
+    expect(result.offers).toHaveLength(0)
+    expect(result.meta.catalogStatus).toBe('AVAILABLE')
+    expect(prisma.calculationSession.create).toHaveBeenCalled()
+  })
 })
 
 describe('Survey API contracts', () => {
@@ -100,10 +110,13 @@ describe('Survey API contracts', () => {
     }])
     const { offers: [result] } = SurveyLoanResponseSchema.parse(await service.loan({ ...loan, loanUseCase }, session))
     expect(prisma.financialProduct.findMany).toHaveBeenCalledWith(expect.objectContaining({
-      where: expect.not.objectContaining({ productCategory: loan.productCategory }),
+      where: expect.objectContaining({ productCategory: loan.productCategory }),
     }))
     expect(prisma.financialProduct.findMany.mock.calls[0][0].where.loanUseCase).toBe(loanUseCase)
-    expect(result).toMatchObject({ loanUseCase, nominalRatePct: '12', stressPaymentFirstVnd: result.schedule[6].paymentVnd })
+    expect(result).toMatchObject({ loanUseCase, nominalRatePct: '12' })
+    expect(result.stressPaymentFirstVnd).toBe(
+      Prisma.Decimal.max(...result.stressSchedule!.slice(6).map((row) => row.paymentVnd)).toFixed(0),
+    )
   })
 
   it('replays a 360-month multi-offer stress simulation from compact immutable inputs', async () => {
@@ -135,6 +148,23 @@ describe('Survey API contracts', () => {
     const { offers: [result] } = await service.loan(loan, session)
     expect(result.stressPaymentFirstVnd).toBe(result.stressSchedule?.[0].paymentVnd)
     expect(decimal(result.stressPaymentFirstVnd ?? '0').gt(result.monthlyPaymentFirstVnd)).toBe(true)
+  })
+
+  it('does not extrapolate a promotional rate after the floating rate is missing', async () => {
+    const { service } = setup([{ ...offer, rateType: 'PROMO_THEN_FLOATING', promoMonths: 12, nominalRateMin: decimal('9'), nominalRateMax: decimal('9') }])
+    const result = await service.loan({ ...loan, termMonths: 24 }, session)
+    expect(result.offers).toHaveLength(0)
+    expect(result.meta?.catalogStatus).toBe('NO_MATCH')
+  })
+
+  it('assesses DTI against the highest scheduled payment, not only the first month', async () => {
+    const { service, prisma } = setup([{ ...offer, rateType: 'PROMO_THEN_FLOATING', promoMonths: 6, nominalRateMax: decimal('24') }])
+    prisma.financialProfile.findUnique.mockResolvedValue({ id: profileId, monthlyIncomeVnd: decimal('18000000'),
+      monthlyExpenseVnd: decimal('8000000'), existingDebtPaymentVnd: decimal('2000000') })
+    const result = await service.loan({ ...loan }, session)
+    const highest = Prisma.Decimal.max(...result.offers[0].schedule.map((row) => row.paymentVnd)).toFixed(0)
+    const expectedDti = new Prisma.Decimal('2000000').add(highest).div('18000000').mul(100).toDecimalPlaces(2).toFixed(2)
+    expect(result.offers[0].dtiPct).toBe(expectedDti)
   })
 
   it.each(['UNSECURED_LOAN', 'SECURED_LOAN'] as const)('selects eligible verified loans for %s and records validated source links', async (productCategory) => {
@@ -178,6 +208,20 @@ describe('Survey API contracts', () => {
       totalInterestAndFeesVnd: '2320000', upfrontFeeVnd: '1000000', monthlyFeeVnd: '10000' })
     expect(result.offers[0].schedule[0]).toMatchObject({ principalVnd: '833333', interestVnd: '100000', feeVnd: '10000' })
     expect(result.meta).toMatchObject({ degradedMode: true, errorCode: 'ERR_AI_DEGRADED_FALLBACK', savedToHistory: false })
+  })
+
+  it('calculates an Actual/365 catalog offer and exposes its fee and rate metadata', async () => {
+    const { service, prisma } = setup([{
+      ...offer, interestBasis: 'ACTUAL_365', rateType: 'PROMO_THEN_FLOATING', promoMonths: 6,
+      nominalRateMin: decimal('7'), nominalRateMax: decimal('12'), upfrontFeeRate: decimal('1'),
+      upfrontFeeVnd: decimal('50000'), appraisalFeeVnd: decimal('25000'), rateValidUntil: new Date('2027-12-31'),
+    }])
+    const result = SurveyLoanResponseSchema.parse(await service.loan({ ...loan, termMonths: 12, disbursementDate: '2026-01-31' }, session))
+    expect(result.offers[0]).toMatchObject({ interestBasis: 'ACTUAL_365', rateValidUntil: '2027-12-31', upfrontFeeVnd: '175000' })
+    expect(result.offers[0].verificationReceipt).toMatchObject({ verified: true, dayCountNote: actual365DayCountNote })
+    expect(result.offers[0].schedule[0]).toMatchObject({ paymentDate: '2026-02-28', interestDays: 28 })
+    expect(result.offers[0].feeSummary).toMatchObject({ rateBasedVnd: '100000', fixedVnd: '75000', appraisalVnd: '25000' })
+    expect((prisma.calculationSession.create.mock.calls[0][0].data.inputParamsJson as { disbursementDate: string }).disbursementDate).toBe('2026-01-31')
   })
 
   it('distinguishes no match, empty catalog, and database outage', async () => {

@@ -1,7 +1,8 @@
 import Decimal from 'decimal.js'
 
 Decimal.set({ precision: 40, rounding: Decimal.ROUND_HALF_UP })
-export type ScheduleRow = { month: number; paymentVnd: string; principalVnd: string; interestVnd: string; remainingBalanceVnd: string; feeVnd?: string }
+export type InterestBasis = 'MONTHLY_12' | 'ACTUAL_365'
+export type ScheduleRow = { month: number; paymentVnd: string; principalVnd: string; interestVnd: string; remainingBalanceVnd: string; feeVnd?: string; paymentDate?: string; interestDays?: number }
 const money = (value: Decimal.Value) => new Decimal(value).toDecimalPlaces(0, Decimal.ROUND_HALF_UP).toFixed(0)
 const pct = (value: Decimal.Value, places = 4) => new Decimal(value).toDecimalPlaces(places, Decimal.ROUND_HALF_UP).toFixed(places)
 
@@ -18,6 +19,7 @@ export function maxSafeLoanPrincipal(maxMonthlyPaymentVnd: Decimal.Value, annual
   }
   const annuityFactor = rate.isZero() ? new Decimal(termMonths) : new Decimal(1).minus(rate.plus(1).pow(-termMonths)).div(rate)
   const principal = budget.mul(annuityFactor).floor()
+  if (principal.isZero()) return '0'
   const repayment = reducingBalanceLoan(principal, annualRatePct, termMonths)
   if (new Decimal(repayment.monthlyPaymentVnd).gt(budget)) throw new Error('Loan affordability verification failed')
   return principal.toFixed(0)
@@ -31,25 +33,49 @@ export function decliningPrincipalLoan(principal: Decimal.Value, annualRatePct: 
 export function amortizeLoan(
   principal: Decimal.Value, annualRatePct: Decimal.Value, termMonths: number,
   method: 'REDUCING_BALANCE' | 'DECLINING_PRINCIPAL' | 'FLAT_RATE',
-  options: { monthlyFeeVnd?: Decimal.Value; flatInterestBaseVnd?: Decimal.Value; laterRate?: { afterMonths: number; annualRatePct: Decimal.Value } } = {},
+  options: { monthlyFeeVnd?: Decimal.Value; flatInterestBaseVnd?: Decimal.Value; laterRate?: { afterMonths: number; annualRatePct: Decimal.Value }; interestBasis?: InterestBasis; disbursementDate?: string } = {},
 ): LoanCalculation {
+  const principalInput = new Decimal(principal)
+  const annualRateInput = new Decimal(annualRatePct)
+  const monthlyFeeInput = new Decimal(options.monthlyFeeVnd ?? 0)
+  const flatInterestBaseInput = new Decimal(options.flatInterestBaseVnd ?? principal)
+  const laterRateInput = options.laterRate ? new Decimal(options.laterRate.annualRatePct) : undefined
+  if (!principalInput.isFinite() || !principalInput.gt(0) || !annualRateInput.isFinite() || annualRateInput.lt(0)
+    || !monthlyFeeInput.isFinite() || monthlyFeeInput.lt(0) || !flatInterestBaseInput.isFinite() || !flatInterestBaseInput.gt(0)
+    || !Number.isInteger(termMonths) || termMonths < 1 || termMonths > 600
+    || (options.laterRate != null && (!Number.isInteger(options.laterRate.afterMonths) || options.laterRate.afterMonths < 1
+      || options.laterRate.afterMonths >= termMonths || !laterRateInput?.isFinite() || laterRateInput.lt(0)))) {
+    throw new RangeError('Loan amortisation inputs are outside the supported range')
+  }
+  const interestBasis = options.interestBasis ?? 'MONTHLY_12'
+  const disbursementDate = interestBasis === 'ACTUAL_365' ? parseDate(options.disbursementDate) : undefined
   const original = new Decimal(money(principal))
   const monthlyFee = new Decimal(money(options.monthlyFeeVnd ?? 0))
   const flatInterestBase = options.flatInterestBaseVnd == null ? original : new Decimal(money(options.flatInterestBaseVnd))
   const principalPart = new Decimal(money(original.div(termMonths)))
   let balance = original
   let monthlyRate = new Decimal(annualRatePct).div(1200)
-  let regularPayment = scheduledPayment(balance, monthlyRate, termMonths)
+  let regularPayment = interestBasis === 'ACTUAL_365'
+    ? scheduledPaymentForRates(balance, periodRates(annualRateInput, disbursementDate!, termMonths, 1), termMonths)
+    : scheduledPayment(balance, monthlyRate, termMonths)
   let totalInterest = new Decimal(0)
   let totalPayable = new Decimal(0)
   const schedule: ScheduleRow[] = []
   for (let month = 1; month <= termMonths; month += 1) {
     if (options.laterRate && month === options.laterRate.afterMonths + 1) {
       monthlyRate = new Decimal(options.laterRate.annualRatePct).div(1200)
-      regularPayment = scheduledPayment(balance, monthlyRate, termMonths - month + 1)
+      regularPayment = interestBasis === 'ACTUAL_365'
+        ? scheduledPaymentForRates(balance, periodRates(laterRateInput!, disbursementDate!, termMonths, month), termMonths - month + 1)
+        : scheduledPayment(balance, monthlyRate, termMonths - month + 1)
     }
+    const dueDate = interestBasis === 'ACTUAL_365' ? addMonthsClamped(disbursementDate!, month) : undefined
+    const previousDate = interestBasis === 'ACTUAL_365' ? addMonthsClamped(disbursementDate!, month - 1) : undefined
+    const interestDays = dueDate && previousDate ? daysBetween(previousDate, dueDate) : undefined
+    const periodRate = interestBasis === 'ACTUAL_365'
+      ? (month > (options.laterRate?.afterMonths ?? termMonths) ? laterRateInput! : annualRateInput).mul(interestDays!).div(36500)
+      : monthlyRate
     const interestBase = method === 'FLAT_RATE' && balance.gt(0) ? flatInterestBase : balance
-    const interest = new Decimal(money(interestBase.mul(monthlyRate)))
+    const interest = new Decimal(money(interestBase.mul(periodRate)))
     const scheduledPrincipal = method === 'REDUCING_BALANCE' ? regularPayment.sub(interest) : principalPart
     const principalPaid = month === termMonths ? balance : Decimal.min(Decimal.max(scheduledPrincipal, 0), balance)
     const fee = balance.gt(0) ? monthlyFee : new Decimal(0)
@@ -58,7 +84,8 @@ export function amortizeLoan(
     totalInterest = totalInterest.add(interest)
     totalPayable = totalPayable.add(payment)
     schedule.push({ month, paymentVnd: money(payment), principalVnd: money(principalPaid), interestVnd: money(interest),
-      remainingBalanceVnd: money(balance), ...(fee.gt(0) ? { feeVnd: money(fee) } : {}) })
+      remainingBalanceVnd: money(balance), ...(fee.gt(0) ? { feeVnd: money(fee) } : {}),
+      ...(dueDate ? { paymentDate: formatDate(dueDate), interestDays } : {}) })
   }
   return { monthlyPaymentVnd: schedule[0]?.paymentVnd ?? '0', totalInterestVnd: money(totalInterest), totalPayableVnd: money(totalPayable), schedule }
 }
@@ -133,12 +160,64 @@ function scheduledPayment(balance: Decimal, monthlyRate: Decimal, months: number
   return new Decimal(money(balance.mul(monthlyRate).mul(factor).div(factor.sub(1))))
 }
 
+function parseDate(value?: string) {
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/u.test(value)) throw new RangeError('Actual/365 calculations require a valid disbursement date')
+  const date = new Date(`${value}T00:00:00.000Z`)
+  if (Number.isNaN(date.getTime()) || formatDate(date) !== value) throw new RangeError('Actual/365 calculations require a valid disbursement date')
+  return date
+}
+
+function formatDate(date: Date) { return date.toISOString().slice(0, 10) }
+function addMonthsClamped(base: Date, months: number) {
+  const day = base.getUTCDate()
+  const result = new Date(Date.UTC(base.getUTCFullYear(), base.getUTCMonth() + months, 1))
+  const lastDay = new Date(Date.UTC(result.getUTCFullYear(), result.getUTCMonth() + 1, 0)).getUTCDate()
+  result.setUTCDate(Math.min(day, lastDay))
+  return result
+}
+function daysBetween(start: Date, end: Date) { return Math.round((end.getTime() - start.getTime()) / 86400000) }
+function periodRates(annualRate: Decimal, disbursementDate: Date, termMonths: number, startMonth: number) {
+  return Array.from({ length: termMonths - startMonth + 1 }, (_, index) => {
+    const month = startMonth + index
+    const days = daysBetween(addMonthsClamped(disbursementDate, month - 1), addMonthsClamped(disbursementDate, month))
+    return annualRate.mul(days).div(36500)
+  })
+}
+function scheduledPaymentForRates(balance: Decimal, rates: Decimal[], months: number) {
+  let discount = new Decimal(1)
+  let factors = new Decimal(0)
+  for (let index = 0; index < months; index += 1) {
+    discount = discount.mul(rates[index].add(1))
+    factors = factors.add(new Decimal(1).div(discount))
+  }
+  return factors.isZero() ? new Decimal(money(balance.div(months))) : new Decimal(money(balance.div(factors)))
+}
+
 /** Nominal annualized IRR for one net disbursement followed by repayments. */
 export function effectiveLoanApr(principalNet: Decimal.Value, schedule: readonly ScheduleRow[]): string {
   const net = new Decimal(principalNet)
   if (!net.gt(0)) throw new RangeError('Net disbursement must be positive')
   const payments = schedule.map(({ paymentVnd }) => new Decimal(paymentVnd))
   if (payments.reduce((total, payment) => total.add(payment), new Decimal(0)).lte(net)) return '0.0000'
+  if (schedule.some((row) => row.paymentDate && row.interestDays)) {
+    const first = schedule[0]
+    const baseDate = new Date(`${first.paymentDate}T00:00:00.000Z`)
+    baseDate.setUTCDate(baseDate.getUTCDate() - (first.interestDays ?? 0))
+    const presentValue = (annualRate: Decimal) => schedule.reduce((value, row) => {
+      const date = new Date(`${row.paymentDate}T00:00:00.000Z`)
+      const days = (date.getTime() - baseDate.getTime()) / 86400000
+      return value.add(new Decimal(row.paymentVnd).div(annualRate.add(1).pow(new Decimal(days).div(365))))
+    }, new Decimal(0))
+    let low = new Decimal(0); let high = Decimal.sum(...payments).div(net).pow(365 / Math.max(1, (schedule.at(-1)?.interestDays ?? 30) * schedule.length)).sub(1)
+    if (high.lt(1)) high = new Decimal(1)
+    for (let step = 0; step < 32 && presentValue(high).gt(net); step += 1) high = high.mul(2)
+    for (let iteration = 0; iteration < 160 && high.sub(low).gt('0.00000000001'); iteration += 1) {
+      const middle = low.add(high).div(2)
+      if (presentValue(middle).gt(net)) low = middle
+      else high = middle
+    }
+    return pct(low.add(high).div(2).mul(100))
+  }
   const presentValue = (monthlyRate: Decimal) => {
     const discount = monthlyRate.plus(1)
     let value = new Decimal(0)
@@ -331,10 +410,11 @@ export function exceedsOverdueInterestCap(inTermRatePct: Decimal.Value, overdueR
 
 export type VerificationReceipt = { verified: boolean; checksPassed: string[]; dayCountNote: string }
 export const monthlyDayCountNote = 'Mô phỏng theo kỳ tháng với lãi suất năm chia 12. Thông tư 14/2017/TT-NHNN quy đổi lãi theo số ngày thực tế trên cơ sở 365 ngày.'
+export const actual365DayCountNote = 'Tính lãi theo số ngày thực tế trên cơ sở 365 ngày (Thông tư 14/2017/TT-NHNN).'
 
-function receipt(checks: [string, boolean][]): VerificationReceipt {
+function receipt(checks: [string, boolean][], dayCountNote = monthlyDayCountNote): VerificationReceipt {
   return { verified: checks.every(([, ok]) => ok), checksPassed: checks.filter(([, ok]) => ok).map(([label]) => label),
-    dayCountNote: monthlyDayCountNote }
+    dayCountNote }
 }
 
 export function verifyLoanCalculation(
@@ -344,7 +424,11 @@ export function verifyLoanCalculation(
   const net = new Decimal(netPrincipal)
   const apr = new Decimal(effectiveAprPct)
   const ear = new Decimal(effectiveEarPct)
+  const isActual365 = schedule.length > 0 && schedule.every((row) => row.paymentDate != null && row.interestDays != null)
   const factor = apr.div(1200).plus(1)
+  const annualRate = apr.div(100)
+  const baseDate = isActual365 ? new Date(`${schedule[0].paymentDate}T00:00:00.000Z`) : undefined
+  if (baseDate) baseDate.setUTCDate(baseDate.getUTCDate() - (schedule[0].interestDays ?? 0))
   let balance = new Decimal(principal)
   let discount = new Decimal(1)
   let npv = new Decimal(0)
@@ -353,8 +437,13 @@ export function verifyLoanCalculation(
     const paid = new Decimal(row.principalVnd)
     const interest = new Decimal(row.interestVnd)
     const fee = new Decimal(row.feeVnd ?? '0')
-    discount = discount.mul(factor)
-    npv = npv.plus(payment.div(discount))
+    if (baseDate && row.paymentDate) {
+      const days = (new Date(`${row.paymentDate}T00:00:00.000Z`).getTime() - baseDate.getTime()) / 86400000
+      npv = npv.plus(payment.div(annualRate.plus(1).pow(new Decimal(days).div(365))))
+    } else {
+      discount = discount.mul(factor)
+      npv = npv.plus(payment.div(discount))
+    }
     balance = balance.minus(paid)
     return row.month === index + 1 && paid.gte(0) && interest.gte(0) && fee.gte(0) && balance.gte(0)
       && balance.eq(row.remainingBalanceVnd) && payment.eq(paid.plus(interest).plus(fee))
@@ -364,8 +453,11 @@ export function verifyLoanCalculation(
     ['Tổng tiền gốc trả đúng số tiền vay', cashflowsMatch && balance.isZero()],
     ['Dư nợ kỳ cuối bằng 0 đồng', schedule.at(-1)?.remainingBalanceVnd === '0'],
     ['Giá trị hiện tại khớp tiền thực nhận trong sai số 0,01%', net.gt(0) && npv.minus(net).abs().lte(net.times('0.0001'))],
-    ['EAR khớp lãi suất ghép tháng và không thấp hơn APR', apr.gte(0) && ear.gte(apr) && ear.eq(effectiveLoanEarFromApr(apr))],
-  ])
+    [
+      isActual365 ? 'EAR không thấp hơn APR theo năm thực tế' : 'EAR khớp lãi suất ghép tháng và không thấp hơn APR',
+      apr.gte(0) && ear.gte(apr) && (isActual365 ? (ear.eq(apr) || ear.eq(effectiveLoanEarFromApr(apr))) : ear.eq(effectiveLoanEarFromApr(apr))),
+    ],
+  ], isActual365 ? actual365DayCountNote : monthlyDayCountNote)
 }
 
 export function verifyInvestmentCalculation(result: FundCalculation): VerificationReceipt {

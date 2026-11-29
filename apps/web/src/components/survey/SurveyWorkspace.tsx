@@ -144,7 +144,7 @@ export default function SurveyWorkspace({ handoff }: { handoff: Handoff }) {
         setSource({ sourceArticleId: input.sourceArticleId, sourceAuditId: input.sourceAuditId })
         setTouched({ amount: true, term: true })
         setForm((old) => ({ ...old, principal: input.principalVnd, loan: String(input.termMonths),
-          shock: input.rateShockDeltaPct ?? '0', entity: input.checkEntityName ?? '' }))
+          shock: input.rateShockDeltaPct ?? '0', entity: input.checkEntityName ?? '', disbursementDate: input.disbursementDate ?? old.disbursementDate }))
         setDtiEdits({ income: input.dtiOverride?.monthlyIncomeVnd ?? '', expense: input.dtiOverride?.monthlyExpenseVnd ?? '',
           debt: input.dtiOverride?.existingDebtPaymentVnd ?? '' })
         setResult({ tab: 'loan', data: saved.result, term: input.termMonths, amount: input.principalVnd })
@@ -220,6 +220,7 @@ export default function SurveyWorkspace({ handoff }: { handoff: Handoff }) {
         const data = await apiClient.post('/survey/loan', {
           principalVnd: amount, termMonths: term, productCategory: category, loanUseCase: loanUseCase || undefined, priority,
           checkEntityName: form.entity.trim() || undefined, rateShockDeltaPct: decimal(form.shock) || undefined,
+          disbursementDate: form.disbursementDate || undefined,
           ...source,
           dtiOverride: income && expense && debt ? {
             monthlyIncomeVnd: stripSpacedAmount(income), monthlyExpenseVnd: stripSpacedAmount(expense),
@@ -308,6 +309,8 @@ export default function SurveyWorkspace({ handoff }: { handoff: Handoff }) {
                   onChange={(v) => { setTouched((old) => ({ ...old, amount: true })); set('principal', v) }} />
                 <Field id="survey-loan-term" label="Kỳ hạn (tháng)" value={form.loan}
                   onChange={(v) => { setTouched((old) => ({ ...old, term: true })); set('loan', v) }} term />
+                <Field id="survey-disbursement-date" label="Ngày giải ngân dự kiến (tính theo ngày thực tế)" value={form.disbursementDate}
+                  onChange={(v) => set('disbursementDate', v)} date />
                 {fromProfile && <p className="sm:col-span-2 text-sm text-muted-foreground" role="status">Đã nạp từ Hồ sơ cá nhân</p>}
                 <MoneyField id="survey-income" label="Thu nhập mỗi tháng (VNĐ)" value={income} onChange={(v) => setDtiEdits((old) => ({ ...old, income: v }))} />
                 <MoneyField id="survey-expense" label="Chi phí sinh hoạt (VNĐ)" value={expense} onChange={(v) => setDtiEdits((old) => ({ ...old, expense: v }))} />
@@ -417,10 +420,13 @@ function LoanResults({ result }: { result: Extract<Result, { tab: 'loan' }> }) {
           <span>Chi phí vay mỗi năm (APR) <TermInfo term="APR" /> <strong>{percent(item.effectiveAprPct)}%</strong></span>
           <span>Tổng trả {formatVnd(item.totalPayableVnd)}</span><span>Tổng chi phí {formatVnd(item.totalInterestAndFeesVnd)}</span>
           <Badge variant="outline">{rateLabels[item.rateType]}</Badge>
+          <Badge variant="outline">{item.interestBasis === 'ACTUAL_365' ? 'Theo ngày thực tế/365' : 'Theo tháng/12'}</Badge>
+          {item.rateValidUntil && <span className="text-xs text-muted-foreground">Hiệu lực đến {item.rateValidUntil}</span>}
           <a href={item.sourceUrl} target="_blank" rel="noreferrer" className="text-primary underline">{item.sourceLabel} · {formatCatalogDate(item.effectiveDate)}</a>
           {item.freshnessTier && <Badge variant="outline">{freshnessLabels[item.freshnessTier]}</Badge>}
         </div>
         {item.rateAssumption && <p className="mt-2 text-xs text-muted-foreground">{item.rateAssumption}</p>}
+        {item.feeSummary && <p className="mt-1 text-xs text-muted-foreground">Phí trả trước gồm phí theo tỷ lệ {formatVnd(item.feeSummary.rateBasedVnd)} và phí cố định {formatVnd(item.feeSummary.fixedVnd)}.</p>}
         <HighAprLink apr={item.effectiveAprPct} amount={amount} term={term} label={item.productName} />
       </div>)}</CardContent>
     </Card>
@@ -448,8 +454,9 @@ function LoanResults({ result }: { result: Extract<Result, { tab: 'loan' }> }) {
           <div className="max-h-80 overflow-auto rounded-xl border border-border" tabIndex={0} role="region" aria-label="Lịch trả nợ theo tháng">
             <table className="w-full min-w-[580px] text-right text-sm">
               <caption className="sr-only">Lịch trả nợ theo tháng của {offer.productName}</caption>
-              <thead className="bg-muted/60"><tr>{['Tháng', 'Khoản trả', 'Gốc', 'Lãi', 'Phí', 'Dư nợ còn lại'].map((label) => <th key={label} scope="col" className="p-3">{label}</th>)}</tr></thead>
+              <thead className="bg-muted/60"><tr>{[...(offer.interestBasis === 'ACTUAL_365' ? ['Ngày trả', 'Số ngày'] : []), 'Tháng', 'Khoản trả', 'Gốc', 'Lãi', 'Phí', 'Dư nợ còn lại'].map((label) => <th key={label} scope="col" className="p-3">{label}</th>)}</tr></thead>
               <tbody>{offer.schedule.map((row) => <tr key={row.month} className="border-t border-border">
+                {offer.interestBasis === 'ACTUAL_365' && <><td className="p-2">{row.paymentDate}</td><td className="p-2">{row.interestDays}</td></>}
                 <th scope="row" className="p-2">Tháng {row.month}</th>
                 {[row.paymentVnd, row.principalVnd, row.interestVnd, row.feeVnd ?? '0', row.remainingBalanceVnd].map((value, i) => <td key={i} className="p-2">{formatVnd(value)}</td>)}
               </tr>)}</tbody>

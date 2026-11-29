@@ -1,6 +1,6 @@
 'use client'
 
-import { CalcMethod, type ManualCompareRequest } from '@fincopilot/shared-types'
+import { CalcMethod, InterestBasis, type ManualCompareRequest } from '@fincopilot/shared-types'
 import { Button, Input, Label } from '@/components/ui'
 import { MoneyInput, stripSpacedAmount } from '@/components/ui/money-input'
 
@@ -13,12 +13,12 @@ export const methodLabels = {
 export const fieldStyle = 'min-h-11 w-full min-w-0 rounded-lg border border-input bg-background px-3 py-2 text-sm'
 export const decimal = (value: string) => value.trim().replace(',', '.')
 
-export function Field({ id, label, value, onChange, term, optional, freeText }: {
-  id: string; label: string; value: string; onChange: (value: string) => void; term?: boolean; optional?: boolean; freeText?: boolean
+export function Field({ id, label, value, onChange, term, optional, freeText, date }: {
+  id: string; label: string; value: string; onChange: (value: string) => void; term?: boolean; optional?: boolean; freeText?: boolean; date?: boolean
 }) {
   return <div className="min-w-0 space-y-1.5"><Label htmlFor={id}>{label}</Label>
     <Input id={id} value={value} onChange={(event) => onChange(event.target.value)}
-      type={term ? 'number' : 'text'} inputMode={term ? 'numeric' : freeText ? 'text' : 'decimal'}
+      type={date ? 'date' : term ? 'number' : 'text'} inputMode={date ? undefined : term ? 'numeric' : freeText ? 'text' : 'decimal'}
       min={term ? 1 : undefined} max={term ? 600 : undefined} step={term ? 1 : undefined} required={term && !optional} />
   </div>
 }
@@ -38,6 +38,8 @@ export function manualDraft(index: number, offer?: ManualOffer) {
     termMonths: String(offer?.termMonths ?? 24),
     upfrontFeeVnd: offer?.upfrontFeeVnd ?? '',
     calcMethod: offer?.calcMethod ?? 'REDUCING_BALANCE',
+    interestBasis: offer?.interestBasis ?? 'MONTHLY_12',
+    disbursementDate: offer?.disbursementDate ?? new Date().toISOString().slice(0, 10),
     monthlyFeeVnd: offer?.monthlyFeeVnd ?? '',
     promoMonths: offer?.promoMonths == null ? '' : String(offer.promoMonths),
     floatingRatePct: offer?.floatingRatePct ?? '',
@@ -52,6 +54,7 @@ export function manualInput(item: ManualDraft): ManualOffer {
   return {
     label: item.label, principalVnd: stripSpacedAmount(item.principalVnd), annualRatePct: decimal(item.annualRatePct),
     termMonths: Number(item.termMonths), calcMethod: item.calcMethod,
+    interestBasis: item.interestBasis, disbursementDate: item.disbursementDate || undefined,
     upfrontFeeVnd: stripSpacedAmount(item.upfrontFeeVnd) || undefined,
     monthlyFeeVnd: stripSpacedAmount(item.monthlyFeeVnd) || undefined,
     promoMonths: item.promoMonths ? Number(item.promoMonths) : undefined,
@@ -66,13 +69,25 @@ export function ManualOfferFields({ item, onChange, onRemove }: {
 }) {
   const id = (field: string) => 'manual-' + item.id + '-' + field
   const label = (field: string) => item.label + ' · ' + field
-  const edit = (key: keyof Omit<ManualDraft, 'id' | 'calcMethod'>) => (value: string) => onChange({ ...item, [key]: value })
+  const edit = (key: keyof Omit<ManualDraft, 'id' | 'calcMethod' | 'interestBasis'>) => (value: string) => onChange({ ...item, [key]: value })
   const hasAdvanced = Boolean(item.promoMonths || item.floatingRatePct || item.earlySettlementMonth || item.earlySettlementFeePct)
   return <fieldset className="min-w-0 space-y-3 rounded-xl border p-3">
     <legend className="max-w-full break-words px-1 font-semibold">{item.label}</legend>
     <MoneyField id={id('principal')} label={label('Số tiền (VNĐ)')} value={item.principalVnd} onChange={edit('principalVnd')} />
     <Field id={id('rate')} label={label('Lãi suất năm (%)')} value={item.annualRatePct} onChange={edit('annualRatePct')} />
     <Field id={id('term')} label={label('Kỳ hạn (tháng)')} value={item.termMonths} onChange={edit('termMonths')} term />
+    <div className="space-y-1.5">
+      <Label htmlFor={id('interest-basis')}>{label('Cơ sở tính lãi')}</Label>
+      <select id={id('interest-basis')} className={fieldStyle} value={item.interestBasis}
+        onChange={({ currentTarget }) => {
+          const basis = InterestBasis.safeParse(currentTarget.value)
+          if (basis.success) onChange({ ...item, interestBasis: basis.data })
+        }}>
+        <option value="MONTHLY_12">Theo tháng / 12</option>
+        <option value="ACTUAL_365">Theo ngày thực tế / 365</option>
+      </select>
+    </div>
+    {item.interestBasis === 'ACTUAL_365' && <Field id={id('disbursement-date')} label={label('Ngày giải ngân')} value={item.disbursementDate} onChange={edit('disbursementDate')} date />}
     <div className="space-y-1.5">
       <Label htmlFor={id('method')}>{label('Phương thức tính lãi')}</Label>
       <select id={id('method')} className={fieldStyle} value={item.calcMethod}

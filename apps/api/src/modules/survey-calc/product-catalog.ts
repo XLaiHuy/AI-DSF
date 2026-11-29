@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { Prisma } from '@prisma/client'
 import {
-  AdminProductSyncResultSchema, CalcMethod, DataProvenance, LoanCategory, LoanUseCase, ProductCategory, RateType, SurveyTermMonthsSchema, type ProductFreshness,
+  AdminProductSyncResultSchema, CalcMethod, DataProvenance, InterestBasis, LoanCategory, LoanUseCase, ProductCategory, RateType, SurveyTermMonthsSchema, type ProductFreshness,
 } from '@fincopilot/shared-types'
 import { parse } from 'yaml'
 import { z } from 'zod'
@@ -27,13 +27,15 @@ const productSchema = z.strictObject({
   key: z.string().regex(/^[\w-]+$/), institutionCode: z.string(),
   productName: z.string().trim().min(1).max(200), productCategory: ProductCategory,
   loanUseCase: LoanUseCase.optional(),
-  calcMethod: CalcMethod, rateType: RateType, nominalRateMin: rate, nominalRateMax: rate,
+  calcMethod: CalcMethod, rateType: RateType, interestBasis: InterestBasis.optional().default('MONTHLY_12'), nominalRateMin: rate, nominalRateMax: rate,
   minAmountVnd: amount, maxAmountVnd: amount,
   minTermMonths: SurveyTermMonthsSchema, maxTermMonths: SurveyTermMonthsSchema,
-  sourceUrl: httpsUrl, effectiveDate: z.iso.date(), dataProvenance: DataProvenance,
+  sourceUrl: httpsUrl, effectiveDate: z.iso.date(), rateValidUntil: z.iso.date().optional(),
+  referenceRateName: z.string().trim().min(1).max(160).optional(), referenceRatePct: feeRate.optional(), dataProvenance: DataProvenance,
   rateNote: z.string().min(1).max(800),
   promoMonths: SurveyTermMonthsSchema.optional(), floatingMargin: rate.optional(),
-  upfrontFeeRate: feeRate.optional(), monthlyFeeVnd: amount.optional(),
+  upfrontFeeRate: feeRate.optional(), upfrontFeeVnd: amount.optional(), insuranceFeeRate: feeRate.optional(),
+  appraisalFeeVnd: amount.optional(), registrationFeeVnd: amount.optional(), otherUpfrontFeeVnd: amount.optional(), monthlyFeeVnd: amount.optional(),
   redemptionFeeTiers: redemptionFeeTiers.optional(), investmentTaxPct: feeRate.optional(),
   investmentTaxFreeAfterMonths: SurveyTermMonthsSchema.optional(),
 }).refine((entry) => {
@@ -45,10 +47,16 @@ const productSchema = z.strictObject({
   if ((cashDeposit || isLoan) && new Prisma.Decimal(entry.nominalRateMin).lt(0)) return false
   if ((cashDeposit && maxRate.gt(20)) || (isLoan && institution.institutionType === 'BANK' && maxRate.gt(60))) return false
   if (entry.promoMonths && entry.promoMonths > entry.maxTermMonths) return false
-  return (!entry.loanUseCase || LoanCategory.safeParse(entry.productCategory).success) &&
+  const loanCategoryByUseCase: Partial<Record<z.infer<typeof LoanUseCase>, z.infer<typeof LoanCategory>>> = {
+    UNSECURED_SALARY: 'UNSECURED_LOAN', HOME_MORTGAGE: 'SECURED_LOAN', AUTO_LOAN: 'SECURED_LOAN',
+    BUSINESS_WORKING_CAPITAL: 'SECURED_LOAN', CONSUMER_FLAT_INSTALLMENT: 'UNSECURED_LOAN',
+  }
+  return (!entry.loanUseCase || loanCategoryByUseCase[entry.loanUseCase] === entry.productCategory) &&
     isCatalogSource(institution, new URL(entry.sourceUrl)) &&
     new Prisma.Decimal(entry.nominalRateMin).lte(entry.nominalRateMax) &&
-    new Prisma.Decimal(entry.minAmountVnd).lte(entry.maxAmountVnd) && entry.minTermMonths <= entry.maxTermMonths
+    new Prisma.Decimal(entry.minAmountVnd).lte(entry.maxAmountVnd) && entry.minTermMonths <= entry.maxTermMonths &&
+    (!entry.rateValidUntil || entry.effectiveDate <= entry.rateValidUntil) &&
+    (!entry.referenceRatePct || new Prisma.Decimal(entry.referenceRatePct).lte(200))
 })
 export const productSnapshotSchema = z.strictObject({ products: z.array(productSchema).min(1) }).refine(
   ({ products }) => new Set(products.map(({ key }) => key)).size === products.length,
@@ -117,13 +125,18 @@ export async function syncProductCatalog(prisma: PrismaService) {
       const catalogSyncFingerprint = createHash('sha256').update(JSON.stringify(product)).digest('hex')
       const data = {
         ...fields, institutionId: owner.id, isActive: true, catalogSyncFingerprint,
-        effectiveDate: new Date(effectiveDate),
+        effectiveDate: new Date(effectiveDate), rateValidUntil: fields.rateValidUntil ? new Date(fields.rateValidUntil) : null,
         loanUseCase: fields.loanUseCase ?? null,
         redemptionFeeTiers: fields.redemptionFeeTiers ?? Prisma.DbNull,
         investmentTaxPct: fields.investmentTaxPct ?? null,
         investmentTaxFreeAfterMonths: fields.investmentTaxFreeAfterMonths ?? null,
         promoMonths: fields.promoMonths ?? null, floatingMargin: fields.floatingMargin ?? null,
-        upfrontFeeRate: fields.upfrontFeeRate ?? 0, monthlyFeeVnd: fields.monthlyFeeVnd ?? 0,
+        interestBasis: fields.interestBasis ?? 'MONTHLY_12',
+        referenceRateName: fields.referenceRateName ?? null, referenceRatePct: fields.referenceRatePct ?? null,
+        upfrontFeeRate: fields.upfrontFeeRate ?? 0, upfrontFeeVnd: fields.upfrontFeeVnd ?? 0,
+        insuranceFeeRate: fields.insuranceFeeRate ?? 0, appraisalFeeVnd: fields.appraisalFeeVnd ?? 0,
+        registrationFeeVnd: fields.registrationFeeVnd ?? 0, otherUpfrontFeeVnd: fields.otherUpfrontFeeVnd ?? 0,
+        monthlyFeeVnd: fields.monthlyFeeVnd ?? 0,
       }
       const existing = await tx.financialProduct.findFirst({
         where: { OR: [{ id }, { institutionId: owner.id, productName: fields.productName }] },

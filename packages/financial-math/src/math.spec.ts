@@ -1,6 +1,6 @@
 import Decimal from 'decimal.js'
 import { describe, expect, it } from 'vitest'
-import { amortizeLoan, assessDti, compoundDca, decliningPrincipalLoan, effectiveLoanApr, effectiveLoanEarFromApr, flatRateLoan, openFundScenarioBands, reducingBalanceLoan, simulateEarlySettlement, simulateRefinanceBreakEven, summarizeAmortizationForChart, maxSafeLoanPrincipal, requiredMonthlyContribution } from './index'
+import { actual365DayCountNote, amortizeLoan, assessDti, compoundDca, decliningPrincipalLoan, effectiveLoanApr, effectiveLoanEarFromApr, flatRateLoan, openFundScenarioBands, reducingBalanceLoan, simulateEarlySettlement, simulateRefinanceBreakEven, summarizeAmortizationForChart, maxSafeLoanPrincipal, requiredMonthlyContribution, verifyLoanCalculation } from './index'
 
 describe('effective annual rate from monthly compounding', () => {
   it.each([
@@ -61,6 +61,37 @@ describe('Refinance with Decimal cash flows', () => {
 })
 
 describe('Survey cash flows', () => {
+  it('uses actual calendar days and exposes payment dates for Actual/365', () => {
+    const result = amortizeLoan('36500000', '36.5', 2, 'DECLINING_PRINCIPAL', {
+      interestBasis: 'ACTUAL_365', disbursementDate: '2024-01-31',
+    })
+    expect(result.schedule[0]).toMatchObject({ paymentDate: '2024-02-29', interestDays: 29, interestVnd: '1058500' })
+    expect(result.schedule[1]).toMatchObject({ paymentDate: '2024-03-31', interestDays: 31, interestVnd: '565750' })
+    expect(result.schedule.at(-1)?.remainingBalanceVnd).toBe('0')
+  })
+
+  it('requires a real disbursement date for Actual/365', () => {
+    expect(() => amortizeLoan('1000000', '12', 12, 'REDUCING_BALANCE', { interestBasis: 'ACTUAL_365' })).toThrow(RangeError)
+  })
+
+  it('verifies Actual/365 schedules for both declining principal with promo and reducing balance', () => {
+    const declining = amortizeLoan('400000000', '7', 24, 'DECLINING_PRINCIPAL', {
+      interestBasis: 'ACTUAL_365', disbursementDate: '2026-01-31',
+      laterRate: { afterMonths: 12, annualRatePct: '12' },
+    })
+    const decliningApr = effectiveLoanApr('400000000', declining.schedule)
+    const decliningReceipt = verifyLoanCalculation('400000000', '400000000', declining.schedule, decliningApr, decliningApr)
+    expect(decliningReceipt.verified).toBe(true)
+    expect(decliningReceipt.dayCountNote).toBe(actual365DayCountNote)
+
+    const reducing = amortizeLoan('50000000', '14.5', 12, 'REDUCING_BALANCE', {
+      interestBasis: 'ACTUAL_365', disbursementDate: '2026-03-15',
+    })
+    const reducingApr = effectiveLoanApr('49000000', reducing.schedule)
+    expect(verifyLoanCalculation('50000000', '49000000', reducing.schedule, reducingApr, reducingApr).verified).toBe(true)
+    expect(verifyLoanCalculation('50000000', '49000000', reducing.schedule, '5', '5').verified).toBe(false)
+  })
+
   it('adds principal and penalty to the last payment of the shortened schedule', () => {
     const { schedule } = amortizeLoan('12000000', '12', 12, 'DECLINING_PRINCIPAL', { monthlyFeeVnd: '20000' })
     const exit = simulateEarlySettlement('11800000', schedule, 3, '2')
@@ -132,6 +163,12 @@ it('reports DTI as unavailable if there is no positive income', () => {
 })
 
 describe('Financial math golden vectors', () => {
+  it('rejects invalid amortisation inputs instead of returning an empty or broken schedule', () => {
+    expect(() => amortizeLoan('1000000', '12', 0, 'REDUCING_BALANCE')).toThrow(RangeError)
+    expect(() => amortizeLoan('1000000', '-1', 12, 'REDUCING_BALANCE')).toThrow(RangeError)
+    expect(() => amortizeLoan('1000000', '12', 12, 'REDUCING_BALANCE', { laterRate: { afterMonths: 12, annualRatePct: '18' } })).toThrow(RangeError)
+  })
+
   it('V1 - reducing balance EMI', () => {
     const r = reducingBalanceLoan('50000000', '14.5', 24)
     expect(r.monthlyPaymentVnd).toBe('2412471'); expect(r.totalInterestVnd).toBe('7899316'); expect(r.totalPayableVnd).toBe('57899316')
