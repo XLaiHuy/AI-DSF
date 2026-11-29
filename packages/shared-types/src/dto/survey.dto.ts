@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { CalcMethod, DataProvenance, DtiRiskBand, InvestmentCategory, LoanCategory, LoanUseCase, RateType } from '../enums'
+import { CalcMethod, DataProvenance, DtiRiskBand, InterestBasis, InvestmentCategory, LoanCategory, LoanUseCase, RateType } from '../enums'
 import { decimalString, nonnegativeDecimal, positiveDecimal } from './decimal'
 
 const dtiOverrideSchema = z.strictObject({
@@ -17,6 +17,14 @@ export const SurveyTermMonthsSchema = z.number().int().min(1).max(600)
 const savedMetadata = { savedToHistory: z.boolean().optional() }
 const catalogStatus = z.enum(['AVAILABLE', 'EMPTY_CATALOG', 'NO_MATCH', 'CATALOG_UNAVAILABLE'])
 
+const loanUseCaseCategory: Record<z.infer<typeof LoanUseCase>, z.infer<typeof LoanCategory>> = {
+  UNSECURED_SALARY: 'UNSECURED_LOAN',
+  HOME_MORTGAGE: 'SECURED_LOAN',
+  AUTO_LOAN: 'SECURED_LOAN',
+  BUSINESS_WORKING_CAPITAL: 'SECURED_LOAN',
+  CONSUMER_FLAT_INSTALLMENT: 'UNSECURED_LOAN',
+}
+
 export const SurveyLoanRequestSchema = z.strictObject({
   principalVnd: positiveDecimal.max(64),
   termMonths: SurveyTermMonthsSchema,
@@ -28,6 +36,11 @@ export const SurveyLoanRequestSchema = z.strictObject({
   rateShockDeltaPct: decimalString.max(64).optional(),
   sourceArticleId: z.uuid().optional(),
   sourceAuditId: z.uuid().optional(),
+  disbursementDate: z.iso.date().optional(),
+}).superRefine((input, context) => {
+  if (input.loanUseCase && loanUseCaseCategory[input.loanUseCase] !== input.productCategory) {
+    context.addIssue({ code: 'custom', path: ['loanUseCase'], message: 'Mục đích vay không khớp loại khoản vay.' })
+  }
 })
 export type SurveyLoanRequest = z.infer<typeof SurveyLoanRequestSchema>
 
@@ -45,6 +58,11 @@ const offerSource = {
   dataProvenance: DataProvenance,
   sourceUrl: z.url(),
   effectiveDate: z.iso.date(),
+  rateValidUntil: z.iso.date().nullable().optional(),
+  interestBasis: InterestBasis.optional(),
+  referenceRateName: z.string().nullable().optional(),
+  referenceRatePct: decimalString.nullable().optional(),
+  floatingMarginPct: decimalString.nullable().optional(),
 }
 
 const loanSchedule = z.array(z.strictObject({
@@ -54,6 +72,8 @@ const loanSchedule = z.array(z.strictObject({
   interestVnd: nonnegativeDecimal,
   feeVnd: nonnegativeDecimal.optional(),
   remainingBalanceVnd: nonnegativeDecimal,
+  paymentDate: z.iso.date().optional(),
+  interestDays: z.number().int().positive().optional(),
 })).max(600)
 
 export const SurveyLoanResponseSchema = z.strictObject({
@@ -69,12 +89,22 @@ export const SurveyLoanResponseSchema = z.strictObject({
     fitScore: z.number().int().min(0).max(100).optional(),
     sourceLabel: z.string(),
     rateType: RateType,
+    interestBasis: InterestBasis,
     calcMethod: CalcMethod,
     loanUseCase: LoanUseCase.nullable().optional(),
     nominalRatePct: decimalString.optional(),
     stressPaymentFirstVnd: nonnegativeDecimal.optional(),
     rateAssumption: z.string().optional(),
     upfrontFeeVnd: nonnegativeDecimal,
+    feeSummary: z.strictObject({
+      rateBasedVnd: nonnegativeDecimal,
+      fixedVnd: nonnegativeDecimal,
+      insuranceVnd: nonnegativeDecimal,
+      appraisalVnd: nonnegativeDecimal,
+      registrationVnd: nonnegativeDecimal,
+      otherVnd: nonnegativeDecimal,
+      earlySettlementFeePct: nonnegativeDecimal,
+    }),
     monthlyFeeVnd: nonnegativeDecimal,
     principalNetVnd: nonnegativeDecimal,
     monthlyPaymentFirstVnd: nonnegativeDecimal,
@@ -154,8 +184,14 @@ const manualOffer = z.strictObject({
   monthlyFeeVnd: nonnegativeDecimal.max(64).optional(),
   promoMonths: SurveyTermMonthsSchema.optional(),
   floatingRatePct: nonnegativeDecimal.max(64).optional(),
+  interestBasis: InterestBasis.optional(),
+  disbursementDate: z.iso.date().optional(),
   earlySettlementMonth: SurveyTermMonthsSchema.optional(),
   earlySettlementFeePct: nonnegativeDecimal.max(64).optional(),
+}).superRefine((input, context) => {
+  if (input.interestBasis === 'ACTUAL_365' && !input.disbursementDate) {
+    context.addIssue({ code: 'custom', path: ['disbursementDate'], message: 'Cần nhập ngày giải ngân khi tính theo ngày thực tế.' })
+  }
 })
 export const ManualCompareRequestSchema = z.strictObject({ offers: z.array(manualOffer).min(2).max(4) })
 export type ManualCompareRequest = z.infer<typeof ManualCompareRequestSchema>
@@ -171,6 +207,7 @@ export const ManualCompareResponseSchema = z.strictObject({
     upfrontFeeVnd: nonnegativeDecimal,
     principalNetVnd: nonnegativeDecimal,
     calcMethod: loanCalcMethod.default('REDUCING_BALANCE'),
+    interestBasis: InterestBasis.default('MONTHLY_12'),
     monthlyFeeVnd: nonnegativeDecimal.default('0'),
     schedule: loanSchedule.default([]),
     earlySettlement: z.strictObject({
