@@ -72,6 +72,7 @@ test('Vận hành hiển thị bốn lịch và kết quả chạy từng luồn
     const json = path.endsWith('/schedulers') ? schedulerNames.map((name, i) => ({ name, intervalLabel: i === 0 ? '15 phút' : '24 giờ', scheduled: true, nextAt: '2026-11-28T00:00:00Z' })) :
       path.endsWith('/hot-crawl-all') ? names.map((name, i) => ({ name, summary: ['Đã xếp hàng', null, 'Hoàn tất'][i], status: ['QUEUED', 'ERROR', 'SUCCESS'][i] })) :
       path.endsWith('/rnd/summary') ? { total: 0, active: 0, byCategory: {} } :
+      path.endsWith('/loan-rate-proposals') ? { proposals: [] } :
       path.endsWith('/crawl-status') ? { scheduled: true, nextAt: null } :
       path.endsWith('/products') ? {
         products: [{ id: 'catalog-fixture', productName: 'Tiết kiệm 24 tháng', institution: { name: 'Ngân hàng mẫu' },

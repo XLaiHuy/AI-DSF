@@ -22,6 +22,21 @@ export function loanRepaymentHeadroom(income: Decimal.Value, expenses: Decimal.V
   }
 }
 
+export type EarlySettlementFeeTier = { throughMonths: number; ratePct: Decimal.Value }
+
+export function resolveEarlySettlementFeePct(elapsedMonths: number, tiers?: readonly EarlySettlementFeeTier[], fallbackPct: Decimal.Value = '0') {
+  if (!Number.isSafeInteger(elapsedMonths) || elapsedMonths < 0) throw new RangeError('Invalid elapsed months')
+  return new Decimal(tiers?.find(tier => elapsedMonths <= tier.throughMonths)?.ratePct ?? fallbackPct).toFixed()
+}
+
+export function loanRateRequiresAnomalyReview(institutionType: string, ratePct: Decimal.Value, period: 'YEAR' | 'MONTH' = 'YEAR',
+  referenceRatePct?: Decimal.Value | null, floatingMarginPct?: Decimal.Value | null) {
+  const cap = institutionType === 'BANK' ? 45 : institutionType === 'FINANCE_COMPANY' ? 65 : null
+  if (cap === null) return false
+  const annualRate = new Decimal(ratePct).mul(period === 'MONTH' ? 12 : 1)
+  return annualRate.gt(cap) || (referenceRatePct != null && new Decimal(referenceRatePct).plus(floatingMarginPct ?? 0).gt(cap))
+}
+
 export type LoanCalculation = { monthlyPaymentVnd: string; totalInterestVnd: string; totalPayableVnd: string; schedule: ScheduleRow[] }
 export function reducingBalanceLoan(principal: Decimal.Value, annualRatePct: Decimal.Value, termMonths: number): LoanCalculation {
   return amortizeLoan(principal, annualRatePct, termMonths, 'REDUCING_BALANCE')
@@ -244,11 +259,24 @@ export function effectiveLoanApr(principalNet: Decimal.Value, schedule: readonly
     const first = schedule[0]
     const baseDate = new Date(`${first.paymentDate}T00:00:00.000Z`)
     baseDate.setUTCDate(baseDate.getUTCDate() - (first.interestDays ?? 0))
-    const presentValue = (annualRate: Decimal) => schedule.reduce((value, row) => {
+    let previousDate = baseDate
+    const periods = schedule.map(row => {
       const date = new Date(`${row.paymentDate}T00:00:00.000Z`)
-      const days = (date.getTime() - baseDate.getTime()) / 86400000
-      return value.add(new Decimal(row.paymentVnd).div(annualRate.add(1).pow(new Decimal(days).div(365))))
-    }, new Decimal(0))
+      const days = daysBetween(previousDate, date)
+      previousDate = date
+      return days
+    })
+    const distinctPeriods = [...new Set(periods)]
+    const dayFraction = new Decimal(1).div(365)
+    const presentValue = (annualRate: Decimal) => {
+      const dailyDiscount = annualRate.add(1).pow(dayFraction)
+      const periodDiscounts = new Map(distinctPeriods.map(days => [days, dailyDiscount.pow(days)]))
+      let value = new Decimal(0)
+      for (let index = payments.length - 1; index >= 0; index -= 1) {
+        value = value.add(payments[index]).div(periodDiscounts.get(periods[index])!)
+      }
+      return value
+    }
     let low = new Decimal(0); let high = Decimal.sum(...payments).div(net).pow(365 / Math.max(1, (schedule.at(-1)?.interestDays ?? 30) * schedule.length)).sub(1)
     if (high.lt(1)) high = new Decimal(1)
     for (let step = 0; step < 32 && presentValue(high).gt(net); step += 1) high = high.mul(2)

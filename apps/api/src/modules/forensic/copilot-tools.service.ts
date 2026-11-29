@@ -1,7 +1,7 @@
 import { assessDti, compoundDca, comparableFinancialFigures, loanRepaymentHeadroom, maxSafeLoanPrincipal, requiredMonthlyContribution } from '@fincopilot/financial-math'
 import { Injectable, Optional } from '@nestjs/common'
 import {
-  AI_TASK_SCHEMAS, ForensicGuidanceSchema, SurveyInvestRequestSchema, SurveyLoanRequestSchema, SurveyRefinanceTermsSchema, handoffRoutes,
+  AI_TASK_SCHEMAS, ForensicGuidanceSchema, SurveyInvestRequestSchema, SurveyLoanRequestSchema, SurveyRefinanceTermsSchema, handoffRoutes, loanUseCaseCategory,
   type CopilotRichCard, type CopilotToolTraceItem, type FinancialHealthRequest, type ForensicGuidance, type SurveyInvestResponse,
 } from '@fincopilot/shared-types'
 import Decimal from 'decimal.js'
@@ -216,7 +216,7 @@ export class CopilotToolsService {
     }
     const safeDtiCapPct = '35'
     const useCase = copilotLoanUseCase(input.rawText)
-    const category = (useCase && useCase !== 'UNSECURED_SALARY') || /\bthe chap\b/.test(normalizeVietnamese(input.rawText))
+    const category = (useCase && loanUseCaseCategory[useCase] === 'SECURED_LOAN') || /\bthe chap\b/.test(normalizeVietnamese(input.rawText))
       ? 'SECURED_LOAN' : 'UNSECURED_LOAN'
     const richCard = await this.step(trace, 'SAFE_LOAN_LIMIT', async () => {
       const reference = await copilotReferenceRate(this.prisma, category, termMonths)
@@ -271,10 +271,10 @@ export class CopilotToolsService {
     const { includeBanks, excludeBanks } = copilotBankCodes(input.rawText)
     const requestedFinanceCompany = includeBanks.some(code => ['FEC', 'HMC', 'MCR'].includes(code))
     const loanUseCase = copilotLoanUseCase(goalNote ?? '') ?? (requestedFinanceCompany ? 'CONSUMER_FLAT_INSTALLMENT' : undefined)
-    const secured = (loanUseCase != null && loanUseCase !== 'UNSECURED_SALARY' && loanUseCase !== 'CONSUMER_FLAT_INSTALLMENT')
-      || /\bthe chap\b/.test(normalizeVietnamese(input.rawText))
+    const category = loanUseCase ? loanUseCaseCategory[loanUseCase] : /\bthe chap\b/.test(normalizeVietnamese(input.rawText))
+      ? 'SECURED_LOAN' : 'UNSECURED_LOAN'
     const checked = SurveyLoanRequestSchema.safeParse({
-      principalVnd: amount, termMonths: term, loanUseCase, productCategory: secured ? 'SECURED_LOAN' : 'UNSECURED_LOAN',
+      principalVnd: amount, termMonths: term, loanUseCase, productCategory: category,
       priority: 'LOWEST_APR', enableWebFallback: true,
     })
     if (!checked.success || new Precise(checked.data.principalVnd).lt(1)) return undefined
@@ -302,7 +302,7 @@ export class CopilotToolsService {
     const dti = result?.dtiAssessment
     const richCard = result && {
       kind: 'LOAN_PLAN' as const, principalVnd: terms.principalVnd, termMonths: terms.termMonths,
-      categoryLabel: secured ? marketCategories.SECURED_LOAN : marketCategories.UNSECURED_LOAN,
+      categoryLabel: marketCategories[category],
       profileUsed: Boolean(dtiOverride), dtiPct: dti?.bestOfferDtiPct ?? profile?.baseline?.dtiPct ?? null,
       dtiRiskBand: dti?.riskBand ?? profile?.baseline?.riskBand ?? 'UNAVAILABLE' as const,
       disposableCashflowVnd: dti?.disposableCashflowVnd ?? profile?.baseline?.disposableVnd ?? null, openSurveyHref,

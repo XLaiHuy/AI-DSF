@@ -1,11 +1,12 @@
 import { Prisma } from '@prisma/client'
 import { actual365DayCountNote } from '@fincopilot/financial-math'
-import { AdminProductSyncResultSchema, LoanUseCase, ManualCompareRequestSchema, ManualCompareResponseSchema, SurveyInvestResponseSchema, SurveyLoanResponseSchema, SurveyRefinanceRequestSchema, SurveyRefinanceResponseSchema } from '@fincopilot/shared-types'
+import { AdminProductSyncResultSchema, loanUseCaseCategory, ManualCompareRequestSchema, ManualCompareResponseSchema, SurveyInvestResponseSchema, SurveyLoanResponseSchema, SurveyRefinanceRequestSchema, SurveyRefinanceResponseSchema } from '@fincopilot/shared-types'
 import { describe, expect, it, vi } from 'vitest'
 import type { PrismaService } from '../../common/prisma.service'
 import type { AiGatewayService } from '../ai-gateway/ai-gateway.service'
 import { SurveyCalcService } from './survey-calc.service'
 import { SurveyCalcController } from './survey-calc.controller'
+import { productSnapshotSchema, readProductSnapshot } from './product-catalog'
 import type { FastifyRequest } from 'fastify'
 
 vi.mock('../admin/threat-safety', () => ({ fetchPublicDocument: vi.fn().mockRejectedValue(new Error('offline')) }))
@@ -104,19 +105,54 @@ describe('Contract comparison', () => {
 })
 
 describe('Survey API contracts', () => {
-  it.each(LoanUseCase.options)('selects by %s and supplies the payment after the promotional period', async (loanUseCase) => {
+  it.each([
+    ['UNSECURED_SALARY', undefined], ['CONSUMER_FLAT_INSTALLMENT', undefined],
+    ['EDUCATION_STUDY', ['UNSECURED_SALARY', 'CONSUMER_FLAT_INSTALLMENT']],
+    ['MEDICAL_FAMILY', ['UNSECURED_SALARY', 'CONSUMER_FLAT_INSTALLMENT']],
+    ['PERSONAL_EVENT', ['UNSECURED_SALARY', 'CONSUMER_FLAT_INSTALLMENT']],
+    ['HOME_MORTGAGE', undefined], ['HOME_RENOVATION', ['HOME_MORTGAGE']], ['LAND_PURCHASE', ['HOME_MORTGAGE']],
+    ['AUTO_LOAN', undefined], ['BUSINESS_WORKING_CAPITAL', undefined],
+  ] as const)('selects by %s and supplies the payment after the promotional period', async (loanUseCase, compatible) => {
+    const productCategory = loanUseCaseCategory[loanUseCase]
     const { service, prisma } = setup([{
-      ...offer, loanUseCase, rateType: 'PROMO_THEN_FLOATING', promoMonths: 6, nominalRateMax: decimal('18'),
+      ...offer, productCategory, loanUseCase: compatible?.[0] ?? loanUseCase,
+      rateType: 'PROMO_THEN_FLOATING', promoMonths: 6, nominalRateMax: decimal('18'),
     }])
-    const { offers: [result] } = SurveyLoanResponseSchema.parse(await service.loan({ ...loan, loanUseCase }, session))
+    const { offers: [result], meta } = SurveyLoanResponseSchema.parse(await service.loan({ ...loan, productCategory, loanUseCase }, session))
     expect(prisma.financialProduct.findMany).toHaveBeenCalledWith(expect.objectContaining({
-      where: expect.objectContaining({ productCategory: loan.productCategory }),
+      where: expect.objectContaining({ productCategory, loanUseCase: compatible ? { in: [loanUseCase, ...compatible] } : loanUseCase }),
     }))
-    expect(prisma.financialProduct.findMany.mock.calls[0][0].where.loanUseCase).toBe(loanUseCase)
-    expect(result).toMatchObject({ loanUseCase, nominalRatePct: '12' })
+    expect(Boolean(meta?.catalogMatchNote)).toBe(Boolean(compatible))
+    expect(result).toMatchObject({ loanUseCase: compatible?.[0] ?? loanUseCase, nominalRatePct: '12' })
     expect(result.stressPaymentFirstVnd).toBe(
       Prisma.Decimal.max(...result.stressSchedule!.slice(6).map((row) => row.paymentVnd)).toFixed(0),
     )
+  })
+
+  it('models both home loans after month 12 and selects the applicable VCB fee tiers', async () => {
+    const products = (await readProductSnapshot()).filter(product => ['bidv-first-home-promo-12', 'vcb-nha-moi-an-cu-12'].includes(product.key))
+    expect(products).toHaveLength(2)
+    const { service } = setup(products.map(product => ({ ...offer, ...product, id: product.key,
+      effectiveDate: new Date(product.effectiveDate), nominalRateMin: decimal(product.nominalRateMin),
+      nominalRateMax: decimal(product.nominalRateMax), referenceRatePct: decimal(product.referenceRatePct!), rateValidUntil: null,
+    })))
+    const input = { ...loan, principalVnd: '600000000', productCategory: loanUseCaseCategory.HOME_MORTGAGE, loanUseCase: 'HOME_MORTGAGE' } as const
+    for (const termMonths of [48, 72]) {
+      const { offers } = SurveyLoanResponseSchema.parse(await service.loan({ ...input, termMonths }, session))
+      expect(offers).toHaveLength(2)
+      expect(offers.every(item => item.referenceRatePct === '6.5' && item.schedule.length === termMonths)).toBe(true)
+      expect(offers.find(item => item.productId === 'vcb-nha-moi-an-cu-12')?.earlySettlementFeeTiers?.[1].throughMonths)
+        .toBe(termMonths <= 60 ? 48 : 60)
+    }
+  })
+
+  it('rejects over-cap bank reference rates and finance-company nominal rates in the catalog', async () => {
+    const products = await readProductSnapshot()
+    const bank = products.find(product => product.key === 'bidv-first-home-promo-12')!
+    const finance = products.find(product => product.key === 'hmc-consumer-flat-equivalent')!
+    expect(productSnapshotSchema.safeParse({ products: [{ ...bank, floatingMargin: '38.5' }, { ...finance, nominalRateMax: '65' }] }).success).toBe(true)
+    const invalid = productSnapshotSchema.safeParse({ products: [{ ...bank, floatingMargin: '38.5001' }, { ...finance, nominalRateMax: '65.0001' }] })
+    expect(invalid.error?.issues.map(issue => issue.message)).toEqual(['ANOMALY_REVIEW_REQUIRED', 'ANOMALY_REVIEW_REQUIRED'])
   })
 
   it('replays a 360-month multi-offer stress simulation from compact immutable inputs', async () => {

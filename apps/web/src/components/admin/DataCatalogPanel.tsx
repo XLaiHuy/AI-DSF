@@ -8,6 +8,7 @@ import { Badge, Button } from '@/components/ui'
 import { formatCatalogDate } from '@/lib/catalog-provenance'
 import { formatVietnamTime, requestError } from '@/lib/workspace-data'
 import { adminClient, adminField, type AdminCredentials } from './admin-client'
+import { LoanRateProposalQueue } from './LoanRateProposalQueue'
 
 type Source = {
   id: string; sourceKey: string; name: string; sourceType: string; isTrustedForAlerts: boolean; isActive: boolean;
@@ -118,6 +119,7 @@ export function DataCatalogPanel({ credentials }: { credentials: AdminCredential
       {crawl.data && <p role="status" className="text-sm text-muted-foreground">{crawl.data.newArticles} tin mới · {crawl.data.newProposals} đề xuất · {crawl.data.skippedDuplicates} mục trùng</p>}
       {crawl.isError && <p role="alert" className="text-sm text-destructive">{requestError(crawl.error, 'Không quét được nguồn.')}</p>}
     </section>
+    <LoanRateProposalQueue credentials={credentials} />
     <section aria-labelledby="catalog-products" className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 id="catalog-products" className="text-lg font-semibold">Kho sản phẩm</h2>

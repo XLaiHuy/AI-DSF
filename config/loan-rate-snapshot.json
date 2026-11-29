@@ -6,7 +6,7 @@
       "productName": "Vay tiêu dùng tín chấp qua lương VIB",
       "productCategory": "UNSECURED_LOAN",
       "loanUseCase": "UNSECURED_SALARY",
-      "calcMethod": "FLAT_RATE",
+      "calcMethod": "REDUCING_BALANCE",
       "rateType": "FIXED",
       "nominalRateMin": "22.8",
       "nominalRateMax": "22.8",
@@ -17,7 +17,9 @@
       "sourceUrl": "https://www.vib.com.vn/vn/vay-tieu-dung/",
       "effectiveDate": "2026-11-25",
       "dataProvenance": "WEB_REFERENCE",
-      "rateNote": "Mô phỏng theo ví dụ nhận lương qua VIB với 1,9% mỗi tháng. Ngày đối chiếu 25/11/2026. Khoản vay, lãi suất và các khoản phí thực tế phụ thuộc hồ sơ. Biên dưới số tiền là giới hạn mô phỏng."
+      "rateNote": "VIB minh họa mức 1,9%/tháng cho hồ sơ nhận lương tại VIB. Bảng trả nợ mẫu vay tín chấp của VIB thể hiện các kỳ trả góp đều, tính lãi trên dư nợ còn lại. Mô phỏng theo tháng. Lịch thực tế tính theo ngày và phí theo hồ sơ.",
+      "interestBasis": "MONTHLY_12",
+      "formulaVerificationStatus": "VERIFIED_FROM_BANK_EXAMPLE"
     },
     {
       "key": "bidv-first-home-promo-12",
@@ -37,7 +39,11 @@
       "sourceUrl": "https://bidv.com.vn/bidv/ca-nhan/khuyen-mai/san-pham-vay/bidv-trien-khai-goi-vay-uu-dai-ngoi-nha-dau-tien-danh-cho-khach-hang-ca-nhan",
       "effectiveDate": "2026-09-17",
       "dataProvenance": "WEB_REFERENCE",
-      "rateNote": "BIDV công bố từ 9%/năm trong 12 tháng, kỳ hạn tối thiểu 36 tháng. Số tiền và kỳ hạn tối đa ở đây là giới hạn mô phỏng. Lịch trả nợ giả định theo dư nợ giảm dần."
+      "rateNote": "BIDV công bố từ 9%/năm trong 12 tháng và kỳ hạn tối thiểu 36 tháng. Lãi tham chiếu trung dài hạn VND là 6,5%/năm từ 01/11/2026. Mô phỏng trả góp đều theo ngày thực tế/365. Biên độ sau ưu đãi và phí trả trước hạn theo hồ sơ.",
+      "interestBasis": "ACTUAL_365",
+      "formulaVerificationStatus": "ASSUMED_STANDARD",
+      "referenceRateName": "Lãi suất tham chiếu cho vay trung dài hạn VND BIDV",
+      "referenceRatePct": "6.5"
     },
     {
       "key": "tcb-phat-loc-standard-12m",
@@ -123,7 +129,41 @@
       "sourceUrl": "https://www.vietcombank.com.vn/vi-VN/KHCN/Truy-cap-nhanh/Tin-noi-bat/Articles/2026/10/15/Nha-moi-an-cu",
       "effectiveDate": "2026-10-14",
       "dataProvenance": "WEB_REFERENCE",
-      "rateNote": "Từ 9% trong 12 tháng đầu cho dự án đủ điều kiện. Chương trình đến 31/03/2027 hoặc đến khi hết quy mô. Số tiền là giới hạn mô phỏng."
+      "rateNote": "Từ 9%/năm trong 12 tháng đầu cho dự án đủ điều kiện. Lãi cơ sở trung dài hạn VND công bố từ 23/03/2026 là 6,5%/năm. Mô phỏng trả góp đều theo ngày thực tế/365. Phí tham khảo theo biểu vay ưu đãi trung và dài hạn, tối thiểu 100.000 đồng mỗi lần có phí. Hỏi ngân hàng về biên độ và phí áp dụng.",
+      "interestBasis": "ACTUAL_365",
+      "formulaVerificationStatus": "ASSUMED_STANDARD",
+      "referenceRateName": "Lãi suất cơ sở cho vay trung dài hạn VND Vietcombank",
+      "referenceRatePct": "6.5",
+      "earlySettlementFeeTiers": {
+        "mediumTerm": [
+          {
+            "throughMonths": 36,
+            "ratePct": "2"
+          },
+          {
+            "throughMonths": 48,
+            "ratePct": "1"
+          },
+          {
+            "throughMonths": 600,
+            "ratePct": "0"
+          }
+        ],
+        "longTerm": [
+          {
+            "throughMonths": 36,
+            "ratePct": "2"
+          },
+          {
+            "throughMonths": 60,
+            "ratePct": "1"
+          },
+          {
+            "throughMonths": 600,
+            "ratePct": "0"
+          }
+        ]
+      }
     },
     {
       "key": "vietinbank-vnd-12m",
@@ -214,7 +254,9 @@
       "sourceUrl": "https://www.vpbank.com.vn/bi-kip-va-chia-se/retail-story-and-tips/loans-category/dang-vay-the-chap-co-duoc-vay-tin-chap-khong",
       "effectiveDate": "2026-11-25",
       "dataProvenance": "WEB_REFERENCE",
-      "rateNote": "Mức từ 18%/năm theo dư nợ giảm dần được VPBank nêu cho vay tiêu dùng phổ thông. Phạm vi số tiền và kỳ hạn là giới hạn mô phỏng. Đối chiếu ngày 25/11/2026."
+      "rateNote": "VPBank công bố từ 18%/năm trên dư nợ giảm dần cho vay tiêu dùng phổ thông. Mô phỏng trả góp đều theo ngày thực tế/365. Lịch, phí, kỳ hạn và số tiền thực tế theo hồ sơ.",
+      "interestBasis": "ACTUAL_365",
+      "formulaVerificationStatus": "ASSUMED_STANDARD"
     },
     {
       "key": "tpbank-cash-loan",
@@ -233,7 +275,9 @@
       "sourceUrl": "https://tpb.vn/wps/portal/vni/faqs/ngan-hang-ca-nhan",
       "effectiveDate": "2026-11-25",
       "dataProvenance": "WEB_REFERENCE",
-      "rateNote": "Khoảng lãi 32–45% theo mục hỏi đáp TPBank. Lịch minh họa dùng mức dưới của khoảng công bố và giả định trả đều. Đối chiếu ngày 25/11/2026."
+      "rateNote": "TPBank công bố khoảng 32–45% trong mục hỏi đáp. Mô phỏng trả góp đều theo ngày thực tế/365 với mức dưới của khoảng công bố. Lịch và phí thực tế theo hồ sơ.",
+      "interestBasis": "ACTUAL_365",
+      "formulaVerificationStatus": "ASSUMED_STANDARD"
     },
     {
       "key": "vina-vff-3y-annualized",
@@ -313,7 +357,9 @@
       "sourceUrl": "https://techcombank.com/khach-hang-ca-nhan/vay/vay-mua-nha/vay-mua-nha-o",
       "effectiveDate": "2026-11-25",
       "dataProvenance": "WEB_REFERENCE",
-      "rateNote": "Nguồn công bố lãi cố định từ 3,99%/năm với các kỳ cố định đến 24 tháng. Mô phỏng kết hợp mức sàn, kỳ cố định 24 tháng và giả định 11%/năm sau ưu đãi. Điều kiện, phí, kỳ hạn và mức lãi cụ thể phụ thuộc hồ sơ."
+      "rateNote": "Techcombank công bố lãi cố định từ 3,99%/năm với kỳ cố định đến 24 tháng. Mô phỏng trả góp đều, kết hợp mức sàn 24 tháng với giả định 11%/năm sau ưu đãi. Lịch và phí thực tế theo hồ sơ.",
+      "interestBasis": "ACTUAL_365",
+      "formulaVerificationStatus": "ASSUMED_STANDARD"
     },
     {
       "key": "vib-auto-example",
@@ -334,7 +380,8 @@
       "sourceUrl": "https://www.vib.com.vn/vn/cam-nang/vay/vay-mua-oto/vay-mua-xe",
       "effectiveDate": "2026-11-25",
       "dataProvenance": "WEB_REFERENCE",
-      "rateNote": "Mô phỏng theo ví dụ VIB công bố: 7%/năm trong 12 tháng đầu và 12%/năm trong các tháng còn lại. Hạn mức, kỳ hạn, biểu phí và lãi suất áp dụng thực tế phụ thuộc hồ sơ."
+      "rateNote": "VIB minh họa trả gốc đều, lãi ngày thực tế/365, với 7%/năm trong 12 tháng đầu rồi 12%/năm. Biểu phí vay mua xe nêu mức tối thiểu 300.000 đồng/lần trả trước một phần và 1.500.000 đồng/lần tất toán. Tỷ lệ phí và lãi thực tế theo hồ sơ.",
+      "formulaVerificationStatus": "VERIFIED_FROM_BANK_EXAMPLE"
     },
     {
       "key": "vpb-hyundai-auto-12",
@@ -355,7 +402,9 @@
       "effectiveDate": "2026-10-26",
       "rateValidUntil": "2026-12-31",
       "dataProvenance": "WEB_REFERENCE",
-      "rateNote": "Chương trình công bố 11,4%/năm cố định 12 tháng, áp dụng đến 31/12/2026 theo điều kiện của VPBank. Mô phỏng giả định 13,5%/năm sau ưu đãi và chưa tính hoàn tiền. Số tiền và kỳ hạn là giới hạn mô phỏng."
+      "rateNote": "VPBank công bố 11,4%/năm cố định 12 tháng, áp dụng đến 31/12/2026. Mô phỏng trả góp đều, giả định 13,5%/năm sau ưu đãi và chưa tính hoàn tiền. Lịch và phí thực tế theo hồ sơ.",
+      "interestBasis": "ACTUAL_365",
+      "formulaVerificationStatus": "ASSUMED_STANDARD"
     },
     {
       "key": "agr-working-capital",
@@ -374,7 +423,9 @@
       "sourceUrl": "https://www.agribank.com.vn/wcm/connect/agbank/khuyen-mai/khuyen-mai-ca-nhan/tin-dung-uu-dai/chuong-trinh-von-uu-dai-kinh-doanh-but-pha",
       "effectiveDate": "2026-07-14",
       "dataProvenance": "WEB_REFERENCE",
-      "rateNote": "Chương trình ngắn hạn công bố lãi từ 5,6%/năm đến 31/12/2026 hoặc khi hết hạn mức. Mô phỏng trả gốc đều theo tháng với lãi trên dư nợ còn lại. Hạn mức, lịch trả và điều kiện bảo đảm thực tế theo hợp đồng."
+      "rateNote": "Agribank công bố khoản vay ngắn hạn từ 5,6%/năm đến 31/12/2026 hoặc khi hết hạn mức. Mô phỏng trả gốc đều, lãi ngày thực tế/365. Hạn mức, lịch và phí trả trước theo hợp đồng.",
+      "interestBasis": "ACTUAL_365",
+      "formulaVerificationStatus": "ASSUMED_STANDARD"
     },
     {
       "key": "acb-working-capital",
@@ -393,7 +444,9 @@
       "sourceUrl": "https://acb.com.vn/thu-vien/mo-rong-hoat-dong-kinh-doanh-voi-nhung-goi-vay-danh-cho-ca-nhan",
       "effectiveDate": "2026-11-25",
       "dataProvenance": "WEB_REFERENCE",
-      "rateNote": "Mô phỏng gốc đều hàng tháng với 9,8%/năm, mức bình quân trong bài giới thiệu vay kinh doanh của ACB. Lãi, phương thức trả gốc, số tiền và kỳ hạn cụ thể theo từng khế ước nhận nợ."
+      "rateNote": "Mô phỏng gốc đều với 9,8%/năm, mức bình quân trong bài giới thiệu vay kinh doanh của ACB. Lãi, lịch trả gốc và phí trả trước thực tế theo khế ước nhận nợ.",
+      "interestBasis": "ACTUAL_365",
+      "formulaVerificationStatus": "ASSUMED_STANDARD"
     },
     {
       "key": "fec-motorbike-flat",
@@ -412,7 +465,9 @@
       "sourceUrl": "https://www.fecredit.com.vn/cam-nang-truc-tuyen/meo-tai-chinh/lai-suat-vay-mua-xe/",
       "effectiveDate": "2026-11-25",
       "dataProvenance": "WEB_REFERENCE",
-      "rateNote": "Nguồn minh họa lãi phẳng 0,50–0,69%/tháng trên dư nợ ban đầu. Mô phỏng từ 0,50%/tháng, quy đổi danh nghĩa 6%/năm và tính APR theo dòng tiền. Khoản vay và chi phí thực tế phụ thuộc hồ sơ."
+      "rateNote": "FE Credit minh họa 0,50–0,69%/tháng tính trên dư nợ ban đầu. Mô phỏng từ 0,50%/tháng, quy đổi danh nghĩa 6%/năm và tính lãi suất thực theo dòng tiền. Lãi và phí trả trước thực tế theo hồ sơ.",
+      "interestBasis": "MONTHLY_12",
+      "formulaVerificationStatus": "VERIFIED_FROM_BANK_EXAMPLE"
     },
     {
       "key": "hmc-consumer-flat-equivalent",
@@ -431,7 +486,9 @@
       "sourceUrl": "https://www.homecredit.vn/blog/cach-tinh-lai-suat-vay-tieu-dung-tin-chap",
       "effectiveDate": "2026-11-25",
       "dataProvenance": "WEB_REFERENCE",
-      "rateNote": "Home Credit công bố tối đa 49,5%/năm trên dư nợ giảm dần và minh họa mức tương đương 2,4%/tháng lãi phẳng. Mô phỏng theo con số quy đổi 28,8%/năm trên dư nợ ban đầu. Lãi quy đổi phụ thuộc kỳ hạn và dòng tiền, còn lãi hợp đồng căn cứ hồ sơ."
+      "rateNote": "Home Credit công bố tối đa 49,5%/năm trên dư nợ giảm dần và minh họa mức tương đương 2,4%/tháng lãi phẳng. Mô phỏng theo quy đổi 28,8%/năm trên dư nợ ban đầu. Kết quả quy đổi tùy kỳ hạn, còn lãi hợp đồng và phí trả trước theo hồ sơ.",
+      "interestBasis": "MONTHLY_12",
+      "formulaVerificationStatus": "VERIFIED_FROM_BANK_EXAMPLE"
     },
     {
       "key": "vcb-counter-6m",
@@ -648,7 +705,9 @@
       "sourceUrl": "https://www.agribank.com.vn/vn/ve-agribank/tin-tuc/dtl?current=true&urile=wcm:path:/agbank/khuyen-mai/khuyen-mai-ca-nhan/tin-dung-uu-dai/thong-bao-lai-suat-nha-o-xa-hoi-nha-luc-luong-vu-trang",
       "effectiveDate": "2026-07-01",
       "dataProvenance": "WEB_REFERENCE",
-      "rateNote": "Agribank công bố 6,5%/năm cho cá nhân mua nhà tại dự án đủ điều kiện, áp dụng 01/07–31/12/2026. Lịch sau thời gian công bố giữ nguyên mức này chỉ để mô phỏng. Kỳ hạn và số tiền là giới hạn mô phỏng."
+      "rateNote": "Agribank công bố 6,5%/năm cho cá nhân mua nhà tại dự án đủ điều kiện, áp dụng 01/07–31/12/2026. Mô phỏng trả góp đều và giữ nguyên mức này sau thời gian công bố. Lịch, lãi và phí thực tế theo hợp đồng.",
+      "interestBasis": "ACTUAL_365",
+      "formulaVerificationStatus": "ASSUMED_STANDARD"
     },
     {
       "key": "vib-upl-other-bank-payroll",
@@ -667,7 +726,9 @@
       "sourceUrl": "https://www.vib.com.vn/vn/cam-nang-tai-chinh/the/chi-tiet/%21ut/p/z0/04_Sj9CPykssy0xPLMnMz0vMAfIjo8ziLY18LTw8DAz9LYydnQ0CLb0Nnb2M3AyDzU31vfSj8CsAmpCZVVgY5agflZyfV5JaUaIfkZyYq5uXmJeualCWWAkmdEsyUnWTMxILVA1yEjN1wSKZqaW6KaV56foF2VGRAPySkjo%21/",
       "effectiveDate": "2026-11-28",
       "dataProvenance": "WEB_REFERENCE",
-      "rateNote": "Ví dụ VIB công bố từ 2%/tháng với lương chuyển khoản ngân hàng khác hoặc có thẻ tín dụng. Ngày đối chiếu 28/11/2026. Kỳ hạn, số tiền và chi phí thực tế phụ thuộc hồ sơ."
+      "rateNote": "VIB công bố mức tham khảo từ 2%/tháng với lương chuyển khoản ngân hàng khác hoặc có thẻ tín dụng. Mô phỏng trả góp đều theo dư nợ còn lại như bảng minh họa vay tín chấp VIB. Lịch riêng cho nhóm này và phí theo hồ sơ.",
+      "interestBasis": "MONTHLY_12",
+      "formulaVerificationStatus": "ASSUMED_STANDARD"
     }
   ]
 }

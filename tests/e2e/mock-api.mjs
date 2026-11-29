@@ -226,6 +226,10 @@ const server = createServer(async (request, response) => {
     response.end(JSON.stringify({ products: [], freshness: { freshCount: 0, agingCount: 0, staleCount: 0 } }))
     return
   }
+  if (request.method === 'GET' && /^\/api\/v1\/admin\/loan-rate-proposals(?:\?|$)/.test(request.url ?? '')) {
+    response.end(JSON.stringify({ proposals: [] }))
+    return
+  }
   if (request.method === 'POST' && request.url === '/api/v1/admin/products') {
     let body = ''
     for await (const chunk of request) body += chunk

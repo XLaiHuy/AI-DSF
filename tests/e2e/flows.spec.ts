@@ -185,7 +185,7 @@ for (const viewport of [...viewports, { width: 320, height: 844 }]) {
       document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
     await page.goto('/survey')
     const purpose = page.getByLabel('Mục đích vay')
-    await expect(purpose.locator('option')).toHaveCount(5)
+    await expect(purpose.locator('option')).toHaveCount(11)
     for (const [loanUseCase, amount, term] of useCases) {
       await purpose.selectOption(loanUseCase)
       await expect(page.getByLabel('Số tiền cần vay (VNĐ)')).toHaveValue(amount)

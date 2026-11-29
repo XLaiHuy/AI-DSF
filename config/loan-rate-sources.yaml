@@ -62,3 +62,23 @@ sources:
     sourceType: OFFICIAL_WEB
     endpointUrl: https://www.ncb-bank.vn/en/personal/tin-dung-ca-nhan
     isTrustedForRates: true
+  - sourceKey: agribank-personal-loans
+    institutionCode: AGR
+    institutionName: Agribank
+    sourceType: OFFICIAL_WEB
+    endpointUrl: https://www.agribank.com.vn/vn/ca-nhan/vay-von
+    isTrustedForRates: true
+  - sourceKey: fe-credit-loans
+    institutionCode: FEC
+    institutionName: FE Credit
+    institutionType: FINANCE_COMPANY
+    sourceType: OFFICIAL_WEB
+    endpointUrl: https://www.fecredit.com.vn/cam-nang-truc-tuyen/meo-tai-chinh/lai-suat-vay-mua-xe/
+    isTrustedForRates: true
+  - sourceKey: home-credit-loans
+    institutionCode: HMC
+    institutionName: Home Credit Việt Nam
+    institutionType: FINANCE_COMPANY
+    sourceType: OFFICIAL_WEB
+    endpointUrl: https://www.homecredit.vn/blog/cach-tinh-lai-suat-vay-tieu-dung-tin-chap
+    isTrustedForRates: true

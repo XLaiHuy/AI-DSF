@@ -13,6 +13,8 @@ export const catalogInstitutions: InstitutionSeed[] = [
   { code: 'VPB', name: 'VPBank', institutionType: 'BANK', licenseIssuer: 'NHNN', vietqrBin: '970432', officialWebsite: 'https://www.vpbank.com.vn/' },
   { code: 'TPB', name: 'TPBank', institutionType: 'BANK', licenseIssuer: 'NHNN', vietqrBin: '970423', officialWebsite: 'https://tpb.vn/' },
   { code: 'VIB', name: 'VIB', institutionType: 'BANK', licenseIssuer: 'NHNN', vietqrBin: '970441', officialWebsite: 'https://www.vib.com.vn/' },
+  { code: 'STB', name: 'Sacombank', institutionType: 'BANK', licenseIssuer: 'NHNN', vietqrBin: '970403', officialWebsite: 'https://www.sacombank.com.vn/' },
+  { code: 'NCB', name: 'NCB', institutionType: 'BANK', licenseIssuer: 'NHNN', vietqrBin: '970419', officialWebsite: 'https://www.ncb-bank.vn/' },
   { code: 'FEC', name: 'FE Credit', institutionType: 'FINANCE_COMPANY', licenseIssuer: 'NHNN', vietqrBin: null, officialWebsite: 'https://www.fecredit.com.vn/' },
   { code: 'HMC', name: 'Home Credit Việt Nam', institutionType: 'FINANCE_COMPANY', licenseIssuer: 'NHNN', vietqrBin: null, officialWebsite: 'https://www.homecredit.vn/' },
   { code: 'MCR', name: 'Mcredit (MB Shinsei)', institutionType: 'FINANCE_COMPANY', licenseIssuer: 'NHNN', vietqrBin: null, officialWebsite: 'https://www.mcredit.com.vn/' },

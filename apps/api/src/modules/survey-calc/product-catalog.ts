@@ -2,8 +2,10 @@ import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { Prisma } from '@prisma/client'
+import { loanRateRequiresAnomalyReview } from '@fincopilot/financial-math'
 import {
-  AdminProductSyncResultSchema, CalcMethod, DataProvenance, InterestBasis, LoanCategory, LoanUseCase, ProductCategory, RateType, SurveyTermMonthsSchema, type ProductFreshness,
+  AdminProductSyncResultSchema, CalcMethod, DataProvenance, EarlySettlementFeeTiersSchema, InterestBasis, LoanCategory,
+  LoanFormulaVerificationStatus, LoanUseCase, ProductCategory, RateType, SurveyTermMonthsSchema, loanUseCaseCategory, type ProductFreshness,
 } from '@fincopilot/shared-types'
 import { parse } from 'yaml'
 import { z } from 'zod'
@@ -23,6 +25,11 @@ export const redemptionFeeTiers = z.array(z.object({
   throughMonths: SurveyTermMonthsSchema, ratePct: feeRate,
 })).max(12).refine((tiers) => tiers.every((tier, index) => index === 0 || tiers[index - 1].throughMonths < tier.throughMonths))
 
+export const catalogEarlySettlementFeeTiers = z.union([
+  EarlySettlementFeeTiersSchema,
+  z.strictObject({ mediumTerm: EarlySettlementFeeTiersSchema, longTerm: EarlySettlementFeeTiersSchema }),
+])
+
 const productSchema = z.strictObject({
   key: z.string().regex(/^[\w-]+$/), institutionCode: z.string(),
   productName: z.string().trim().min(1).max(200), productCategory: ProductCategory,
@@ -32,31 +39,34 @@ const productSchema = z.strictObject({
   minTermMonths: SurveyTermMonthsSchema, maxTermMonths: SurveyTermMonthsSchema,
   sourceUrl: httpsUrl, effectiveDate: z.iso.date(), rateValidUntil: z.iso.date().optional(),
   referenceRateName: z.string().trim().min(1).max(160).optional(), referenceRatePct: feeRate.optional(), dataProvenance: DataProvenance,
+  formulaVerificationStatus: LoanFormulaVerificationStatus.default('ASSUMED_STANDARD'),
+  earlySettlementFeeTiers: catalogEarlySettlementFeeTiers.optional(), earlySettlementFeeRate: feeRate.optional(),
   rateNote: z.string().min(1).max(800),
   promoMonths: SurveyTermMonthsSchema.optional(), floatingMargin: rate.optional(),
   upfrontFeeRate: feeRate.optional(), upfrontFeeVnd: amount.optional(), insuranceFeeRate: feeRate.optional(),
   appraisalFeeVnd: amount.optional(), registrationFeeVnd: amount.optional(), otherUpfrontFeeVnd: amount.optional(), monthlyFeeVnd: amount.optional(),
   redemptionFeeTiers: redemptionFeeTiers.optional(), investmentTaxPct: feeRate.optional(),
   investmentTaxFreeAfterMonths: SurveyTermMonthsSchema.optional(),
-}).refine((entry) => {
+}).superRefine((entry, context) => {
+  const invalid = (message = 'Dữ liệu danh mục không hợp lệ.') => context.addIssue({ code: 'custom', message })
   const institution = catalogInstitutions.find(({ code }) => code === entry.institutionCode)
-  if (!institution) return false
+  if (!institution) return invalid()
   const isLoan = LoanCategory.safeParse(entry.productCategory).success
   const cashDeposit = entry.productCategory === 'SAVING' || entry.productCategory === 'ACCUMULATION'
   const maxRate = new Prisma.Decimal(entry.nominalRateMax)
-  if ((cashDeposit || isLoan) && new Prisma.Decimal(entry.nominalRateMin).lt(0)) return false
-  if ((cashDeposit && maxRate.gt(20)) || (isLoan && institution.institutionType === 'BANK' && maxRate.gt(60))) return false
-  if (entry.promoMonths && entry.promoMonths > entry.maxTermMonths) return false
-  const loanCategoryByUseCase: Partial<Record<z.infer<typeof LoanUseCase>, z.infer<typeof LoanCategory>>> = {
-    UNSECURED_SALARY: 'UNSECURED_LOAN', HOME_MORTGAGE: 'SECURED_LOAN', AUTO_LOAN: 'SECURED_LOAN',
-    BUSINESS_WORKING_CAPITAL: 'SECURED_LOAN', CONSUMER_FLAT_INSTALLMENT: 'UNSECURED_LOAN',
+  if ((cashDeposit || isLoan) && new Prisma.Decimal(entry.nominalRateMin).lt(0)) return invalid()
+  if (cashDeposit && maxRate.gt(20)) return invalid()
+  if (isLoan && loanRateRequiresAnomalyReview(institution.institutionType, entry.nominalRateMax, 'YEAR', entry.referenceRatePct, entry.floatingMargin)) {
+    return invalid('ANOMALY_REVIEW_REQUIRED')
   }
-  return (!entry.loanUseCase || loanCategoryByUseCase[entry.loanUseCase] === entry.productCategory) &&
+  if (entry.promoMonths && entry.promoMonths > entry.maxTermMonths) return invalid()
+  const valid = (!entry.loanUseCase || loanUseCaseCategory[entry.loanUseCase] === entry.productCategory) &&
     isCatalogSource(institution, new URL(entry.sourceUrl)) &&
     new Prisma.Decimal(entry.nominalRateMin).lte(entry.nominalRateMax) &&
     new Prisma.Decimal(entry.minAmountVnd).lte(entry.maxAmountVnd) && entry.minTermMonths <= entry.maxTermMonths &&
     (!entry.rateValidUntil || entry.effectiveDate <= entry.rateValidUntil) &&
     (!entry.referenceRatePct || new Prisma.Decimal(entry.referenceRatePct).lte(200))
+  if (!valid) invalid()
 })
 export const productSnapshotSchema = z.strictObject({ products: z.array(productSchema).min(1) }).refine(
   ({ products }) => new Set(products.map(({ key }) => key)).size === products.length,
@@ -128,6 +138,8 @@ export async function syncProductCatalog(prisma: PrismaService) {
         effectiveDate: new Date(effectiveDate), rateValidUntil: fields.rateValidUntil ? new Date(fields.rateValidUntil) : null,
         loanUseCase: fields.loanUseCase ?? null,
         redemptionFeeTiers: fields.redemptionFeeTiers ?? Prisma.DbNull,
+        earlySettlementFeeTiers: fields.earlySettlementFeeTiers ?? Prisma.DbNull,
+        earlySettlementFeeRate: fields.earlySettlementFeeRate ?? 0,
         investmentTaxPct: fields.investmentTaxPct ?? null,
         investmentTaxFreeAfterMonths: fields.investmentTaxFreeAfterMonths ?? null,
         promoMonths: fields.promoMonths ?? null, floatingMargin: fields.floatingMargin ?? null,

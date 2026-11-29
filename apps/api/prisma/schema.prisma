@@ -267,6 +267,8 @@ model FinancialProduct {
   otherUpfrontFeeVnd     Decimal?             @default(0) @map("other_upfront_fee_vnd") @db.Decimal(18, 2)
   monthlyFeeVnd          Decimal?             @default(0) @map("monthly_fee_vnd") @db.Decimal(18, 2)
   earlySettlementFeeRate Decimal?             @default(0) @map("early_settlement_fee_rate") @db.Decimal(7, 4)
+  earlySettlementFeeTiers Json?               @map("early_settlement_fee_tiers") @db.JsonB
+  formulaVerificationStatus LoanFormulaVerificationStatus @default(ASSUMED_STANDARD) @map("formula_verification_status")
   redemptionFeeTiers     Json?                @map("redemption_fee_tiers")
   investmentTaxPct       Decimal?             @map("investment_tax_pct") @db.Decimal(7, 4)
   investmentTaxFreeAfterMonths Int?           @map("investment_tax_free_after_months")
@@ -288,6 +290,39 @@ model FinancialProduct {
   institution            FinancialInstitution @relation(fields: [institutionId], references: [id], onDelete: NoAction, onUpdate: NoAction)
 
   @@map("financial_products")
+}
+
+enum LoanFormulaVerificationStatus {
+  VERIFIED_FROM_BANK_EXAMPLE
+  ASSUMED_STANDARD
+}
+
+enum LoanRateProposalStatus {
+  PENDING_REVIEW
+  APPROVED
+  REJECTED
+}
+
+model LoanRateCrawlProposal {
+  id                  String                 @id @default(uuid()) @db.Uuid
+  fingerprint         String                 @unique @db.Char(64)
+  institutionCode     String                 @map("institution_code") @db.VarChar(24)
+  status              LoanRateProposalStatus @default(PENDING_REVIEW)
+  evidenceQuote       String                 @map("evidence_quote") @db.Text
+  rateRange           Json                   @map("rate_range") @db.JsonB
+  rateUnit            String                 @map("rate_unit") @db.VarChar(20)
+  detectedCalcMethod  String?                @map("detected_calc_method") @db.VarChar(30)
+  detectedInterestBasis String?              @map("detected_interest_basis") @db.VarChar(20)
+  feeMentionsJson     Json                   @map("fee_mentions_json") @db.JsonB
+  diffSummaryJson     Json                   @map("diff_summary_json") @db.JsonB
+  anomalyFlagsJson    Json                   @map("anomaly_flags_json") @db.JsonB
+  sourceUrl           String                 @map("source_url") @db.Text
+  reviewedAt          DateTime?              @map("reviewed_at") @db.Timestamptz(6)
+  createdAt           DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime               @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@index([status, createdAt])
+  @@map("loan_rate_crawl_proposals")
 }
 
 model CalculationSession {

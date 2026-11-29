@@ -161,9 +161,15 @@ export function copilotAmounts(raw: string, intent: CopilotIntent, slots: Extrac
 
 export function copilotLoanUseCase(raw: string): LoanUseCase | undefined {
   const plain = normalizeVietnamese(raw)
+  if (/\b(?:sua nha|cai tao nha)\b/.test(plain)) return 'HOME_RENOVATION'
+  if (/\b(?:mua dat|nhan chuyen nhuong dat)\b/.test(plain)) return 'LAND_PURCHASE'
   if (/\b(?:mua nha|mua can ho)\b/.test(plain)) return 'HOME_MORTGAGE'
   if (/\b(?:mua xe|mua o to)\b/.test(plain)) return 'AUTO_LOAN'
   if (/\b(?:vay von kinh doanh|bo sung von)\b/.test(plain)) return 'BUSINESS_WORKING_CAPITAL'
+  if (/\b(?:hoc phi|du hoc|di hoc)\b/.test(plain)) return 'EDUCATION_STUDY'
+  if (/\b(?:y te|chua benh|kham benh|vien phi)\b/.test(plain)) return 'MEDICAL_FAMILY'
+  if (/\b(?:cuoi hoi|dam cuoi|su kien ca nhan)\b/.test(plain)) return 'PERSONAL_EVENT'
+  if (/\b(?:tra gop tieu dung|vay tieu dung tra gop)\b/.test(plain)) return 'CONSUMER_FLAT_INSTALLMENT'
   if (/\b(?:tin chap|theo luong)\b/.test(plain)) return 'UNSECURED_SALARY'
 }
 
@@ -172,10 +178,15 @@ export function copilotLoanGoal(raw: string) {
   if (!useCase) return undefined
   const labels: Record<LoanUseCase, string> = {
     HOME_MORTGAGE: 'Vay mua nhà',
+    HOME_RENOVATION: 'Vay sửa nhà',
+    LAND_PURCHASE: 'Vay mua đất',
     AUTO_LOAN: 'Vay mua xe',
     BUSINESS_WORKING_CAPITAL: 'Vay vốn kinh doanh',
     UNSECURED_SALARY: 'Vay tín chấp theo lương',
     CONSUMER_FLAT_INSTALLMENT: 'Vay trả góp tiêu dùng',
+    EDUCATION_STUDY: 'Vay đóng học phí',
+    MEDICAL_FAMILY: 'Vay chi phí y tế',
+    PERSONAL_EVENT: 'Vay cho sự kiện cá nhân',
   }
   return labels[useCase]
 }

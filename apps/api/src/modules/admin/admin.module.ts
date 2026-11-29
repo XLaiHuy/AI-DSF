@@ -10,11 +10,13 @@ import { ForensicModule } from '../forensic/forensic.module'
 import { threatIntakeQueue, ThreatIntakeService } from './threat-intake.service'
 import { ThreatReviewService } from './threat-review.service'
 import { SurveyCalcModule } from '../survey-calc/survey-calc.module'
+import { LoanRateProposalController } from './loan-rate-proposal.controller'
+import { LoanRateProposalService } from './loan-rate-proposal.service'
 
 @Module({
   imports: [RadarModule, ForensicModule, SurveyCalcModule,
     BullModule.registerQueue({ name: threatIntakeQueue }, { name: productQueue }, { name: maintenanceQueue })],
-  controllers: [AdminController],
-  providers: [ProductScheduler, MaintenanceScheduler, AdminService, AdminGuard, ThreatIntakeService, ThreatReviewService],
+  controllers: [AdminController, LoanRateProposalController],
+  providers: [ProductScheduler, MaintenanceScheduler, AdminService, AdminGuard, ThreatIntakeService, ThreatReviewService, LoanRateProposalService],
 })
 export class AdminModule {}

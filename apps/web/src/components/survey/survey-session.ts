@@ -6,6 +6,7 @@ import { manualDraft } from './SurveyFields'
 
 export const investmentLabels = { SAVING: 'Tiết kiệm', ACCUMULATION: 'Tích lũy', OPEN_FUND: 'Quỹ mở' }
 export type InvestmentFilter = keyof typeof investmentLabels | 'ALL'
+export type InvestmentNeed = 'reserve' | 'fixed' | 'monthly' | 'long-term' | 'custom'
 export type SurveyTab = 'loan' | 'invest' | 'manual' | 'refinance'
 export type SurveyResult =
   | { tab: 'loan'; data: SurveyLoanResponse; amount: string; term: number }
@@ -25,13 +26,14 @@ export function refinanceDraft(contract?: SurveyRefinanceContract) {
 
 export type SurveySession = {
   tab: SurveyTab
-  form: Record<'principal' | 'initial' | 'contribution' | 'loan' | 'invest' | 'entity' | 'shock' | 'disbursementDate' | 'firstPaymentDate' | 'gracePeriodMonths', string>
+  form: Record<'principal' | 'initial' | 'contribution' | 'loan' | 'invest' | 'entity' | 'shock' | 'disbursementDate' | 'firstPaymentDate' | 'gracePeriodMonths' | 'customPurposeNote', string>
   source: { sourceArticleId?: string; sourceAuditId?: string }
   touched: { amount: boolean; term: boolean }
   loanUseCase: LoanUseCase | ''
   category: SurveyLoanRequest['productCategory']
   priority: SurveyLoanRequest['priority']
   investmentFilter: InvestmentFilter
+  investmentNeed?: InvestmentNeed
   manualOffers: ReturnType<typeof manualDraft>[]
   dtiEdits: Partial<Record<'income' | 'expense' | 'debt', string>>
   resultsByTab: { [K in SurveyResult['tab']]?: Extract<SurveyResult, { tab: K }> } & { refinance?: SurveyRefinanceResponse }
@@ -41,7 +43,7 @@ export type SurveySession = {
 
 export function createSurveySession(): SurveySession {
   return {
-    tab: 'loan', form: { principal: '50000000', initial: '20000000', contribution: '3000000', loan: '24', invest: '12', entity: '', shock: '0', disbursementDate: new Date().toISOString().slice(0, 10), firstPaymentDate: '', gracePeriodMonths: '' },
+    tab: 'loan', form: { principal: '50000000', initial: '20000000', contribution: '3000000', loan: '24', invest: '12', entity: '', shock: '0', disbursementDate: new Date().toISOString().slice(0, 10), firstPaymentDate: '', gracePeriodMonths: '', customPurposeNote: '' },
     source: {}, touched: { amount: false, term: false }, loanUseCase: 'UNSECURED_SALARY', category: 'UNSECURED_LOAN',
     priority: 'LOWEST_APR', investmentFilter: 'ALL', manualOffers: [manualDraft(0), manualDraft(1)],
     dtiEdits: {}, resultsByTab: {}, refinanceForm: refinanceDraft(),

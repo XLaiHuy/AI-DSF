@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { CalcMethod, DataProvenance, DtiRiskBand, InterestBasis, InvestmentCategory, LoanCategory, LoanUseCase, RateType } from '../enums'
+import { CalcMethod, DataProvenance, DtiRiskBand, InterestBasis, InvestmentCategory, LoanCategory, LoanFormulaVerificationStatus, LoanUseCase, RateType } from '../enums'
 import { decimalString, nonnegativeDecimal, positiveDecimal } from './decimal'
 import { ProductFreshnessSchema, VerificationReceiptSchema } from './verification.dto'
 
@@ -15,15 +15,24 @@ const surveyOptions = {
 }
 
 export const SurveyTermMonthsSchema = z.number().int().min(1).max(600)
+export const EarlySettlementFeeTiersSchema = z.array(z.strictObject({
+  throughMonths: SurveyTermMonthsSchema,
+  ratePct: z.string().regex(/^\d{1,2}(?:\.\d{1,4})?$|^100(?:\.0{1,4})?$/),
+})).max(12).refine(tiers => tiers.every((tier, index) => !index || tier.throughMonths > tiers[index - 1].throughMonths))
 const savedMetadata = { savedToHistory: z.boolean().optional() }
 const catalogStatus = z.enum(['AVAILABLE', 'EMPTY_CATALOG', 'NO_MATCH', 'CATALOG_UNAVAILABLE'])
 
-const loanUseCaseCategory: Record<z.infer<typeof LoanUseCase>, z.infer<typeof LoanCategory>> = {
+export const loanUseCaseCategory: Record<z.infer<typeof LoanUseCase>, z.infer<typeof LoanCategory>> = {
   UNSECURED_SALARY: 'UNSECURED_LOAN',
+  CONSUMER_FLAT_INSTALLMENT: 'UNSECURED_LOAN',
+  EDUCATION_STUDY: 'UNSECURED_LOAN',
+  MEDICAL_FAMILY: 'UNSECURED_LOAN',
+  PERSONAL_EVENT: 'UNSECURED_LOAN',
   HOME_MORTGAGE: 'SECURED_LOAN',
+  HOME_RENOVATION: 'SECURED_LOAN',
+  LAND_PURCHASE: 'SECURED_LOAN',
   AUTO_LOAN: 'SECURED_LOAN',
   BUSINESS_WORKING_CAPITAL: 'SECURED_LOAN',
-  CONSUMER_FLAT_INSTALLMENT: 'UNSECURED_LOAN',
 }
 
 export const SurveyLoanRequestSchema = z.strictObject({
@@ -31,6 +40,7 @@ export const SurveyLoanRequestSchema = z.strictObject({
   termMonths: SurveyTermMonthsSchema,
   productCategory: LoanCategory,
   loanUseCase: LoanUseCase.optional(),
+  customPurposeNote: z.string().trim().max(160).optional(),
   priority: z.enum(['LOWEST_APR', 'LOWEST_MONTHLY_PAYMENT', 'LOWEST_TOTAL_COST']),
   ...surveyOptions,
   dtiOverride: dtiOverrideSchema.optional(),
@@ -102,6 +112,8 @@ export const SurveyLoanResponseSchema = z.strictObject({
     rateType: RateType,
     interestBasis: InterestBasis.default('MONTHLY_12'),
     calcMethod: CalcMethod,
+    formulaVerificationStatus: LoanFormulaVerificationStatus.optional(),
+    earlySettlementFeeTiers: EarlySettlementFeeTiersSchema.optional(),
     loanUseCase: LoanUseCase.nullable().optional(),
     nominalRatePct: decimalString.optional(),
     stressPaymentFirstVnd: nonnegativeDecimal.optional(),
@@ -136,6 +148,7 @@ export const SurveyLoanResponseSchema = z.strictObject({
     degradedMode: z.boolean(),
     errorCode: z.literal('ERR_AI_DEGRADED_FALLBACK').optional(),
     catalogStatus: catalogStatus.optional(),
+    catalogMatchNote: z.string().optional(),
     ...savedMetadata,
   }).optional(),
 })

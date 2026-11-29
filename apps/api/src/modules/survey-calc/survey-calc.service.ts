@@ -2,7 +2,7 @@ import { BadRequestException, Injectable, Optional, Logger, InternalServerErrorE
 import { Prisma, type FinancialProduct } from '@prisma/client'
 import { randomUUID } from 'node:crypto'
 import {
-  AI_TASK_SCHEMAS, DataProvenance, ForensicAuditResponseSchema, InterestBasis, InvestmentCategory, LoanUseCase, RateType,
+  AI_TASK_SCHEMAS, DataProvenance, ForensicAuditResponseSchema, InterestBasis, InvestmentCategory, LoanFormulaVerificationStatus, LoanUseCase, RateType,
   SurveyRefinanceTermsSchema, SurveySessionDetailResponseSchema, handoffRoutes,
   type ManualCompareRequest, type ManualCompareResponse, type SessionContext,
   type SurveyInvestRequest, type SurveyInvestResponse, type SurveyLoanRequest, type SurveyLoanResponse, type SurveySessionDetailResponse,
@@ -11,12 +11,13 @@ import {
 import { amortizeLoan, assessDti, compoundDca, effectiveLoanApr, effectiveLoanEarFromApr, openFundScenarioBands, simulateEarlySettlement, simulateRefinanceBreakEven,
   verifyInvestmentCalculation, verifyLoanCalculation, type VerificationReceipt, type ScheduleRow } from '@fincopilot/financial-math'
 import { z } from 'zod'
+import { maskPii } from '../../common/pii-masker'
 import { PrismaService } from '../../common/prisma.service'
 import { homeMarketCacheKey } from '../../common/public-cache-keys'
 import { RedisService } from '../../common/redis.service'
 import { AiGatewayService } from '../ai-gateway/ai-gateway.service'
 import { normalizeVietnamese } from '../forensic/data/trusted-institutions'
-import { classifyProductFreshness, compareCatalogQuality, redemptionFeeTiers, syncProductCatalog } from './product-catalog'
+import { catalogEarlySettlementFeeTiers, classifyProductFreshness, compareCatalogQuality, redemptionFeeTiers, syncProductCatalog } from './product-catalog'
 import { isGroundedSurveyExplanation } from './survey-grounding'
 
 const D = Prisma.Decimal
@@ -24,6 +25,13 @@ const sessionIdSchema = z.guid()
 const investmentCategories = InvestmentCategory.options
 const loanMethods = ['REDUCING_BALANCE', 'DECLINING_PRINCIPAL', 'FLAT_RATE'] as const
 const refinanceMethods = ['REDUCING_BALANCE', 'DECLINING_PRINCIPAL'] as const
+const compatibleCatalogUseCases: Partial<Record<LoanUseCase, readonly LoanUseCase[]>> = {
+  EDUCATION_STUDY: ['EDUCATION_STUDY', 'UNSECURED_SALARY', 'CONSUMER_FLAT_INSTALLMENT'],
+  MEDICAL_FAMILY: ['MEDICAL_FAMILY', 'UNSECURED_SALARY', 'CONSUMER_FLAT_INSTALLMENT'],
+  PERSONAL_EVENT: ['PERSONAL_EVENT', 'UNSECURED_SALARY', 'CONSUMER_FLAT_INSTALLMENT'],
+  HOME_RENOVATION: ['HOME_RENOVATION', 'HOME_MORTGAGE'],
+  LAND_PURCHASE: ['LAND_PURCHASE', 'HOME_MORTGAGE'],
+}
 const storedContract = z.object({
   mathBreakdown: ForensicAuditResponseSchema.shape.mathBreakdown,
   repaymentMethod: z.enum(['FLAT', 'DECLINING_EQUAL_PRINCIPAL', 'DECLINING_ANNUITY']).optional(),
@@ -73,8 +81,16 @@ function disbursement(principal: Prisma.Decimal, fee: Prisma.Decimal) {
 }
 
 function catalogFloatingRate(product: FinancialProduct) {
-  if (product.referenceRatePct != null) return product.referenceRatePct.add(product.floatingMargin ?? 0)
-  return product.nominalRateMax
+  if (product.referenceRatePct == null) return product.nominalRateMax
+  if (product.floatingMargin != null) return product.referenceRatePct.add(product.floatingMargin)
+  return D.max(product.referenceRatePct, product.nominalRateMax)
+}
+
+function offerSettlementTiers(product: FinancialProduct, termMonths: number) {
+  const tiers = catalogEarlySettlementFeeTiers.safeParse(product.earlySettlementFeeTiers).data
+  if (!tiers || Array.isArray(tiers)) return tiers
+  if (termMonths <= 12) return undefined
+  return termMonths <= 60 ? tiers.mediumTerm : tiers.longTerm
 }
 
 function catalogFees(principal: Prisma.Decimal, product: FinancialProduct) {
@@ -152,8 +168,10 @@ export class SurveyCalcService {
     enableWebFallback?: boolean; bankOnly?: boolean; institutionCodes?: readonly string[]; excludedInstitutionCodes?: readonly string[]
     termMonths: number; amount: Prisma.Decimal
   }, calcMethod: Prisma.StringFilter) {
+    const purpose = LoanUseCase.safeParse(selection.loanUseCase).data
+    const compatible = purpose && compatibleCatalogUseCases[purpose]
     const base = {
-      isActive: true, ...selection, calcMethod,
+      isActive: true, ...selection, ...(compatible && { loanUseCase: { in: [...compatible] } }), calcMethod,
       institution: { trustStatus: 'LICENSED', ...(input.bankOnly ? { licenseIssuer: 'NHNN', institutionType: 'BANK' } : {}),
         ...(input.institutionCodes?.length || input.excludedInstitutionCodes?.length ? { code: {
           ...(input.institutionCodes?.length ? { in: [...input.institutionCodes] } : {}),
@@ -298,9 +316,11 @@ export class SurveyCalcService {
             return []
           }
           laterRate = { afterMonths: product.promoMonths, annualRatePct: rate }
-          rateAssumption = [rateAssumption, 'Kịch bản dùng mức lãi cao trong danh mục sau ưu đãi. Hợp đồng thực tế có thể theo lãi tham chiếu' +
-            (product.floatingMargin ? ' cộng ' + product.floatingMargin + ' điểm phần trăm.' : '.')].filter(Boolean).join(' ')
-        } else {
+          const afterPromo = product.referenceRatePct != null && product.floatingMargin == null
+            ? `Kịch bản sau ưu đãi dùng ${catalogFloatingRate(product).toFixed()}%/năm, mức cao hơn giữa lãi công bố và lãi tham chiếu. Cần hỏi ngân hàng về biên độ theo hợp đồng.`
+            : 'Kịch bản dùng mức lãi công bố hoặc ước tính trong danh mục sau ưu đãi. Mức áp dụng tùy hợp đồng.'
+          rateAssumption = [rateAssumption, afterPromo].filter(Boolean).join(' ')
+        } else if (!product.referenceRatePct && source.rateType === 'FLOATING') {
           rateAssumption = [rateAssumption, 'Mô phỏng giữ mức lãi công bố vì danh mục chưa có lãi tham chiếu cho các kỳ tiếp theo.'].filter(Boolean).join(' ')
         }
       }
@@ -359,6 +379,8 @@ export class SurveyCalcService {
         },
         monthlyFeeVnd: monthlyFee.toFixed(0),
         loanUseCase: LoanUseCase.safeParse(product.loanUseCase).data ?? null,
+        formulaVerificationStatus: LoanFormulaVerificationStatus.safeParse(product.formulaVerificationStatus).data ?? 'ASSUMED_STANDARD',
+        earlySettlementFeeTiers: offerSettlementTiers(product, input.termMonths),
         nominalRatePct: initialCatalogRate.toFixed(), stressPaymentFirstVnd, stressSchedule,
         principalNetVnd: net.toFixed(0), monthlyPaymentFirstVnd: calculation.monthlyPaymentVnd,
         ...checkedLoan(principal, net, calculation.schedule), totalPayableVnd: calculation.totalPayableVnd,
@@ -397,8 +419,11 @@ export class SurveyCalcService {
       trustFilterSummary: { totalLicensedFound: offers.length, blockedEntities: [] },
     }
     const meta = { degradedMode, catalogStatus, savedToHistory: true,
+      ...(input.loanUseCase && compatibleCatalogUseCases[input.loanUseCase] && { catalogMatchNote:
+        'Kết quả có thể gồm gói vay tương đương để tham khảo. Hãy xác nhận với bên cho vay xem mục đích của bạn có được chấp nhận.' }),
       ...(degradedMode ? { errorCode: 'ERR_AI_DEGRADED_FALLBACK' as const } : {}) }
-    const savedInput = { ...(options.persistDtiOverride === false ? { ...input, dtiOverride: undefined } : input), disbursementDate }
+    const savedInput = { ...(options.persistDtiOverride === false ? { ...input, dtiOverride: undefined } : input), disbursementDate,
+      ...(input.customPurposeNote && { customPurposeNote: maskPii(input.customPurposeNote, true) }) }
     const savedToHistory = await this.saveSession(session, 'LOAN_SURVEY', savedInput, { ...result, meta },
       { ...links, profileId: profile?.id }, dti, shock.toString(), {
         result: { ...result, meta, offers: offers.map(({ stressSchedule: _schedule, ...offer }) => ({ ...offer, schedule: [] })) },
@@ -561,7 +586,8 @@ export class SurveyCalcService {
       const calcMethod = refinanceMethods.find((method) => method === product.calcMethod)
       if (!calcMethod || product.rateType === 'VARIABLE_NAV') return []
       const promo = product.rateType === 'PROMO_THEN_FLOATING' ? product.promoMonths : null
-      const hasCatalogPostPromoRate = product.referenceRatePct != null || product.nominalRateMax.gt(product.nominalRateMin)
+      const hasCatalogPostPromoRate = (product.referenceRatePct != null && product.floatingMargin != null)
+        || product.nominalRateMax.gt(product.nominalRateMin)
       if (promo && promo < term && !hasCatalogPostPromoRate) return []
       const initialRate = product.rateType === 'FIXED' || promo ? product.nominalRateMin : product.nominalRateMax
       const newLaterRate = promo && promo < term ? { afterMonths: promo, annualRatePct: catalogFloatingRate(product).toFixed() } : undefined

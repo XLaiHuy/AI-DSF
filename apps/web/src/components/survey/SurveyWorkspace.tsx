@@ -3,7 +3,7 @@
 import { formatCatalogDate, freshnessLabels } from '@/lib/catalog-provenance'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  handoffRoutes, LoanUseCase, ManualCompareRequestSchema, ManualCompareResponseSchema, SurveyInvestResponseSchema, SurveyLoanResponseSchema,
+  handoffRoutes, loanUseCaseCategory, LoanUseCase, ManualCompareRequestSchema, ManualCompareResponseSchema, SurveyInvestResponseSchema, SurveyLoanResponseSchema,
   SurveySessionDetailResponseSchema, SurveyTermMonthsSchema, type SurveyLoanRequest, type parseSurveyHandoff,
 } from '@fincopilot/shared-types'
 import Decimal from 'decimal.js'
@@ -20,7 +20,8 @@ import { formatVnd, profileQuery, surveyHistoryQuery } from '@/lib/workspace-dat
 import { decimal, Field, fieldStyle, manualDraft, manualInput, ManualOfferFields, methodLabels, MoneyField } from './SurveyFields'
 
 import { useWorkspaceField, useWorkspaceSession } from '@/components/layout/WorkspaceSessionContext'
-import { investmentLabels, refinanceDraft, type InvestmentFilter, type SurveyResult as Result, type SurveyTab as Tab } from './survey-session'
+import { useCopilotTrigger } from '@/components/layout/AppShell'
+import { investmentLabels, refinanceDraft, type InvestmentFilter, type InvestmentNeed, type SurveyResult as Result, type SurveyTab as Tab } from './survey-session'
 import { RefinanceWorkspace } from './RefinanceWorkspace'
 
 const InvestmentGrowthChart = dynamic(() => import('@/components/charts/InvestmentGrowthChart').then(module => module.InvestmentGrowthChart), { ssr: false })
@@ -50,13 +51,25 @@ const priorities: Record<SurveyLoanRequest['priority'], string> = {
   LOWEST_TOTAL_COST: 'Tổng chi phí thấp nhất',
 }
 const investmentFilters = [['ALL', 'Tất cả'], ['SAVING', 'Tiết kiệm'], ['ACCUMULATION', 'Tích lũy'], ['OPEN_FUND', 'Quỹ mở']] as const
+const investmentNeeds = {
+  reserve: { label: 'Quỹ dự phòng linh hoạt', filter: 'ACCUMULATION', months: '6' },
+  fixed: { label: 'Gửi tiền nhàn rỗi cố định', filter: 'SAVING', months: '12', contribution: '0' },
+  monthly: { label: 'Góp đều hàng tháng', filter: 'ACCUMULATION', months: '24' },
+  'long-term': { label: 'Tích sản dài hạn trên 3 năm', filter: 'OPEN_FUND', months: '48' },
+  custom: { label: 'Tự đặt mục tiêu riêng', filter: 'ALL' },
+} satisfies Record<InvestmentNeed, { label: string; filter: InvestmentFilter; months?: string; contribution?: string }>
 const loanDefaults = {
-  UNSECURED_SALARY: { range: '6–60', label: 'Vay tín chấp theo lương', amount: '50000000', term: '24', category: 'UNSECURED_LOAN' },
-  HOME_MORTGAGE: { range: '12–420', label: 'Vay mua nhà', amount: '1000000000', term: '240', category: 'SECURED_LOAN' },
-  AUTO_LOAN: { range: '12–96', label: 'Vay mua ô tô', amount: '400000000', term: '60', category: 'SECURED_LOAN' },
-  BUSINESS_WORKING_CAPITAL: { range: '1–12', label: 'Vay bổ sung vốn kinh doanh', amount: '200000000', term: '12', category: 'SECURED_LOAN' },
-  CONSUMER_FLAT_INSTALLMENT: { range: '6–36', label: 'Vay trả góp tiêu dùng', amount: '20000000', term: '12', category: 'UNSECURED_LOAN' },
-} satisfies Record<LoanUseCase, { range: string; label: string; amount: string; term: string; category: SurveyLoanRequest['productCategory'] }>
+  UNSECURED_SALARY: { label: 'Vay tín chấp theo lương', amount: '50000000', term: '24' },
+  CONSUMER_FLAT_INSTALLMENT: { label: 'Vay trả góp tiêu dùng', amount: '20000000', term: '12' },
+  EDUCATION_STUDY: { label: 'Đóng học phí hoặc du học', amount: '50000000', term: '24' },
+  MEDICAL_FAMILY: { label: 'Chi phí y tế gia đình', amount: '30000000', term: '12' },
+  PERSONAL_EVENT: { label: 'Cưới hỏi hoặc sự kiện cá nhân', amount: '50000000', term: '24' },
+  HOME_MORTGAGE: { label: 'Vay mua nhà', amount: '1000000000', term: '240' },
+  HOME_RENOVATION: { label: 'Sửa chữa hoặc cải tạo nhà', amount: '300000000', term: '60' },
+  LAND_PURCHASE: { label: 'Mua đất ở', amount: '800000000', term: '120' },
+  AUTO_LOAN: { label: 'Vay mua ô tô', amount: '400000000', term: '60' },
+  BUSINESS_WORKING_CAPITAL: { label: 'Vay bổ sung vốn kinh doanh', amount: '200000000', term: '12' },
+} satisfies Record<LoanUseCase, { label: string; amount: string; term: string }>
 const rateLabels = { FIXED: 'Cố định', FLOATING: 'Thả nổi', PROMO_THEN_FLOATING: 'Ưu đãi rồi thả nổi', VARIABLE_NAV: 'Biến động theo NAV' }
 const percent = (value: string) => value.includes('.') ? value.replace(/0+$/, '').replace(/\.$/, '') : value
 const hasHighApr = (value: string) => {
@@ -76,6 +89,7 @@ export default function SurveyWorkspace({ handoff }: { handoff: Handoff }) {
   const [touched, setTouched] = useWorkspaceField('survey', 'touched')
   const [priority, setPriority] = useWorkspaceField('survey', 'priority')
   const [investmentFilter, setInvestmentFilter] = useWorkspaceField('survey', 'investmentFilter')
+  const [investmentNeed, setInvestmentNeed] = useWorkspaceField('survey', 'investmentNeed')
   const [manualOffers, setManualOffers] = useWorkspaceField('survey', 'manualOffers')
   const [dtiEdits, setDtiEdits] = useWorkspaceField('survey', 'dtiEdits')
   const [resultsByTab, setResultsByTab] = useWorkspaceField('survey', 'resultsByTab')
@@ -144,7 +158,8 @@ export default function SurveyWorkspace({ handoff }: { handoff: Handoff }) {
         setSource({ sourceArticleId: input.sourceArticleId, sourceAuditId: input.sourceAuditId })
         setTouched({ amount: true, term: true })
         setForm((old) => ({ ...old, principal: input.principalVnd, loan: String(input.termMonths),
-          shock: input.rateShockDeltaPct ?? '0', entity: input.checkEntityName ?? '', disbursementDate: input.disbursementDate ?? old.disbursementDate,
+          shock: input.rateShockDeltaPct ?? '0', entity: input.checkEntityName ?? '', customPurposeNote: input.customPurposeNote ?? '',
+          disbursementDate: input.disbursementDate ?? old.disbursementDate,
           firstPaymentDate: input.firstPaymentDate ?? '', gracePeriodMonths: input.gracePeriodMonths == null ? '' : String(input.gracePeriodMonths) }))
         setDtiEdits({ income: input.dtiOverride?.monthlyIncomeVnd ?? '', expense: input.dtiOverride?.monthlyExpenseVnd ?? '',
           debt: input.dtiOverride?.existingDebtPaymentVnd ?? '' })
@@ -177,15 +192,23 @@ export default function SurveyWorkspace({ handoff }: { handoff: Handoff }) {
     setPriority, setRefinanceForm, setRefinanceSourceAuditId, setResult, setResultsByTab, setSource, setTab, setTouched])
 
   function changeLoanUseCase(value: string) {
+    if (value === '') { setLoanUseCase(''); return }
     const next = LoanUseCase.safeParse(value)
     if (!next.success) return
     const defaults = loanDefaults[next.data]
     setLoanUseCase(next.data)
-    setCategory(defaults.category)
+    setCategory(loanUseCaseCategory[next.data])
     setForm((old) => ({ ...old,
       principal: touched.amount ? old.principal : defaults.amount,
       loan: touched.term ? old.loan : defaults.term,
     }))
+  }
+
+  function changeInvestmentNeed(need: InvestmentNeed) {
+    const preset: { label: string; filter: InvestmentFilter; months?: string; contribution?: string } = investmentNeeds[need]
+    setInvestmentNeed(need)
+    setInvestmentFilter(preset.filter)
+    setForm(old => ({ ...old, invest: preset.months ?? old.invest, contribution: preset.contribution ?? old.contribution }))
   }
 
   function changeTab(next: Tab) {
@@ -229,6 +252,7 @@ export default function SurveyWorkspace({ handoff }: { handoff: Handoff }) {
         const amount = stripSpacedAmount(form.principal)
         const data = await apiClient.post('/survey/loan', {
           principalVnd: amount, termMonths: term, productCategory: category, loanUseCase: loanUseCase || undefined, priority,
+          customPurposeNote: loanUseCase === '' ? form.customPurposeNote.trim() || undefined : undefined,
           checkEntityName: form.entity.trim() || undefined, rateShockDeltaPct: decimal(form.shock) || undefined,
           disbursementDate: form.disbursementDate || undefined,
           firstPaymentDate: form.firstPaymentDate || undefined,
@@ -299,8 +323,10 @@ export default function SurveyWorkspace({ handoff }: { handoff: Handoff }) {
             <div className="grid gap-4 rounded-xl border border-border bg-card p-4 sm:grid-cols-2">
               <label className="min-w-0 space-y-1.5 text-sm font-medium">Mục đích vay
                 <select aria-describedby={loanUseCase ? "catalog-term-hint" : undefined} className={fieldStyle} value={loanUseCase} onChange={({ currentTarget }) => changeLoanUseCase(currentTarget.value)}>
-                  {loanUseCase === '' && <option value="">{category === 'SECURED_LOAN' ? 'Vay thế chấp' : 'Vay tín chấp'} · Nhóm ban đầu</option>}
-                  {LoanUseCase.options.map((value) => <option key={value} value={value}>{loanDefaults[value].label}</option>)}
+                  {(['UNSECURED_LOAN', 'SECURED_LOAN'] as const).map(group => <optgroup key={group} label={group === 'UNSECURED_LOAN' ? 'Không có tài sản bảo đảm' : 'Có tài sản bảo đảm'}>
+                    {LoanUseCase.options.filter(value => loanUseCaseCategory[value] === group).map(value => <option key={value} value={value}>{loanDefaults[value].label}</option>)}
+                  </optgroup>)}
+                  <option value="">Mục đích khác (xem tất cả gói phù hợp)</option>
                 </select>
               </label>
               <label className="space-y-1.5 text-sm font-medium">Ưu tiên xếp hạng
@@ -309,10 +335,29 @@ export default function SurveyWorkspace({ handoff }: { handoff: Handoff }) {
                 </select>
               </label>
               {loanUseCase && <p id="catalog-term-hint" className="text-xs text-muted-foreground sm:col-span-2">
-                Theo danh mục tham chiếu, {loanDefaults[loanUseCase].label.toLowerCase()} hỗ trợ {loanDefaults[loanUseCase].range} tháng. Bạn có thể tính thử với {formatVnd(loanDefaults[loanUseCase].amount)} trong {loanDefaults[loanUseCase].term} tháng.
+                Bạn có thể tính thử với {formatVnd(loanDefaults[loanUseCase].amount)} trong {loanDefaults[loanUseCase].term} tháng.
               </p>}
+              {loanUseCase === '' && <>
+                <label className="min-w-0 space-y-1.5 text-sm font-medium">Loại khoản vay
+                  <select className={fieldStyle} value={category} onChange={event => setCategory(event.target.value === 'SECURED_LOAN' ? 'SECURED_LOAN' : 'UNSECURED_LOAN')}>
+                    <option value="UNSECURED_LOAN">Vay tín chấp</option><option value="SECURED_LOAN">Vay có tài sản bảo đảm</option>
+                  </select>
+                </label>
+                <label className="min-w-0 space-y-1.5 text-sm font-medium">Ghi chú mục đích (tùy chọn)
+                  <input className={fieldStyle} value={form.customPurposeNote} onChange={event => set('customPurposeNote', event.target.value)} maxLength={160} />
+                </label>
+              </>}
             </div>
           </>}
+          {tab === 'invest' && <fieldset className="min-w-0 rounded-xl border border-border bg-card px-4 pb-3">
+            <legend className="px-1 text-sm font-semibold">Nhu cầu đầu tư / tích lũy</legend>
+            <div className="flex flex-wrap gap-2 pt-1">
+              {(Object.keys(investmentNeeds) as InvestmentNeed[]).map(need => <Button key={need} type="button" size="sm"
+                className="h-auto min-h-10 whitespace-normal text-left" variant={investmentNeed === need ? 'default' : 'outline'}
+                aria-pressed={investmentNeed === need} onClick={() => changeInvestmentNeed(need)}>{investmentNeeds[need].label}</Button>)}
+            </div>
+            <p className="mt-2 text-xs text-muted-foreground">Gửi tiền cố định dùng một khoản tiền gửi ban đầu. Góp đều hàng tháng bổ sung tiền qua nhiều kỳ.</p>
+          </fieldset>}
           <Card>
             <CardHeader><CardTitle>{tab === 'loan' ? 'Bạn đang cần vay bao nhiêu?' : tab === 'invest' ? 'Mục tiêu tích lũy của bạn' : 'Nhập 2–4 phương án muốn so sánh'}</CardTitle></CardHeader>
             <CardContent className="grid gap-4 sm:grid-cols-2">
@@ -369,6 +414,7 @@ export default function SurveyWorkspace({ handoff }: { handoff: Handoff }) {
         </div>}
         {error && <p role="alert" className="rounded-xl border border-verdict-danger-border bg-verdict-danger-bg p-4 text-sm text-verdict-danger">{error}</p>}
         {result?.data.meta?.savedToHistory === false && <p role="status" className="text-sm text-muted-foreground">Kết quả chưa lưu được vào lịch sử.</p>}
+        {result?.tab === 'loan' && result.data.meta?.catalogMatchNote && <p className="text-sm text-muted-foreground">{result.data.meta.catalogMatchNote}</p>}
         {result && <Results key={result.data.sessionId} result={result} investmentFilter={investmentFilter} />}
       </div>
       <aside className="min-w-0 self-start lg:sticky lg:top-4" aria-label="Hướng dẫn đọc phương án">
@@ -425,6 +471,7 @@ const dtiColors = { SAFE: '#227048', MODERATE: '#b48414', HIGH_PRESSURE: '#c25a2
 
 function LoanResults({ result }: { result: Extract<Result, { tab: 'loan' }> }) {
   const [open, setOpen] = useState(0)
+  const askCopilot = useCopilotTrigger()
   const { data, amount, term } = result
   const offer = data.offers[open]
   const dti = offer.dtiAssessment
@@ -444,6 +491,9 @@ function LoanResults({ result }: { result: Extract<Result, { tab: 'loan' }> }) {
           <span>Tổng trả {formatVnd(item.totalPayableVnd)}</span><span>Tổng chi phí {formatVnd(item.totalInterestAndFeesVnd)}</span>
           <Badge variant="outline">{rateLabels[item.rateType]}</Badge>
           <Badge variant="outline">{item.interestBasis === 'ACTUAL_365' ? 'Theo ngày thực tế/365' : 'Theo tháng/12'}</Badge>
+          <Badge variant={item.formulaVerificationStatus === 'VERIFIED_FROM_BANK_EXAMPLE' ? 'safe' : 'outline'}>
+            {item.formulaVerificationStatus === 'VERIFIED_FROM_BANK_EXAMPLE' ? 'Công thức đối chiếu từ ví dụ bên cho vay' : 'Công thức mô phỏng chuẩn'}
+          </Badge>
           {item.rateValidUntil && <span className="text-xs text-muted-foreground">Hiệu lực đến {item.rateValidUntil}</span>}
           <a href={item.sourceUrl} target="_blank" rel="noreferrer" className="text-primary underline">{item.sourceLabel} · {formatCatalogDate(item.effectiveDate)}</a>
           {item.freshnessTier && <Badge variant="outline">{freshnessLabels[item.freshnessTier]}</Badge>}
@@ -459,6 +509,22 @@ function LoanResults({ result }: { result: Extract<Result, { tab: 'loan' }> }) {
     <LoanAmortizationChart schedule={offer.schedule} stressSchedule={offer.stressSchedule} />
     <Card><CardHeader><CardTitle>Lịch trả nợ của phương án đang chọn</CardTitle><CardDescription>{offer.productName}</CardDescription></CardHeader>
       <CardContent>
+        <details className="mb-4 rounded-lg border border-border p-3">
+          <summary className="cursor-pointer text-sm font-semibold">Điều khoản của gói đang xem</summary>
+          <div className="space-y-2 pt-2 text-sm">
+            {offer.earlySettlementFeeTiers?.length ? <ul className="space-y-1">
+              {offer.earlySettlementFeeTiers.map((tier, index, tiers) => {
+                const fromMonth = index ? tiers[index - 1].throughMonths + 1 : 1
+                return fromMonth <= term && <li key={tier.throughMonths}>
+                  Tháng {fromMonth}–{Math.min(tier.throughMonths, term)} · {percent(tier.ratePct)}% trên số tiền trả trước
+                </li>
+              })}
+            </ul> : <p className="text-muted-foreground">Xem điều khoản hoặc hỏi bên cho vay về phí trả trước hạn.</p>}
+            <Button type="button" variant="outline" size="sm" onClick={() => askCopilot({ route: '/survey', productId: offer.productId, surveySessionId: data.sessionId })}>
+              Hỏi trợ lý về gói này
+            </Button>
+          </div>
+        </details>
         <dl className="mb-4 grid gap-3 sm:grid-cols-3">
           <Metric label="Tiền thực nhận" value={formatVnd(offer.principalNetVnd)} />
           <Metric label="Phí trả trước" value={formatVnd(offer.upfrontFeeVnd)} />

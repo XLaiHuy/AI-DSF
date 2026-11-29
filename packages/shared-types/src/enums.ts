@@ -32,8 +32,10 @@ export const LicenseIssuer = z.enum(['NHNN', 'UBCKNN'])
 export const TrustStatus = z.enum(['LICENSED', 'SUSPENDED', 'BLACKLISTED'])
 export const LoanCategory = z.enum(['UNSECURED_LOAN', 'SECURED_LOAN'])
 export const LoanUseCase = z.enum([
-  'UNSECURED_SALARY', 'HOME_MORTGAGE', 'AUTO_LOAN', 'BUSINESS_WORKING_CAPITAL', 'CONSUMER_FLAT_INSTALLMENT',
+  'UNSECURED_SALARY', 'CONSUMER_FLAT_INSTALLMENT', 'EDUCATION_STUDY', 'MEDICAL_FAMILY', 'PERSONAL_EVENT',
+  'HOME_MORTGAGE', 'HOME_RENOVATION', 'LAND_PURCHASE', 'AUTO_LOAN', 'BUSINESS_WORKING_CAPITAL',
 ])
+export const LoanFormulaVerificationStatus = z.enum(['VERIFIED_FROM_BANK_EXAMPLE', 'ASSUMED_STANDARD'])
 export const InvestmentCategory = z.enum(['SAVING', 'ACCUMULATION', 'OPEN_FUND'])
 export const ProductCategory = z.enum([...LoanCategory.options, ...InvestmentCategory.options])
 export const CalcMethod = z.enum(['REDUCING_BALANCE', 'DECLINING_PRINCIPAL', 'FLAT_RATE', 'COMPOUND_DCA'])
