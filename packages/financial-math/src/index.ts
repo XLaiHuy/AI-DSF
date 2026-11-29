@@ -11,6 +11,20 @@ export function reducingBalanceLoan(principal: Decimal.Value, annualRatePct: Dec
   return amortizeLoan(principal, annualRatePct, termMonths, 'REDUCING_BALANCE')
 }
 
+export function maxSafeLoanPrincipal(maxMonthlyPaymentVnd: Decimal.Value, annualRatePct: Decimal.Value, termMonths: number) {
+  const budget = new Decimal(maxMonthlyPaymentVnd).floor()
+  const rate = new Decimal(annualRatePct).div(1200)
+  if (!budget.isFinite() || budget.lt(0) || !rate.isFinite() || rate.lt(0) || !Number.isInteger(termMonths) || termMonths < 1 || termMonths > 600) {
+    throw new RangeError('Invalid loan affordability assumptions')
+  }
+  const annuityFactor = rate.isZero() ? new Decimal(termMonths) : new Decimal(1).minus(rate.plus(1).pow(-termMonths)).div(rate)
+  const principal = budget.mul(annuityFactor).floor()
+  if (principal.isZero()) return '0'
+  const repayment = reducingBalanceLoan(principal, annualRatePct, termMonths)
+  if (new Decimal(repayment.monthlyPaymentVnd).gt(budget)) throw new Error('Loan affordability verification failed')
+  return principal.toFixed(0)
+}
+
 /** Equal-principal amortisation: principal is constant and interest declines monthly. */
 export function decliningPrincipalLoan(principal: Decimal.Value, annualRatePct: Decimal.Value, termMonths: number): LoanCalculation {
   return amortizeLoan(principal, annualRatePct, termMonths, 'DECLINING_PRINCIPAL')
@@ -19,51 +33,76 @@ export function decliningPrincipalLoan(principal: Decimal.Value, annualRatePct: 
 export function amortizeLoan(
   principal: Decimal.Value, annualRatePct: Decimal.Value, termMonths: number,
   method: 'REDUCING_BALANCE' | 'DECLINING_PRINCIPAL' | 'FLAT_RATE',
-  options: { monthlyFeeVnd?: Decimal.Value; flatInterestBaseVnd?: Decimal.Value; laterRate?: { afterMonths: number; annualRatePct: Decimal.Value }; interestBasis?: InterestBasis; disbursementDate?: string } = {},
+  options: { monthlyFeeVnd?: Decimal.Value; flatInterestBaseVnd?: Decimal.Value; laterRate?: { afterMonths: number; annualRatePct: Decimal.Value }; interestBasis?: InterestBasis; disbursementDate?: string; firstPaymentDate?: string; gracePeriodMonths?: number } = {},
 ): LoanCalculation {
   const principalInput = new Decimal(principal)
   const annualRateInput = new Decimal(annualRatePct)
   const monthlyFeeInput = new Decimal(options.monthlyFeeVnd ?? 0)
   const flatInterestBaseInput = new Decimal(options.flatInterestBaseVnd ?? principal)
   const laterRateInput = options.laterRate ? new Decimal(options.laterRate.annualRatePct) : undefined
+  const gracePeriodMonths = options.gracePeriodMonths ?? 0
   if (!principalInput.isFinite() || !principalInput.gt(0) || !annualRateInput.isFinite() || annualRateInput.lt(0)
     || !monthlyFeeInput.isFinite() || monthlyFeeInput.lt(0) || !flatInterestBaseInput.isFinite() || !flatInterestBaseInput.gt(0)
     || !Number.isInteger(termMonths) || termMonths < 1 || termMonths > 600
+    || !Number.isInteger(gracePeriodMonths) || gracePeriodMonths < 0 || gracePeriodMonths >= termMonths
     || (options.laterRate != null && (!Number.isInteger(options.laterRate.afterMonths) || options.laterRate.afterMonths < 1
       || options.laterRate.afterMonths >= termMonths || !laterRateInput?.isFinite() || laterRateInput.lt(0)))) {
     throw new RangeError('Loan amortisation inputs are outside the supported range')
   }
   const interestBasis = options.interestBasis ?? 'MONTHLY_12'
+  if (interestBasis !== 'ACTUAL_365' && options.firstPaymentDate != null) {
+    throw new RangeError('Custom first payment date is only supported for Actual/365')
+  }
   const disbursementDate = interestBasis === 'ACTUAL_365' ? parseDate(options.disbursementDate) : undefined
+  const firstPaymentDate = interestBasis === 'ACTUAL_365' && options.firstPaymentDate != null
+    ? parseDate(options.firstPaymentDate, 'Actual/365 calculations require a valid first payment date')
+    : undefined
+  if (disbursementDate && firstPaymentDate) {
+    const firstDays = daysBetween(disbursementDate, firstPaymentDate)
+    if (firstDays < 1 || firstDays > 366) {
+      throw new RangeError('First payment date must be between 1 and 366 days after disbursement')
+    }
+  }
+  const dueDateForMonth = (month: number) => {
+    if (month === 0) return disbursementDate!
+    return firstPaymentDate ? addMonthsClamped(firstPaymentDate, month - 1) : addMonthsClamped(disbursementDate!, month)
+  }
   const original = new Decimal(money(principal))
   const monthlyFee = new Decimal(money(options.monthlyFeeVnd ?? 0))
   const flatInterestBase = options.flatInterestBaseVnd == null ? original : new Decimal(money(options.flatInterestBaseVnd))
-  const principalPart = new Decimal(money(original.div(termMonths)))
+  const repaymentMonths = termMonths - gracePeriodMonths
+  const principalPart = new Decimal(money(original.div(repaymentMonths)))
   let balance = original
   let monthlyRate = new Decimal(annualRatePct).div(1200)
-  let regularPayment = interestBasis === 'ACTUAL_365'
-    ? scheduledPaymentForRates(balance, periodRates(annualRateInput, disbursementDate!, termMonths, 1), termMonths)
-    : scheduledPayment(balance, monthlyRate, termMonths)
+  let regularPayment = new Decimal(0)
   let totalInterest = new Decimal(0)
   let totalPayable = new Decimal(0)
   const schedule: ScheduleRow[] = []
   for (let month = 1; month <= termMonths; month += 1) {
-    if (options.laterRate && month === options.laterRate.afterMonths + 1) {
-      monthlyRate = new Decimal(options.laterRate.annualRatePct).div(1200)
-      regularPayment = interestBasis === 'ACTUAL_365'
-        ? scheduledPaymentForRates(balance, periodRates(laterRateInput!, disbursementDate!, termMonths, month), termMonths - month + 1)
-        : scheduledPayment(balance, monthlyRate, termMonths - month + 1)
+    const rateChangesNow = options.laterRate != null && month === options.laterRate.afterMonths + 1
+    if (rateChangesNow) {
+      monthlyRate = new Decimal(options.laterRate!.annualRatePct).div(1200)
     }
-    const dueDate = interestBasis === 'ACTUAL_365' ? addMonthsClamped(disbursementDate!, month) : undefined
-    const previousDate = interestBasis === 'ACTUAL_365' ? addMonthsClamped(disbursementDate!, month - 1) : undefined
+    const activeAnnualRate = options.laterRate && month > options.laterRate.afterMonths ? laterRateInput! : annualRateInput
+    if (month > gracePeriodMonths && (month === gracePeriodMonths + 1 || rateChangesNow)) {
+      const remaining = termMonths - month + 1
+      regularPayment = interestBasis === 'ACTUAL_365'
+        ? scheduledPaymentForRates(balance, periodRates(activeAnnualRate, dueDateForMonth, termMonths, month), remaining)
+        : scheduledPayment(balance, monthlyRate, remaining)
+    }
+    const dueDate = interestBasis === 'ACTUAL_365' ? dueDateForMonth(month) : undefined
+    const previousDate = interestBasis === 'ACTUAL_365' ? dueDateForMonth(month - 1) : undefined
     const interestDays = dueDate && previousDate ? daysBetween(previousDate, dueDate) : undefined
     const periodRate = interestBasis === 'ACTUAL_365'
-      ? (month > (options.laterRate?.afterMonths ?? termMonths) ? laterRateInput! : annualRateInput).mul(interestDays!).div(36500)
+      ? activeAnnualRate.mul(interestDays!).div(36500)
       : monthlyRate
     const interestBase = method === 'FLAT_RATE' && balance.gt(0) ? flatInterestBase : balance
     const interest = new Decimal(money(interestBase.mul(periodRate)))
-    const scheduledPrincipal = method === 'REDUCING_BALANCE' ? regularPayment.sub(interest) : principalPart
-    const principalPaid = month === termMonths ? balance : Decimal.min(Decimal.max(scheduledPrincipal, 0), balance)
+    const principalPaid = month <= gracePeriodMonths
+      ? new Decimal(0)
+      : month === termMonths
+        ? balance
+        : Decimal.min(Decimal.max(method === 'REDUCING_BALANCE' ? regularPayment.sub(interest) : principalPart, 0), balance)
     const fee = balance.gt(0) ? monthlyFee : new Decimal(0)
     const payment = principalPaid.add(interest).add(fee)
     balance = balance.sub(principalPaid)
@@ -92,7 +131,7 @@ export type RefinanceInput = {
   newLaterRate?: NonNullable<Parameters<typeof amortizeLoan>[4]>['laterRate']
 }
 
-export function simulateRefinanceBreakEven(input: RefinanceInput) {
+export function simulateRefinanceBreakEven(input: RefinanceInput, options?: { verify?: boolean }) {
   const { remainingTermMonths, earlySettlementFeePct, newUpfrontFeeRatePct = '0', newTermMonths = remainingTermMonths } = input
   const principal = new Decimal(money(input.remainingPrincipalVnd))
   const decimals = [input.currentAnnualRatePct, input.newAnnualRatePct, earlySettlementFeePct, newUpfrontFeeRatePct,
@@ -130,13 +169,14 @@ export function simulateRefinanceBreakEven(input: RefinanceInput) {
   }
 
   const recommendation = netSavings.lte(0) ? 'KEEP_CURRENT' : netSavings.lt(principal.div(100)) ? 'MARGINAL' : 'WORTH_REFINANCING'
-  return {
+  const result = {
     currentMonthlyPaymentVnd: current.monthlyPaymentVnd, currentTotalRemainingPayableVnd: current.totalPayableVnd,
     earlySettlementPenaltyVnd: money(earlyPenalty), newUpfrontFeeVnd: money(newUpfrontFee), totalSwitchCostVnd: money(switchCost),
     newMonthlyPaymentVnd: next.monthlyPaymentVnd, newTotalPayableVnd: next.totalPayableVnd,
     monthlySavingsVnd: money(new Decimal(current.monthlyPaymentVnd).sub(next.monthlyPaymentVnd)),
     breakEvenMonth, netSavingsVnd: money(netSavings), recommendation, comparisonPoints,
   } as const
+  return { ...result, ...(options?.verify && { verificationReceipt: verifyRefinanceCalculation(principal, current, next, result) }) }
 }
 
 function scheduledPayment(balance: Decimal, monthlyRate: Decimal, months: number) {
@@ -145,10 +185,10 @@ function scheduledPayment(balance: Decimal, monthlyRate: Decimal, months: number
   return new Decimal(money(balance.mul(monthlyRate).mul(factor).div(factor.sub(1))))
 }
 
-function parseDate(value?: string) {
-  if (!value || !/^\d{4}-\d{2}-\d{2}$/u.test(value)) throw new RangeError('Actual/365 calculations require a valid disbursement date')
+function parseDate(value?: string, errorMessage = 'Actual/365 calculations require a valid disbursement date') {
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/u.test(value)) throw new RangeError(errorMessage)
   const date = new Date(`${value}T00:00:00.000Z`)
-  if (Number.isNaN(date.getTime()) || formatDate(date) !== value) throw new RangeError('Actual/365 calculations require a valid disbursement date')
+  if (Number.isNaN(date.getTime()) || formatDate(date) !== value) throw new RangeError(errorMessage)
   return date
 }
 
@@ -161,10 +201,10 @@ function addMonthsClamped(base: Date, months: number) {
   return result
 }
 function daysBetween(start: Date, end: Date) { return Math.round((end.getTime() - start.getTime()) / 86400000) }
-function periodRates(annualRate: Decimal, disbursementDate: Date, termMonths: number, startMonth: number) {
+function periodRates(annualRate: Decimal, dueDateForMonth: (month: number) => Date, termMonths: number, startMonth: number) {
   return Array.from({ length: termMonths - startMonth + 1 }, (_, index) => {
     const month = startMonth + index
-    const days = daysBetween(addMonthsClamped(disbursementDate, month - 1), addMonthsClamped(disbursementDate, month))
+    const days = daysBetween(dueDateForMonth(month - 1), dueDateForMonth(month))
     return annualRate.mul(days).div(36500)
   })
 }
@@ -195,6 +235,7 @@ export function effectiveLoanApr(principalNet: Decimal.Value, schedule: readonly
     }, new Decimal(0))
     let low = new Decimal(0); let high = Decimal.sum(...payments).div(net).pow(365 / Math.max(1, (schedule.at(-1)?.interestDays ?? 30) * schedule.length)).sub(1)
     if (high.lt(1)) high = new Decimal(1)
+    for (let step = 0; step < 32 && presentValue(high).gt(net); step += 1) high = high.mul(2)
     for (let iteration = 0; iteration < 160 && high.sub(low).gt('0.00000000001'); iteration += 1) {
       const middle = low.add(high).div(2)
       if (presentValue(middle).gt(net)) low = middle
@@ -216,6 +257,12 @@ export function effectiveLoanApr(principalNet: Decimal.Value, schedule: readonly
     else high = middle
   }
   return pct(low.add(high).mul(600))
+}
+
+/** Effective annual interest rate when the nominal APR compounds monthly. */
+export function effectiveLoanEarFromApr(effectiveAprPct: Decimal.Value): string {
+  const monthly = new Decimal(effectiveAprPct).div(1200)
+  return pct(monthly.plus(1).pow(12).minus(1).times(100))
 }
 
 /** Pays the scheduled installment first, then closes the outstanding balance that month. */
@@ -320,6 +367,44 @@ export function compoundDca(initialVnd: Decimal.Value, monthlyContributionVnd: D
   return { totalContributedVnd: money(contributed), grossValueVnd: money(gross), sellFeeVnd: money(sellFee), taxVnd: money(tax), netValueVnd: money(net), netProfitVnd: money(net.sub(contributed)) }
 }
 
+export type ContributionOptions = FundOptions & { sellFeePct?: Decimal.Value; taxPct?: Decimal.Value }
+
+export function requiredMonthlyContribution(targetVnd: Decimal.Value, initialVnd: Decimal.Value, termMonths: number,
+  annualReturnPct: Decimal.Value, options?: ContributionOptions,
+) {
+  const target = new Decimal(targetVnd)
+  const initial = new Decimal(initialVnd)
+  const growth = new Decimal(annualReturnPct)
+  const fee = new Decimal(options?.sellFeePct ?? 0)
+  const tax = new Decimal(options?.taxPct ?? 0)
+  const charges = [fee, tax, ...(options?.redemptionFeeTiers ?? []).map(item => new Decimal(item.ratePct))]
+  if (!target.isFinite() || target.lt(0) || !initial.isFinite() || initial.lt(0) || !growth.isFinite() || growth.lte(-100) ||
+    !Number.isInteger(termMonths) || termMonths < 1 || termMonths > 600 ||
+    charges.some(charge => !charge.isFinite() || charge.lt(0)) ||
+    Decimal.max(fee, ...charges.slice(2)).plus(tax).gte(100)) {
+    throw new RangeError('Invalid contribution assumptions')
+  }
+  const reachesGoal = (contribution: Decimal) => new Decimal(compoundDca(
+    initial, contribution, termMonths, growth, fee, tax, options,
+  ).netValueVnd).gte(target)
+
+  let low = new Decimal(0)
+  if (reachesGoal(low)) return '0'
+  let high = Decimal.max(1, target.div(termMonths).ceil())
+  for (let expansion = 0; !reachesGoal(high); expansion += 1) {
+    if (expansion === 64) throw new RangeError('Contribution exceeds the modeled range')
+    high = high.mul(2)
+  }
+  while (high.minus(low).gt(1)) {
+    const mid = high.plus(low).div(2).floor()
+    if (mid.eq(low) || mid.eq(high)) throw new RangeError('Contribution exceeds whole-VND precision')
+    if (reachesGoal(mid)) high = mid
+    else low = mid
+  }
+  if (!reachesGoal(high)) throw new Error('Contribution verification failed')
+  return high.toFixed(0)
+}
+
 export function openFundScenarioBands(
   initialVnd: Decimal.Value, monthlyContributionVnd: Decimal.Value, termMonths: number,
   baseRatePct: Decimal.Value, sellFeePct: Decimal.Value, taxPct: Decimal.Value, options?: FundOptions,
@@ -334,4 +419,102 @@ export function openFundScenarioBands(
     base: calculate(base),
     optimistic: calculate(base.add('3.5')),
   }
+}
+
+export const civilLoanAnnualRateCapPct = '20'
+export const criminalLoanAnnualRateScreenPct = new Decimal(civilLoanAnnualRateCapPct).mul(5).toFixed()
+
+export function actual365Interest(principalVnd: Decimal.Value, annualRatePct: Decimal.Value, days: number) {
+  return money(new Decimal(principalVnd).mul(annualRatePct).mul(days).div(36500))
+}
+
+export function exceedsOverdueInterestCap(inTermRatePct: Decimal.Value, overdueRatePct: Decimal.Value) {
+  const rate = new Decimal(inTermRatePct)
+  return rate.gte(0) && new Decimal(overdueRatePct).gt(rate.mul('1.5'))
+}
+
+export type VerificationReceipt = { verified: boolean; checksPassed: string[]; dayCountNote: string }
+export const monthlyDayCountNote = 'Mô phỏng theo kỳ tháng với lãi suất năm chia 12. Thông tư 14/2017/TT-NHNN quy đổi lãi theo số ngày thực tế trên cơ sở 365 ngày.'
+export const actual365DayCountNote = 'Tính lãi theo số ngày thực tế trên cơ sở 365 ngày (Thông tư 14/2017/TT-NHNN).'
+
+function receipt(checks: [string, boolean][], dayCountNote = monthlyDayCountNote): VerificationReceipt {
+  return { verified: checks.every(([, ok]) => ok), checksPassed: checks.filter(([, ok]) => ok).map(([label]) => label),
+    dayCountNote }
+}
+
+export function verifyLoanCalculation(
+  principal: Decimal.Value, netPrincipal: Decimal.Value, schedule: readonly ScheduleRow[],
+  effectiveAprPct: Decimal.Value, effectiveEarPct: Decimal.Value,
+): VerificationReceipt {
+  const net = new Decimal(netPrincipal)
+  const apr = new Decimal(effectiveAprPct)
+  const ear = new Decimal(effectiveEarPct)
+  const isActual365 = schedule.length > 0 && schedule.every((row) => row.paymentDate != null && row.interestDays != null)
+  const factor = apr.div(1200).plus(1)
+  const annualRate = apr.div(100)
+  const baseDate = isActual365 ? new Date(`${schedule[0].paymentDate}T00:00:00.000Z`) : undefined
+  if (baseDate) baseDate.setUTCDate(baseDate.getUTCDate() - (schedule[0].interestDays ?? 0))
+  let balance = new Decimal(principal)
+  let discount = new Decimal(1)
+  let npv = new Decimal(0)
+  const cashflowsMatch = schedule.every((row, index) => {
+    const payment = new Decimal(row.paymentVnd)
+    const paid = new Decimal(row.principalVnd)
+    const interest = new Decimal(row.interestVnd)
+    const fee = new Decimal(row.feeVnd ?? '0')
+    if (baseDate && row.paymentDate) {
+      const days = (new Date(`${row.paymentDate}T00:00:00.000Z`).getTime() - baseDate.getTime()) / 86400000
+      npv = npv.plus(payment.div(annualRate.plus(1).pow(new Decimal(days).div(365))))
+    } else {
+      discount = discount.mul(factor)
+      npv = npv.plus(payment.div(discount))
+    }
+    balance = balance.minus(paid)
+    return row.month === index + 1 && paid.gte(0) && interest.gte(0) && fee.gte(0) && balance.gte(0)
+      && balance.eq(row.remainingBalanceVnd) && payment.eq(paid.plus(interest).plus(fee))
+  })
+  return receipt([
+    ['Dòng tiền từng kỳ khớp gốc, lãi và phí', cashflowsMatch],
+    ['Tổng tiền gốc trả đúng số tiền vay', cashflowsMatch && balance.isZero()],
+    ['Dư nợ kỳ cuối bằng 0 đồng', schedule.at(-1)?.remainingBalanceVnd === '0'],
+    ['Giá trị hiện tại khớp tiền thực nhận trong sai số 0,01%', net.gt(0) && npv.minus(net).abs().lte(net.times('0.0001'))],
+    [
+      isActual365 ? 'EAR không thấp hơn APR theo năm thực tế' : 'EAR khớp lãi suất ghép tháng và không thấp hơn APR',
+      apr.gte(0) && ear.gte(apr) && (isActual365 ? (ear.eq(apr) || ear.eq(effectiveLoanEarFromApr(apr))) : ear.eq(effectiveLoanEarFromApr(apr))),
+    ],
+  ], isActual365 ? actual365DayCountNote : monthlyDayCountNote)
+}
+
+export function verifyInvestmentCalculation(result: FundCalculation): VerificationReceipt {
+  const gross = new Decimal(result.grossValueVnd)
+  const fee = new Decimal(result.sellFeeVnd)
+  const tax = new Decimal(result.taxVnd)
+  const net = new Decimal(result.netValueVnd)
+  const contributed = new Decimal(result.totalContributedVnd)
+  return receipt([
+    ['Phí và thuế không âm', fee.gte(0) && tax.gte(0)],
+    ['Giá trị ròng bằng giá trị gộp trừ phí và thuế', net.gte(0) && net.eq(gross.minus(fee).minus(tax))],
+    ['Lãi ròng bằng giá trị ròng trừ vốn góp', contributed.gte(0) && net.minus(contributed).eq(result.netProfitVnd)],
+  ])
+}
+
+export function verifyRefinanceCalculation(
+  principalVnd: Decimal.Value, current: LoanCalculation, next: LoanCalculation,
+  result: { totalSwitchCostVnd: string; netSavingsVnd: string; comparisonPoints: { currentCumulativeVnd: string; refinanceCumulativeVnd: string }[] },
+): VerificationReceipt {
+  const verifySchedule = (calc: LoanCalculation) => {
+    const apr = effectiveLoanApr(principalVnd, calc.schedule)
+    return verifyLoanCalculation(principalVnd, principalVnd, calc.schedule, apr, effectiveLoanEarFromApr(apr)).verified
+  }
+  const closing = result.comparisonPoints.at(-1)
+  const nextCost = new Decimal(next.totalPayableVnd).plus(result.totalSwitchCostVnd)
+  return receipt([
+    ['Lịch trả nợ hiện tại đã được đối chiếu', verifySchedule(current)],
+    ['Lịch trả nợ mới đã được đối chiếu', verifySchedule(next)],
+    ['Dòng tiền cuối kỳ khớp tổng chi phí hai phương án',
+      closing != null && new Decimal(closing.currentCumulativeVnd).eq(current.totalPayableVnd)
+        && nextCost.eq(closing.refinanceCumulativeVnd)],
+    ['Tiết kiệm ròng đã tính cả chi phí chuyển',
+      new Decimal(current.totalPayableVnd).minus(nextCost).eq(result.netSavingsVnd)],
+  ])
 }

@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { Prisma } from '@prisma/client'
 import {
-  AdminProductSyncResultSchema, CalcMethod, DataProvenance, InterestBasis, LoanCategory, LoanUseCase, ProductCategory, RateType, SurveyTermMonthsSchema,
+  AdminProductSyncResultSchema, CalcMethod, DataProvenance, InterestBasis, LoanCategory, LoanUseCase, ProductCategory, RateType, SurveyTermMonthsSchema, type ProductFreshness,
 } from '@fincopilot/shared-types'
 import { parse } from 'yaml'
 import { z } from 'zod'
@@ -41,6 +41,12 @@ const productSchema = z.strictObject({
 }).refine((entry) => {
   const institution = catalogInstitutions.find(({ code }) => code === entry.institutionCode)
   if (!institution) return false
+  const isLoan = LoanCategory.safeParse(entry.productCategory).success
+  const cashDeposit = entry.productCategory === 'SAVING' || entry.productCategory === 'ACCUMULATION'
+  const maxRate = new Prisma.Decimal(entry.nominalRateMax)
+  if ((cashDeposit || isLoan) && new Prisma.Decimal(entry.nominalRateMin).lt(0)) return false
+  if ((cashDeposit && maxRate.gt(20)) || (isLoan && institution.institutionType === 'BANK' && maxRate.gt(60))) return false
+  if (entry.promoMonths && entry.promoMonths > entry.maxTermMonths) return false
   const loanCategoryByUseCase: Partial<Record<z.infer<typeof LoanUseCase>, z.infer<typeof LoanCategory>>> = {
     UNSECURED_SALARY: 'UNSECURED_LOAN', HOME_MORTGAGE: 'SECURED_LOAN', AUTO_LOAN: 'SECURED_LOAN',
     BUSINESS_WORKING_CAPITAL: 'SECURED_LOAN', CONSUMER_FLAT_INSTALLMENT: 'UNSECURED_LOAN',
@@ -52,23 +58,54 @@ const productSchema = z.strictObject({
     (!entry.rateValidUntil || entry.effectiveDate <= entry.rateValidUntil) &&
     (!entry.referenceRatePct || new Prisma.Decimal(entry.referenceRatePct).lte(200))
 })
-const snapshotSchema = z.strictObject({ products: z.array(productSchema).min(1) }).refine(
+export const productSnapshotSchema = z.strictObject({ products: z.array(productSchema).min(1) }).refine(
   ({ products }) => new Set(products.map(({ key }) => key)).size === products.length,
 )
 const sourcesSchema = z.object({
   sources: z.array(z.object({ endpointUrl: httpsUrl, isTrustedForRates: z.boolean() })),
 })
 const configDir = resolve(__dirname, '../../../../../config')
+const dayMs = 86_400_000
+
+export function catalogProductAgeDays(effectiveDate: Date | string, now = new Date()) {
+  return Math.max(0, Math.floor(now.getTime() / dayMs) - Math.floor(new Date(effectiveDate).getTime() / dayMs))
+}
+
+export function classifyProductFreshness(effectiveDate: Date | string, now = new Date()): ProductFreshness {
+  const age = catalogProductAgeDays(effectiveDate, now)
+  return age <= 30 ? 'FRESH' : age <= 60 ? 'AGING' : 'STALE'
+}
+
+export function compareCatalogQuality(
+  a: { dataProvenance: string; freshnessTier?: ProductFreshness },
+  b: { dataProvenance: string; freshnessTier?: ProductFreshness },
+) {
+  return Number(b.dataProvenance === 'CATALOG_VERIFIED') - Number(a.dataProvenance === 'CATALOG_VERIFIED')
+    || Number(a.freshnessTier === 'STALE') - Number(b.freshnessTier === 'STALE')
+}
+
+const sourceChecks = new Map<string, { until: number; ready: Promise<boolean> }>()
+function checkSource(url: string) {
+  const cached = sourceChecks.get(url)
+  if (cached && cached.until > Date.now()) return cached.ready
+  const ready = fetchPublicDocument(url, { timeoutMs: 3500, method: 'HEAD' }).then(() => true, () => false)
+  sourceChecks.set(url, { until: Date.now() + 5 * 60_000, ready })
+  return ready
+}
+
+export async function readProductSnapshot() {
+  const text = await readFile(resolve(configDir, 'loan-rate-snapshot.json'), 'utf8')
+  return productSnapshotSchema.parse(JSON.parse(text)).products
+}
 
 export async function syncProductCatalog(prisma: PrismaService) {
-  const [snapshotText, sourcesText] = await Promise.all([
-    readFile(resolve(configDir, 'loan-rate-snapshot.json'), 'utf8'),
+  const [products, sourcesText] = await Promise.all([
+    readProductSnapshot(),
     readFile(resolve(configDir, 'loan-rate-sources.yaml'), 'utf8'),
   ])
-  const { products } = snapshotSchema.parse(JSON.parse(snapshotText))
   const { sources } = sourcesSchema.parse(parse(sourcesText))
   const endpoints = [...new Set(sources.filter(({ isTrustedForRates }) => isTrustedForRates).map(({ endpointUrl }) => endpointUrl))]
-  const checks = await Promise.allSettled(endpoints.map((url) => fetchPublicDocument(url, { timeoutMs: 5000, method: 'HEAD' })))
+  const checks = await Promise.all(endpoints.map(checkSource))
 
   const result = await prisma.$transaction(async (tx) => {
     let productsUpserted = 0
@@ -122,7 +159,7 @@ export async function syncProductCatalog(prisma: PrismaService) {
   }, { timeout: 15000 })
 
   return AdminProductSyncResultSchema.parse({
-    ...result, sourcesChecked: endpoints.length, sourcesReachable: checks.filter(({ status }) => status === 'fulfilled').length,
+    ...result, sourcesChecked: endpoints.length, sourcesReachable: checks.filter(Boolean).length,
     syncedAt: new Date().toISOString(),
   })
 }

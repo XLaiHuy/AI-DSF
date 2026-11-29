@@ -127,8 +127,9 @@ for (const viewport of [...viewports, { width: 320, height: 844 }]) {
         sessionId: loanSessionId, aiExplanation: null, dtiAssessment: dti,
         trustFilterSummary: { totalLicensedFound: 1, blockedEntities: [] },
         offers: [{ ...source, productId: 'loan-1', productName: 'Khoản vay thử nghiệm', loanUseCase: input.loanUseCase,
-          trustScore: 78, fitScore: 62, calcMethod: 'DECLINING_PRINCIPAL', nominalRatePct: '12', effectiveAprPct: '12',
+          trustScore: 78, fitScore: 62, calcMethod: 'DECLINING_PRINCIPAL', interestBasis: 'MONTHLY_12', nominalRatePct: '12', effectiveAprPct: '12',
           principalNetVnd: input.principalVnd, upfrontFeeVnd: '0', monthlyFeeVnd: '0',
+          feeSummary: { rateBasedVnd: '0', fixedVnd: '0', insuranceVnd: '0', appraisalVnd: '0', registrationVnd: '0', otherVnd: '0', earlySettlementFeePct: '0' },
           monthlyPaymentFirstVnd: loan.monthlyPaymentVnd, totalInterestAndFeesVnd: loan.totalInterestVnd,
           totalPayableVnd: loan.totalPayableVnd, dtiPct: '38.5', dtiAssessment: dti,
           schedule: loan.schedule, stressPaymentFirstVnd: stress.monthlyPaymentVnd, stressSchedule: stress.schedule }],
@@ -144,8 +145,10 @@ for (const viewport of [...viewports, { width: 320, height: 844 }]) {
         const loan = amortizeLoan(offer.principalVnd, offer.annualRatePct, offer.termMonths, calcMethod, {
           monthlyFeeVnd, laterRate: offer.promoMonths != null && offer.floatingRatePct != null
             ? { afterMonths: offer.promoMonths, annualRatePct: offer.floatingRatePct } : undefined,
+          interestBasis: offer.interestBasis, disbursementDate: offer.disbursementDate,
+          firstPaymentDate: offer.firstPaymentDate, gracePeriodMonths: offer.gracePeriodMonths,
         })
-        return { ...loan, label: offer.label, calcMethod, monthlyFeeVnd, principalNetVnd: offer.principalVnd,
+        return { ...loan, label: offer.label, calcMethod, interestBasis: offer.interestBasis ?? 'MONTHLY_12', monthlyFeeVnd, principalNetVnd: offer.principalVnd,
           upfrontFeeVnd: '0', effectiveAprPct: effectiveLoanApr(offer.principalVnd, loan.schedule),
           earlySettlement: offer.earlySettlementMonth
             ? simulateEarlySettlement(offer.principalVnd, loan.schedule, offer.earlySettlementMonth, offer.earlySettlementFeePct ?? '0') : null }

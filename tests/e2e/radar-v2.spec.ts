@@ -279,7 +279,7 @@ test('Tin công khai và quyền riêng tư giữ nguyên khi chuyển tùy ch�
   await expect(page.locator('.radar-recommendation-row').first()).toContainText('Vì sao hiển thị')
   await expect(page.locator('.radar-recommendation-row').first().locator('.desk-thumb')).toBeVisible()
   for (const utility of await page.locator('.desk-rail .desk-section').all()) await expect(utility).toBeHidden()
-  await expect(page.locator('.desk-nav-item')).toHaveCount(8)
+  await expect(page.locator('.desk-nav-item')).toHaveCount(7)
   expect(signalCalls).toBe(0)
   await page.getByRole('button', { name: 'Tùy chỉnh' }).click()
   const dialog = page.getByRole('dialog')

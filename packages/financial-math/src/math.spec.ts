@@ -1,5 +1,18 @@
+import Decimal from 'decimal.js'
 import { describe, expect, it } from 'vitest'
-import { amortizeLoan, assessDti, compoundDca, decliningPrincipalLoan, effectiveLoanApr, flatRateLoan, openFundScenarioBands, reducingBalanceLoan, simulateEarlySettlement, simulateRefinanceBreakEven, summarizeAmortizationForChart } from './index'
+import { actual365DayCountNote, amortizeLoan, assessDti, compoundDca, decliningPrincipalLoan, effectiveLoanApr, effectiveLoanEarFromApr, flatRateLoan, openFundScenarioBands, reducingBalanceLoan, simulateEarlySettlement, simulateRefinanceBreakEven, summarizeAmortizationForChart, maxSafeLoanPrincipal, requiredMonthlyContribution, verifyLoanCalculation } from './index'
+
+describe('effective annual rate from monthly compounding', () => {
+  it.each([
+    ['0', '0.0000'],
+    ['12', '12.6825'],
+    ['14.5', '15.5035'],
+    ['16', '17.2271'],
+    ['0.00005', '0.0001'],
+  ])('converts %s%% nominal APR to %s%% EAR', (apr, expected) => {
+    expect(effectiveLoanEarFromApr(apr)).toBe(expected)
+  })
+})
 
 describe('Refinance with Decimal cash flows', () => {
   const contract = {
@@ -59,6 +72,77 @@ describe('Survey cash flows', () => {
 
   it('requires a real disbursement date for Actual/365', () => {
     expect(() => amortizeLoan('1000000', '12', 12, 'REDUCING_BALANCE', { interestBasis: 'ACTUAL_365' })).toThrow(RangeError)
+  })
+
+  it('verifies Actual/365 schedules for both declining principal with promo and reducing balance', () => {
+    const declining = amortizeLoan('400000000', '7', 24, 'DECLINING_PRINCIPAL', {
+      interestBasis: 'ACTUAL_365', disbursementDate: '2026-01-31',
+      laterRate: { afterMonths: 12, annualRatePct: '12' },
+    })
+    const decliningApr = effectiveLoanApr('400000000', declining.schedule)
+    const decliningReceipt = verifyLoanCalculation('400000000', '400000000', declining.schedule, decliningApr, decliningApr)
+    expect(decliningReceipt.verified).toBe(true)
+    expect(decliningReceipt.dayCountNote).toBe(actual365DayCountNote)
+
+    const reducing = amortizeLoan('50000000', '14.5', 12, 'REDUCING_BALANCE', {
+      interestBasis: 'ACTUAL_365', disbursementDate: '2026-03-15',
+    })
+    const reducingApr = effectiveLoanApr('49000000', reducing.schedule)
+    expect(verifyLoanCalculation('50000000', '49000000', reducing.schedule, reducingApr, reducingApr).verified).toBe(true)
+    expect(verifyLoanCalculation('50000000', '49000000', reducing.schedule, '5', '5').verified).toBe(false)
+  })
+
+  it('supports custom first payment dates under Actual/365 and reconciles XIRR verification', () => {
+    const shortFirst = amortizeLoan('36500000', '36.5', 3, 'DECLINING_PRINCIPAL', {
+      interestBasis: 'ACTUAL_365', disbursementDate: '2026-01-28', firstPaymentDate: '2026-02-15',
+    })
+    expect(shortFirst.schedule[0]).toMatchObject({ paymentDate: '2026-02-15', interestDays: 18, interestVnd: '657000' })
+    expect(shortFirst.schedule[1]).toMatchObject({ paymentDate: '2026-03-15', interestDays: 28 })
+    expect(shortFirst.schedule[2]).toMatchObject({ paymentDate: '2026-04-15', interestDays: 31, remainingBalanceVnd: '0' })
+    const shortApr = effectiveLoanApr('36500000', shortFirst.schedule)
+    expect(verifyLoanCalculation('36500000', '36500000', shortFirst.schedule, shortApr, shortApr).verified).toBe(true)
+
+    const longFirst = amortizeLoan('100000000', '12', 6, 'REDUCING_BALANCE', {
+      interestBasis: 'ACTUAL_365', disbursementDate: '2026-01-28', firstPaymentDate: '2026-03-05',
+    })
+    expect(longFirst.schedule[0]).toMatchObject({ paymentDate: '2026-03-05', interestDays: 36 })
+    const longApr = effectiveLoanApr('100000000', longFirst.schedule)
+    expect(verifyLoanCalculation('100000000', '100000000', longFirst.schedule, longApr, longApr).verified).toBe(true)
+  })
+
+  it('models principal grace periods across all methods and combinations with laterRate', () => {
+    for (const method of ['REDUCING_BALANCE', 'DECLINING_PRINCIPAL', 'FLAT_RATE'] as const) {
+      const monthly = amortizeLoan('120000000', '12', 12, method, { gracePeriodMonths: 3 })
+      expect(monthly.schedule.slice(0, 3).every((row) => row.principalVnd === '0' && row.remainingBalanceVnd === '120000000')).toBe(true)
+      expect(monthly.schedule[3].principalVnd).not.toBe('0')
+      expect(monthly.schedule.at(-1)?.remainingBalanceVnd).toBe('0')
+      const apr = effectiveLoanApr('120000000', monthly.schedule)
+      expect(verifyLoanCalculation('120000000', '120000000', monthly.schedule, apr, effectiveLoanEarFromApr(apr)).verified).toBe(true)
+    }
+
+    for (const afterMonths of [2, 3, 6]) {
+      const combo = amortizeLoan('240000000', '7', 12, 'REDUCING_BALANCE', {
+        interestBasis: 'ACTUAL_365', disbursementDate: '2026-01-20', firstPaymentDate: '2026-02-05',
+        gracePeriodMonths: 3, laterRate: { afterMonths, annualRatePct: '11.5' },
+      })
+      expect(combo.schedule[0]).toMatchObject({ paymentDate: '2026-02-05', interestDays: 16, principalVnd: '0' })
+      expect(combo.schedule.slice(0, 3).every((row) => row.principalVnd === '0' && row.remainingBalanceVnd === '240000000')).toBe(true)
+      expect(combo.schedule.at(-1)?.remainingBalanceVnd).toBe('0')
+      const comboApr = effectiveLoanApr('240000000', combo.schedule)
+      expect(verifyLoanCalculation('240000000', '240000000', combo.schedule, comboApr, comboApr).verified).toBe(true)
+    }
+  })
+
+  it('rejects invalid grace periods or first payment dates', () => {
+    expect(() => amortizeLoan('10000000', '12', 12, 'REDUCING_BALANCE', { gracePeriodMonths: -1 })).toThrow(RangeError)
+    expect(() => amortizeLoan('10000000', '12', 12, 'REDUCING_BALANCE', { gracePeriodMonths: 12 })).toThrow(RangeError)
+    expect(() => amortizeLoan('10000000', '12', 12, 'REDUCING_BALANCE', { firstPaymentDate: '2026-02-15' })).toThrow(RangeError)
+    expect(() => amortizeLoan('10000000', '12', 12, 'REDUCING_BALANCE', {
+      interestBasis: 'ACTUAL_365', disbursementDate: '2026-02-01', firstPaymentDate: '2026-02-01',
+    })).toThrow(RangeError)
+    expect(() => amortizeLoan('10000000', '12', 12, 'REDUCING_BALANCE', {
+      interestBasis: 'ACTUAL_365', disbursementDate: '2026-01-01', firstPaymentDate: '2027-01-03',
+    })).toThrow(RangeError)
   })
 
   it('adds principal and penalty to the last payment of the shortened schedule', () => {
@@ -152,4 +236,27 @@ describe('Financial math golden vectors', () => {
   })
   it('V3 - DTI thresholds', () => { expect(assessDti('18000000', '8000000', '2000000', '2412471')).toEqual({ dtiPct: '24.51', disposableVnd: '5587529', riskBand: 'SAFE' }); expect(assessDti('18000000', '8000000', '4600000', '2412471').riskBand).toBe('MODERATE'); expect(assessDti('18000000', '8000000', '6000000', '2412471').riskBand).toBe('HIGH_PRESSURE'); expect(assessDti('18000000', '8000000', '7000000', '2412471').riskBand).toBe('CRITICAL_OVERLOAD') })
   it('V4 - DCA, redemption fee and tax', () => { expect(compoundDca('20000000', '3000000', 24, '10.0', '0.5', '0.1')).toEqual({ totalContributedVnd: '92000000', grossValueVnd: '103748565', sellFeeVnd: '518743', taxVnd: '103749', netValueVnd: '103126073', netProfitVnd: '11126073' }) })
+})
+
+
+describe('reverse loan and contribution plans', () => {
+  it('floors the annuity principal and verifies the first payment', () => {
+    expect(maxSafeLoanPrincipal('100.75', '0', 12)).toBe('1200')
+    expect(maxSafeLoanPrincipal('0', '12', 36)).toBe('0')
+    const principal = maxSafeLoanPrincipal('5300000', '23.5', 36)
+    expect(new Decimal(reducingBalanceLoan(principal, '23.5', 36).monthlyPaymentVnd).lte('5300000')).toBe(true)
+    expect(() => maxSafeLoanPrincipal('100', '12', 0)).toThrow(RangeError)
+  })
+
+  it('finds the monthly amount after fees and lot-based tax rounding', () => {
+    const options = { taxPct: '0.1', taxFreeAfterMonths: 24, redemptionFeeTiers: [{ throughMonths: 12, ratePct: '2' }] }
+    const contribution = requiredMonthlyContribution('300000000', '50000000', 36, '6', options)
+    const value = (monthly: Decimal.Value) =>
+      new Decimal(compoundDca('50000000', monthly, 36, '6', 0, options.taxPct, options).netValueVnd)
+    expect(value(contribution).gte('300000000')).toBe(true)
+    expect(value(new Decimal(contribution).minus(1)).lt('300000000')).toBe(true)
+    expect(requiredMonthlyContribution('1000000', '1000000', 12, '0')).toBe('0')
+    expect(requiredMonthlyContribution('100', '0', 3, '0')).toBe('34')
+    expect(() => requiredMonthlyContribution('1e50', '0', 1, '0')).toThrow(RangeError)
+  })
 })

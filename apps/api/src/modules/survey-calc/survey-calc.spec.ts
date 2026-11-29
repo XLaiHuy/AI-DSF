@@ -1,4 +1,5 @@
 import { Prisma } from '@prisma/client'
+import { actual365DayCountNote } from '@fincopilot/financial-math'
 import { AdminProductSyncResultSchema, LoanUseCase, ManualCompareRequestSchema, ManualCompareResponseSchema, SurveyInvestResponseSchema, SurveyLoanResponseSchema, SurveyRefinanceRequestSchema, SurveyRefinanceResponseSchema } from '@fincopilot/shared-types'
 import { describe, expect, it, vi } from 'vitest'
 import type { PrismaService } from '../../common/prisma.service'
@@ -114,7 +115,7 @@ describe('Survey API contracts', () => {
     expect(prisma.financialProduct.findMany.mock.calls[0][0].where.loanUseCase).toBe(loanUseCase)
     expect(result).toMatchObject({ loanUseCase, nominalRatePct: '12' })
     expect(result.stressPaymentFirstVnd).toBe(
-      result.stressSchedule!.slice(6).reduce((max, row) => max > row.paymentVnd ? max : row.paymentVnd, '0'),
+      Prisma.Decimal.max(...result.stressSchedule!.slice(6).map((row) => row.paymentVnd)).toFixed(0),
     )
   })
 
@@ -161,7 +162,7 @@ describe('Survey API contracts', () => {
     prisma.financialProfile.findUnique.mockResolvedValue({ id: profileId, monthlyIncomeVnd: decimal('18000000'),
       monthlyExpenseVnd: decimal('8000000'), existingDebtPaymentVnd: decimal('2000000') })
     const result = await service.loan({ ...loan }, session)
-    const highest = result.offers[0].schedule.reduce((max, row) => max > row.paymentVnd ? max : row.paymentVnd, '0')
+    const highest = Prisma.Decimal.max(...result.offers[0].schedule.map((row) => row.paymentVnd)).toFixed(0)
     const expectedDti = new Prisma.Decimal('2000000').add(highest).div('18000000').mul(100).toDecimalPlaces(2).toFixed(2)
     expect(result.offers[0].dtiPct).toBe(expectedDti)
   })
@@ -178,6 +179,15 @@ describe('Survey API contracts', () => {
     expect(prisma.calculationSession.create).toHaveBeenCalledWith({ data: expect.objectContaining({ profileId, sourceArticleId, sourceAuditId, guestSessionId }) })
     expect(generateStructured).toHaveBeenCalledWith('SURVEY_EXPLAIN', expect.anything(), expect.anything())
     expect(data.meta).toMatchObject({ degradedMode: false, savedToHistory: true })
+  })
+
+  it('falls back when the explanation invents an amount or interest rate', async () => {
+    const { service, generateStructured } = setup()
+    generateStructured.mockResolvedValue({ summary: 'Lãi là 37% và phải trả 91 triệu đồng.', tradeoffs: [] })
+    const result = await service.loan(loan, session)
+    expect(result.meta?.degradedMode).toBe(true)
+    expect(result.aiExplanation?.summary).not.toMatch(/37%|91 triệu/)
+    expect(result.offers[0].verificationReceipt?.verified).toBe(true)
   })
 
   it('rejects a handoff to an audit owned by another session', async () => {
@@ -208,9 +218,37 @@ describe('Survey API contracts', () => {
     }])
     const result = SurveyLoanResponseSchema.parse(await service.loan({ ...loan, termMonths: 12, disbursementDate: '2026-01-31' }, session))
     expect(result.offers[0]).toMatchObject({ interestBasis: 'ACTUAL_365', rateValidUntil: '2027-12-31', upfrontFeeVnd: '175000' })
+    expect(result.offers[0].verificationReceipt).toMatchObject({ verified: true, dayCountNote: actual365DayCountNote })
     expect(result.offers[0].schedule[0]).toMatchObject({ paymentDate: '2026-02-28', interestDays: 28 })
     expect(result.offers[0].feeSummary).toMatchObject({ rateBasedVnd: '100000', fixedVnd: '75000', appraisalVnd: '25000' })
     expect((prisma.calculationSession.create.mock.calls[0][0].data.inputParamsJson as { disbursementDate: string }).disbursementDate).toBe('2026-01-31')
+  })
+
+  it('models grace period and custom Actual/365 first payment date, assesses DTI on peak payment, and replays accurately', async () => {
+    const { service, prisma } = setup([{
+      ...offer, interestBasis: 'ACTUAL_365', calcMethod: 'DECLINING_PRINCIPAL',
+    }])
+    prisma.financialProfile.findUnique.mockResolvedValue({
+      id: profileId, monthlyIncomeVnd: decimal('20000000'),
+      monthlyExpenseVnd: decimal('8000000'), existingDebtPaymentVnd: decimal('1000000'),
+    })
+    const result = SurveyLoanResponseSchema.parse(await service.loan({
+      ...loan, principalVnd: '120000000', termMonths: 12,
+      disbursementDate: '2026-01-20', firstPaymentDate: '2026-02-05', gracePeriodMonths: 2,
+    }, session))
+    const [firstOffer] = result.offers
+    expect(firstOffer.verificationReceipt?.verified).toBe(true)
+    expect(firstOffer.schedule[0]).toMatchObject({ paymentDate: '2026-02-05', interestDays: 16, principalVnd: '0' })
+    expect(firstOffer.schedule[1]).toMatchObject({ paymentDate: '2026-03-05', interestDays: 28, principalVnd: '0' })
+    expect(firstOffer.schedule[2].principalVnd).toBe('12000000')
+    expect(firstOffer.rateAssumption).toContain('kỳ đầu ngày 2026-02-05')
+    expect(firstOffer.rateAssumption).toContain('Ân hạn gốc 2 tháng đầu')
+    const peak = Prisma.Decimal.max(...firstOffer.schedule.map((row) => row.paymentVnd)).toFixed(0)
+    const expectedDti = new Prisma.Decimal('1000000').add(peak).div('20000000').mul(100).toDecimalPlaces(2).toFixed(2)
+    expect(firstOffer.dtiPct).toBe(expectedDti)
+    const { data } = prisma.calculationSession.create.mock.calls[0][0]
+    prisma.calculationSession.findFirst.mockResolvedValue({ ...data, createdAt: new Date() })
+    expect((await service.sessionDetail(session, result.sessionId)).result).toEqual(result)
   })
 
   it('distinguishes no match, empty catalog, and database outage', async () => {
@@ -310,6 +348,31 @@ describe('Survey API contracts', () => {
     await expect(service.manualCompare({ offers: [base, { ...base, earlySettlementMonth: 13 }] }, session)).rejects.toMatchObject({ status: 400 })
   })
 
+  it('supports grace period and custom Actual/365 first payment date in manual compare and replays sessions', async () => {
+    const { service, prisma } = setup()
+    const input = ManualCompareRequestSchema.parse({
+      offers: [
+        { label: 'A', principalVnd: '120000000', annualRatePct: '12', termMonths: 12, gracePeriodMonths: 2 },
+        { label: 'B', principalVnd: '120000000', annualRatePct: '12', termMonths: 12, interestBasis: 'ACTUAL_365',
+          disbursementDate: '2026-01-20', firstPaymentDate: '2026-02-05', gracePeriodMonths: 2 },
+      ],
+    })
+    const result = ManualCompareResponseSchema.parse(await service.manualCompare(input, session))
+    expect(result.offers[0].schedule.slice(0, 2).every((row) => row.principalVnd === '0')).toBe(true)
+    expect(result.offers[1].schedule[0]).toMatchObject({ paymentDate: '2026-02-05', interestDays: 16, principalVnd: '0' })
+    expect(result.offers[0].verificationReceipt?.verified).toBe(true)
+    expect(result.offers[1].verificationReceipt?.verified).toBe(true)
+    const { data } = prisma.calculationSession.create.mock.calls[0][0]
+    prisma.calculationSession.findFirst.mockResolvedValue({ ...data, createdAt: new Date() })
+    expect((await service.sessionDetail(session, result.sessionId)).result).toEqual(result)
+    await expect(service.manualCompare({
+      offers: [input.offers[0], { ...input.offers[1], firstPaymentDate: '2026-01-20' }],
+    }, session)).rejects.toMatchObject({ status: 400 })
+    await expect(service.manualCompare({
+      offers: [input.offers[0], { ...input.offers[0], gracePeriodMonths: 12 }],
+    }, session)).rejects.toMatchObject({ status: 400 })
+  })
+
   it('replays the saved result only for its owner, including legacy manual offers', async () => {
     const { service, prisma } = setup()
     const id = sourceArticleId
@@ -344,7 +407,7 @@ describe('Survey API contracts', () => {
     const prisma = { $transaction: (run: (value: typeof transaction) => unknown) => run(transaction) }
     const service = new SurveyCalcService(prisma as unknown as PrismaService, {} as AiGatewayService)
     const initial = AdminProductSyncResultSchema.parse(await service.syncTrustedProducts())
-    expect(initial.productsActivated).toBe(21)
+    expect(initial.productsActivated).toBe(34)
     expect(initial.sourcesReachable).toBe(0)
     const first = [...catalog.values()][0]
     first.catalogSyncFingerprint = null
