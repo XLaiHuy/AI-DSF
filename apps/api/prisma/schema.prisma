@@ -184,6 +184,8 @@ model User {
   financialProfile    FinancialProfile?
   calculationSessions CalculationSession[]
   forensicAudits      ForensicAudit[]
+  copilotThreads      CopilotThread[]
+  copilotMemories     UserMemory[]
 
   @@map("users")
 }
@@ -198,6 +200,7 @@ model FinancialProfile {
   liquidSavingsVnd       Decimal?                @map("liquid_savings_vnd") @db.Decimal(18, 2)
   riskAppetite           String                  @default("BALANCED") @map("risk_appetite") @db.VarChar(20)
   primaryGoal            String                  @default("BORROW_SAFE") @map("primary_goal") @db.VarChar(30)
+  memoryEnabled          Boolean                 @default(true) @map("memory_enabled")
   createdAt              DateTime                @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt              DateTime                @default(now()) @map("updated_at") @db.Timestamptz(6)
   user                   User?                   @relation(fields: [userId], references: [id], onDelete: NoAction, onUpdate: NoAction)
@@ -343,12 +346,81 @@ model ForensicAudit {
   findings              ForensicFinding[]
   calculationSessions   CalculationSession[]
   feedbackExamples      ThreatFeedbackExample[]
+  copilotThread         CopilotThread?
+  copilotMessages       CopilotMessage[]
 
   @@index([profileId])
   @@index([sourceAlertId])
   @@index([userId, createdAt], map: "forensic_audits_user_id_created_at_idx")
   @@index([guestSessionId, createdAt], map: "forensic_audits_guest_session_id_created_at_idx")
   @@map("forensic_audits")
+}
+
+enum UserMemoryCategory {
+  GOAL
+  CONSTRAINT
+  PREFERENCE
+}
+
+model CopilotThread {
+  id             String           @id @default(uuid()) @db.Uuid
+  userId         String?          @map("user_id") @db.Uuid
+  guestSessionId String?          @map("guest_session_id") @db.Uuid
+  title          String           @db.VarChar(120)
+  linkedAuditId  String?          @unique @map("linked_audit_id") @db.Uuid
+  rollingSummary String?          @map("rolling_summary") @db.Text
+  compactedCount Int              @default(0) @map("compacted_count")
+  lastMessageAt  DateTime         @default(now()) @map("last_message_at") @db.Timestamptz(6)
+  createdAt      DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
+  user           User?            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  linkedAudit    ForensicAudit?   @relation(fields: [linkedAuditId], references: [id], onDelete: Cascade)
+  messages       CopilotMessage[]
+  memories       UserMemory[]
+
+  @@index([userId, lastMessageAt])
+  @@index([guestSessionId, lastMessageAt])
+  @@map("copilot_threads")
+}
+
+model CopilotMessage {
+  id             String         @id @default(uuid()) @db.Uuid
+  threadId       String         @map("thread_id") @db.Uuid
+  role           String         @db.VarChar(12)
+  content        String         @db.Text
+  intent         String?        @db.VarChar(40)
+  auditId        String?        @map("audit_id") @db.Uuid
+  richCardsJson  Json?          @map("rich_cards_json") @db.JsonB
+  toolTraceJson  Json?          @map("tool_trace_json") @db.JsonB
+  actionCardJson Json?          @map("action_card_json") @db.JsonB
+  createdAt      DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  thread         CopilotThread  @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  audit          ForensicAudit? @relation(fields: [auditId], references: [id], onDelete: SetNull)
+
+  @@index([threadId, createdAt, id])
+  @@index([auditId])
+  @@map("copilot_messages")
+}
+
+model UserMemory {
+  id             String             @id @default(uuid()) @db.Uuid
+  userId         String             @map("user_id") @db.Uuid
+  category       UserMemoryCategory
+  factKey        String             @map("fact_key") @db.VarChar(80)
+  summaryText    String             @map("summary_text") @db.Text
+  embeddingJson  Json?              @map("embedding_json") @db.JsonB
+  embeddingModel String?            @map("embedding_model") @db.VarChar(100)
+  sourceThreadId String?            @map("source_thread_id") @db.Uuid
+  lastUsedAt     DateTime           @default(now()) @map("last_used_at") @db.Timestamptz(6)
+  createdAt      DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
+  user           User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sourceThread   CopilotThread?     @relation(fields: [sourceThreadId], references: [id], onDelete: SetNull)
+
+  @@unique([userId, factKey])
+  @@index([userId, lastUsedAt])
+  @@index([sourceThreadId])
+  @@map("user_memories")
 }
 
 model ForensicQrPayload {

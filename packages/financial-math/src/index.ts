@@ -6,6 +6,22 @@ export type ScheduleRow = { month: number; paymentVnd: string; principalVnd: str
 const money = (value: Decimal.Value) => new Decimal(value).toDecimalPlaces(0, Decimal.ROUND_HALF_UP).toFixed(0)
 const pct = (value: Decimal.Value, places = 4) => new Decimal(value).toDecimalPlaces(places, Decimal.ROUND_HALF_UP).toFixed(places)
 
+export function comparableFinancialFigures(values: readonly Decimal.Value[], operation: 'difference' | 'sum' = 'difference') {
+  return values.flatMap((left, index) => values.slice(index + 1).map(right => operation === 'sum'
+    ? new Decimal(left).plus(right).toFixed() : new Decimal(left).minus(right).abs().toFixed()))
+}
+
+export function loanRepaymentHeadroom(income: Decimal.Value, expenses: Decimal.Value, debt: Decimal.Value) {
+  const monthlyIncome = new Decimal(income)
+  const monthlyDebt = new Decimal(debt)
+  const disposable = monthlyIncome.minus(expenses).minus(monthlyDebt)
+  return {
+    comfortableEmiVnd: Decimal.max(0, Decimal.min(monthlyIncome.mul('0.30').minus(monthlyDebt),
+      disposable.minus(monthlyIncome.mul('0.20')))).toFixed(2, Decimal.ROUND_DOWN),
+    safeEmiVnd: Decimal.max(0, Decimal.min(monthlyIncome.mul('0.35').minus(monthlyDebt), disposable)).toFixed(0, Decimal.ROUND_DOWN),
+  }
+}
+
 export type LoanCalculation = { monthlyPaymentVnd: string; totalInterestVnd: string; totalPayableVnd: string; schedule: ScheduleRow[] }
 export function reducingBalanceLoan(principal: Decimal.Value, annualRatePct: Decimal.Value, termMonths: number): LoanCalculation {
   return amortizeLoan(principal, annualRatePct, termMonths, 'REDUCING_BALANCE')

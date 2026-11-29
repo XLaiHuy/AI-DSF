@@ -62,6 +62,7 @@ export function safeCachedQuestion(input: string, limit = 800) {
     .replace(/\S+@\S+\.\S+/g, '[email]')
     .replace(/(?<!\d)(?:\+84|0[2-9])(?:[ .-]?\d){8,10}(?!\d)/g, '[số điện thoại]')
     .replace(/((?:CCCD|CMND|STK|số tài khoản|mã OTP)\s*[:#]?\s*)\d(?:[ .-]?\d){3,22}/giu, '$1[đã ẩn]')
+    .replace(/(mã\s+(?:xác thực|gửi về máy|bảo mật)\s*(?:là\s*|[:=]\s*)?)\d(?:[ .-]?\d){3,7}/giu, '$1[đã ẩn]')
     .replace(/(?<!\d)\d(?:[ .-]?\d){6,}(?!\d)/g, '[đã ẩn]')
     .slice(0, limit)
 }

@@ -1,4 +1,4 @@
-import { assessDti, compoundDca, maxSafeLoanPrincipal, requiredMonthlyContribution } from '@fincopilot/financial-math'
+import { assessDti, compoundDca, comparableFinancialFigures, loanRepaymentHeadroom, maxSafeLoanPrincipal, requiredMonthlyContribution } from '@fincopilot/financial-math'
 import { Injectable, Optional } from '@nestjs/common'
 import {
   AI_TASK_SCHEMAS, ForensicGuidanceSchema, SurveyInvestRequestSchema, SurveyLoanRequestSchema, SurveyRefinanceTermsSchema, handoffRoutes,
@@ -12,8 +12,8 @@ import { calculateFinancialHealth } from '../profile-auth/financial-health.engin
 import { readThreatTrends } from '../radar/threat-trends'
 import { compareCatalogQuality } from '../survey-calc/product-catalog'
 import { SurveyCalcService } from '../survey-calc/survey-calc.service'
-import { copilotAmounts, copilotBankCodes, copilotGoalAmounts, copilotIntent, copilotLoanGoal, copilotLoanUseCase, copilotProfileAmounts,
-  copilotRefinanceRates, copilotTerm, type CopilotInput } from './copilot-input'
+import { copilotAmounts, copilotBankCodes, copilotGoalAmounts, copilotLoanGoal, copilotLoanUseCase, copilotProfileAmounts,
+  copilotRefinanceRates, copilotTerm, segmentClausesByIntent, type CopilotInput, type CopilotIntent } from './copilot-input'
 import { copilotReferenceRate, decimalMedian } from './copilot-reference-rates'
 import { normalizeVietnamese } from './data/trusted-institutions'
 import { screened } from './forensic-chat-stream'
@@ -64,30 +64,67 @@ const safeResult = (trace: CopilotToolTraceItem[], result: Guidance): Guidance =
   return { ...result, toolTrace: trace }
 }
 
+const toolCost: Record<CopilotIntent, number> = {
+  LOAN: 2, SAFE_LOAN_LIMIT: 2, GOAL_PLANNER: 2, INVEST: 1, SAVINGS: 1, PROFILE: 1, RADAR: 1, REFINANCE: 1,
+}
+
+function derivedFigures(cards: readonly CopilotRichCard[]) {
+  const loans = cards.flatMap(card => card.kind === 'LOAN_PLAN' ? card.topOffers : [])
+  const investments = cards.flatMap(card => card.kind === 'INVESTMENT_PLAN' ? card.topOffers : [])
+  return {
+    termYears: cards.flatMap(card => 'termMonths' in card && card.termMonths % 12 === 0 ? [card.termMonths / 12] : []),
+    comparable: [
+      ...comparableFinancialFigures(loans.map(offer => offer.monthlyPaymentFirstVnd)).map(differenceVnd => ({ differenceVnd })),
+      ...comparableFinancialFigures(loans.map(offer => offer.totalInterestAndFeesVnd)).map(differenceVnd => ({ differenceVnd })),
+      ...comparableFinancialFigures(investments.map(offer => offer.netValueVnd)).map(differenceVnd => ({ differenceVnd })),
+      ...cards.flatMap(card => card.kind === 'LOAN_PLAN' ? card.topOffers.map(offer => ({
+        totalVnd: comparableFinancialFigures([card.principalVnd, offer.totalInterestAndFeesVnd], 'sum')[0],
+      })) : []),
+    ],
+  }
+}
+
 @Injectable()
 export class CopilotToolsService {
   // Verified calculations do not need an AI provider.
   constructor(private readonly survey: SurveyCalcService, private readonly prisma: PrismaService, @Optional() private readonly ai?: AiGatewayService) {}
 
   async planAndExecute(input: CopilotInput, options?: VoiceOptions): Promise<Guidance | undefined> {
-    const intent = copilotIntent(input.rawText, input.domain)
-    if (!intent) return undefined
+    if (input.rawText.length > 2000) return
+    const clauses = segmentClausesByIntent(input.rawText, input.domain)
     const trace: CopilotToolTraceItem[] = []
-    const result = intent === 'SAFE_LOAN_LIMIT' ? await this.safeLoanLimit(input, trace)
-      : intent === 'GOAL_PLANNER' ? await this.goalPlanner(input, trace)
-        : intent === 'RADAR' ? await this.radar(trace)
-          : intent === 'PROFILE' ? await this.profileSnapshot(input, trace)
-            : intent === 'LOAN' ? await this.loan(input, trace)
-              : intent === 'REFINANCE' ? await this.refinance(input, trace)
-                : await this.investment(input, intent, trace)
-    if (!result) return undefined
+    const results: Guidance[] = []
+    for (const clause of clauses) {
+      const { intent } = clause
+      if (!intent || trace.length + toolCost[intent] > 3) continue
+      const result = await this.execute({ ...input, rawText: clauses.length === 1 ? input.rawText : clause.text,
+        ...(clauses.length > 1 && { slots: {}, profileText: input.rawText }) }, intent, trace)
+      if (result) results.push(result)
+    }
+    const [first] = results
+    if (!first) return undefined
+    const cards = results.flatMap(result => result.richCard ? [result.richCard] : [])
+    const result = { ...first, richCard: cards[0], ...(cards.length && { richCards: cards }),
+      message: results.map(item => item.message).join(' ') }
     const guidance = safeResult(trace, result)
-    const voice = await this.synthesize(guidance.richCard, input.rawText, options)
+    const voice = await this.synthesize(guidance.richCards ?? [], input, options)
     return voice ? { ...guidance, message: voice } : guidance
   }
 
-  private async synthesize(card: CopilotRichCard | undefined, rawText: string, options?: VoiceOptions) {
-    if (!this.ai || !card || options?.signal?.aborted) return
+  private execute(input: CopilotInput, intent: CopilotIntent, trace: CopilotToolTraceItem[]) {
+    return intent === 'SAFE_LOAN_LIMIT' ? this.safeLoanLimit(input, trace)
+      : intent === 'GOAL_PLANNER' ? this.goalPlanner(input, trace)
+        : intent === 'RADAR' ? this.radar(trace)
+          : intent === 'PROFILE' ? this.profileSnapshot(input, trace)
+            : intent === 'LOAN' ? this.loan(input, trace)
+              : intent === 'REFINANCE' ? this.refinance(input, trace)
+                : this.investment(input, intent, trace)
+  }
+
+  private async synthesize(cards: readonly CopilotRichCard[], { rawText, threadContext }: CopilotInput, options?: VoiceOptions) {
+    if (!this.ai || !cards.length || options?.signal?.aborted) return
+    const multi = cards.length > 1
+    const figures = multi ? derivedFigures(cards) : undefined
     const question = maskForensicText(rawText)
     const deadline = new AbortController()
     const signal = options?.signal ? AbortSignal.any([deadline.signal, options.signal]) : deadline.signal
@@ -96,8 +133,9 @@ export class CopilotToolsService {
     try {
       const task = 'SURVEY_EXPLAIN'
       const stopped = new Promise<undefined>(resolve => signal.addEventListener('abort', () => resolve(undefined), { once: true }))
-      const verified = JSON.parse(JSON.stringify(card, (key, value: unknown) => key === 'id' || key.endsWith('Href') ? undefined : value)) as unknown
-      const payload = { question, verified, task: 'Giải thích ý nghĩa thực tế của kết quả bằng 2–4 câu tiếng Việt tự nhiên. Chỉ dùng dữ kiện có trong kết quả hoặc câu hỏi đã che, dùng chữ số khi nêu số liệu. Nêu điều nên so sánh hoặc kiểm tra. Không hứa duyệt vay, không chỉ dẫn giao dịch và không lặp tên trường dữ liệu.' }
+      const verified = JSON.parse(JSON.stringify(multi ? cards : cards[0], (key, value: unknown) => key === 'id' || key.endsWith('Href') ? undefined : value)) as unknown
+      const payload = { question, verified, derivedFigures: figures, threadContext,
+        task: `Giải thích ý nghĩa thực tế của kết quả bằng 2–${multi ? '6' : '4'} câu tiếng Việt tự nhiên. Chỉ dùng dữ kiện đã cung cấp, dùng chữ số khi nêu số liệu. Nêu điều nên so sánh hoặc kiểm tra. Không hứa duyệt vay, không chỉ dẫn giao dịch và không lặp tên trường dữ liệu.` }
       const proposed = await Promise.race([
         this.ai.generateStructured(task, AI_TASK_SCHEMAS[task], payload, { signal, onProvider: value => { provider = value } }),
         stopped,
@@ -105,8 +143,8 @@ export class CopilotToolsService {
       if (!proposed || signal.aborted) return
       const text = [proposed.summary, ...proposed.tradeoffs, ...(proposed.warnings ?? [])].join(' ').trim()
       const sentences = text.split(/(?<=[.!?。！？])\s+/u)
-      const grounded = financialNumericGrounding([card], [question], { allFigures: true })
-      if (text.length > 800 || sentences.length < 2 || sentences.length > 4 ||
+      const grounded = financialNumericGrounding([...cards, figures], [question], { allFigures: true })
+      if (text.length > (multi ? 1100 : 800) || sentences.length < 2 || sentences.length > (multi ? 6 : 4) ||
         hasInternalIdentifierLeak([text]) || !grounded(text) ||
         /\b(?:chac chan|bao dam|dam bao|cam ket|se duoc|chac suat)\b.{0,55}\b(?:duyet|chap thuan|giai ngan|sinh loi|co lai|loi nhuan)\b/.test(normalizeVietnamese(text))) return
       const safe = screened(text, true)
@@ -136,7 +174,7 @@ export class CopilotToolsService {
 
   private profile(input: CopilotInput, trace: CopilotToolTraceItem[]) {
     return this.step(trace, 'PROFILE_HEALTH', async () => {
-      const stated = copilotProfileAmounts(input.rawText)
+      const stated = copilotProfileAmounts(input.profileText ?? input.rawText)
       const inline = profileFields.some(key => stated[key] != null)
       const stored = await this.prisma.financialProfile.findUnique({
         where: input.session.kind === 'user' ? { userId: input.session.userId } : { guestSessionId: input.session.guestSessionId },
@@ -183,20 +221,18 @@ export class CopilotToolsService {
     const richCard = await this.step(trace, 'SAFE_LOAN_LIMIT', async () => {
       const reference = await copilotReferenceRate(this.prisma, category, termMonths)
       if (!reference) return { data: undefined, empty: true, summary: 'Chưa có lãi suất công bố phù hợp với kỳ hạn này.' }
-      const dtiRoom = new Precise(income).mul(safeDtiCapPct).div(100).minus(debt)
-      const cashRoom = new Precise(income).minus(expense).minus(debt)
-      const maxSafeEmiVnd = Precise.max(0, Precise.min(dtiRoom, cashRoom)).floor().toFixed(0)
+      const { comfortableEmiVnd, safeEmiVnd: maxSafeEmiVnd } = loanRepaymentHeadroom(income, expense, debt)
       const maxSafePrincipalVnd = maxSafeLoanPrincipal(maxSafeEmiVnd, reference.rate, termMonths)
       const openSurveyHref = maxSafePrincipalVnd === '0' ? '/survey?mode=loan'
         : handoffRoutes.quickSurvey({ amount: maxSafePrincipalVnd, term: termMonths })
       const data: Extract<CopilotRichCard, { kind: 'SAFE_LOAN_LIMIT' }> = {
         kind: 'SAFE_LOAN_LIMIT', monthlyIncomeVnd: income, monthlyExpenseVnd: expense, existingDebtPaymentVnd: debt, maxSafeEmiVnd,
-        termMonths, referenceRatePct: reference.rate, maxSafePrincipalVnd, safeDtiCapPct, openSurveyHref,
+        termMonths, referenceRatePct: reference.rate, maxSafePrincipalVnd, safeDtiCapPct, comfortableEmiVnd, openSurveyHref,
       }
       return { data, summary: reference.summary }
     })
     return { intent: 'FINANCIAL_EDUCATION', richCard,
-      message: richCard ? 'Đã tính theo số tiền còn lại mỗi tháng và giữ tổng tiền trả nợ trong 35% thu nhập.'
+      message: richCard ? 'Mức trả góp thoải mái giữ tổng nợ trong 30% thu nhập và dành lại 20% để tiết kiệm. Trần vay tối đa an toàn dùng lãi sau ưu đãi, giới hạn trả nợ ở 35% thu nhập và trong phần tiền còn lại.'
         : 'Chưa có lãi suất đủ để ước tính số tiền vay. Bạn có thể xem gói vay hoặc nhập lãi suất trong Khảo sát.',
       cta: { label: 'Mở Khảo sát khoản vay', href: richCard?.openSurveyHref ?? '/survey?mode=loan' } }
   }
@@ -232,7 +268,9 @@ export class CopilotToolsService {
   private async loan(input: CopilotInput, trace: CopilotToolTraceItem[]): Promise<Guidance | undefined> {
     const { amount, term } = copilotAmounts(input.rawText, 'LOAN', input.slots)
     const goalNote = copilotLoanGoal(input.rawText) ?? input.slots.goalNote
-    const loanUseCase = copilotLoanUseCase(goalNote ?? '')
+    const { includeBanks, excludeBanks } = copilotBankCodes(input.rawText)
+    const requestedFinanceCompany = includeBanks.some(code => ['FEC', 'HMC', 'MCR'].includes(code))
+    const loanUseCase = copilotLoanUseCase(goalNote ?? '') ?? (requestedFinanceCompany ? 'CONSUMER_FLAT_INSTALLMENT' : undefined)
     const secured = (loanUseCase != null && loanUseCase !== 'UNSECURED_SALARY' && loanUseCase !== 'CONSUMER_FLAT_INSTALLMENT')
       || /\bthe chap\b/.test(normalizeVietnamese(input.rawText))
     const checked = SurveyLoanRequestSchema.safeParse({
@@ -241,7 +279,6 @@ export class CopilotToolsService {
     })
     if (!checked.success || new Precise(checked.data.principalVnd).lt(1)) return undefined
     const terms = checked.data
-    const bankCodes = copilotBankCodes(normalizeVietnamese(input.rawText))
     const profile = await this.profile(input, trace)
     const income = profile?.values.monthlyIncomeVnd
     const expense = profile?.values.monthlyExpenseVnd
@@ -250,12 +287,13 @@ export class CopilotToolsService {
       ? { monthlyIncomeVnd: income, monthlyExpenseVnd: expense, existingDebtPaymentVnd: debt } : undefined
     const result = await this.step(trace, 'LOAN_SURVEY', async () => {
       const data = await this.survey.loan({ ...terms, dtiOverride }, input.session, {
-        verifiedBanksOnly: true, deterministic: true, persistDtiOverride: !profile?.inline,
-        ...(bankCodes.length ? { institutionCodes: bankCodes } : {}),
+        verifiedBanksOnly: !requestedFinanceCompany, deterministic: true, persistDtiOverride: !profile?.inline,
+        ...(includeBanks.length ? { institutionCodes: includeBanks } : {}),
+        ...(excludeBanks.length ? { excludedInstitutionCodes: excludeBanks } : {}),
       })
       if (data.meta?.catalogStatus === 'CATALOG_UNAVAILABLE') throw new Error('Catalog unavailable')
       return { data, empty: !data.offers.length, summary: data.offers.length
-        ? 'Đã đối chiếu gói của ngân hàng có giấy phép và phân loại nguồn lãi suất.'
+        ? 'Đã đối chiếu gói của tổ chức cho vay có giấy phép và phân loại nguồn lãi suất.'
         : 'Chưa tìm thấy gói phù hợp với số tiền và kỳ hạn đã nhập.' }
     })
     const openSurveyHref = result?.meta?.savedToHistory
@@ -278,7 +316,7 @@ export class CopilotToolsService {
       ? 'Với khoản vay ' + formatCaseAmount(terms.principalVnd) + ' trong ' + terms.termMonths +
         ' tháng, gói đứng đầu của ' + offerNames(best).institutionName + ' có khoản trả tháng đầu ' +
         formatCaseAmount(best.monthlyPaymentFirstVnd) + '. Bạn nên so cả tổng lãi và phí, rồi xem khoản trả có tăng sau ưu đãi không.'
-      : result ? (bankCodes.length ? 'Chưa tìm thấy gói phù hợp tại ngân hàng bạn nêu.' : 'Danh mục ngân hàng chưa có gói phù hợp với số tiền và kỳ hạn bạn nhập.')
+      : result ? (includeBanks.length ? 'Chưa tìm thấy gói phù hợp tại ngân hàng bạn nêu.' : 'Danh mục ngân hàng chưa có gói phù hợp với số tiền và kỳ hạn bạn nhập.')
         : 'Chưa đối chiếu được danh mục ngân hàng. Bạn có thể mở Khảo sát để thử lại.'
     return {
       intent: 'FINANCIAL_EDUCATION', message, richCard,
@@ -425,7 +463,7 @@ export class CopilotToolsService {
       message: health.score == null ? 'Đã tính các chỉ số có đủ số liệu. Bạn có thể bổ sung thông tin trong Hồ sơ.'
         : 'Điểm sức khỏe tài chính dựa trên thu nhập, chi phí, khoản trả nợ và quỹ dự phòng.',
       richCard: { kind: 'PROFILE_SNAPSHOT', score: health.score, dtiPct: health.dtiPct, emergencyMonths: health.emergencyMonths,
-        maxSafeEmiVnd: health.maxSafeEmiVnd, monthlySurplusVnd, summary: profile.summary, openProfileHref: cta.href },
+        maxSafeEmiVnd: health.maxSafeEmiVnd, safeEmiVnd: health.safeEmiVnd, monthlySurplusVnd, summary: profile.summary, openProfileHref: cta.href },
     }
   }
 }

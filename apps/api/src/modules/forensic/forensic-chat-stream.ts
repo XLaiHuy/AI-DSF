@@ -6,7 +6,8 @@ import { normalizeVietnamese } from './data/trusted-institutions'
 import type { prepareFollowUp } from './forensic-follow-up'
 import { maskForensicText } from './qr-evidence'
 
-type Event = { delta: string } | ({ done: true } & Omit<ForensicFollowUpResponse, 'answer'>)
+export type ForensicChatEvent = { delta: string } | ({ done: true } & Omit<ForensicFollowUpResponse, 'answer'>)
+type Event = ForensicChatEvent
 const riskyAdvice = new RegExp([
   /\b(?:an toan|yen tam|dang tin(?: cay)?|tin cay|hop phap|bo qua canh bao)\b/,
   /\b(?:(?:chuyen|gui|nap|tra) (?:khoan |so )?tien|chuyen khoan|thanh toan|dong phi(?: giai ngan)?|giai ngan|quyet dinh chuyen|(?:thuc hien|tiep tuc|xac nhan|hoan tat) giao dich)\b/,

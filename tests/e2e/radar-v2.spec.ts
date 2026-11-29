@@ -165,7 +165,7 @@ test('Khách có thể tắt gợi ý; không cần hồ sơ để đọc tin c�
 
 test('Phiên khách chỉ nhận tiêu đề theo chủ đề thực sự đã chọn', async ({ page }) => {
   await fixturePage(page, 2)
-  await page.route('**/api/v1/auth/session', (route) => route.fulfill({ json: { kind: 'guest', user: null, oauthProviders: { google: false, github: false } } }))
+  await page.route('**/api/v1/auth/session', (route) => route.fulfill({ json: { kind: 'guest', user: null, oauthProviders: { google: false } } }))
   await page.addInitScript(() => localStorage.setItem('fincopilot.radar.interests', JSON.stringify({ enabled: true, topics: ['INTEREST_RATE'], includeProfileGoal: false, includeSurveyTopics: false, includeForensicHistory: false })))
   await page.goto('/radar?tab=personal')
   await expect(page.getByRole('heading', { name: 'Tin theo lựa chọn của bạn' })).toBeVisible()

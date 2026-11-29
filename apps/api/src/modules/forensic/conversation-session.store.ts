@@ -6,7 +6,7 @@ import { RedisService } from '../../common/redis.service'
 import { compressConversationContext } from './context-compressor'
 
 export const conversationTtlSeconds = 7_200
-const maxSessionBytes = 4_096
+const maxSessionBytes = 12 * 1024
 const slotSchema = ForensicGuidanceSchema.shape.extractedSlots.unwrap()
 const stateSchema = z.strictObject({
   domain: slotSchema.shape.domain,
@@ -41,7 +41,7 @@ export class ConversationSessionStore {
   }
 
   async save(owner: SessionContext, id: string, expected: string | null, state: ConversationSessionState) {
-    let budget = 500
+    let budget = 1200
     let raw: string
     do {
       const context = compressConversationContext(state.recentTurns, state.rollingSummary, budget)

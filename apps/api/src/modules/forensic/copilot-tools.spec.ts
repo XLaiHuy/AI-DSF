@@ -8,6 +8,10 @@ import { SurveyCalcService } from '../survey-calc/survey-calc.service'
 import { CopilotToolsService } from './copilot-tools.service'
 import { routeForensicConversation } from './forensic-conversation'
 import { vnScamTaxonomy } from './vn-scam-taxonomy'
+import { copilotAmounts, copilotBankCodes, copilotRefinanceRates, copilotTerm } from './copilot-input'
+import { proposeCopilotAction } from './copilot-actions'
+import { maskForensicText } from './qr-evidence'
+import { extractUserMemories, rankUserMemories } from './user-memory.service'
 
 const session = { kind: 'guest', guestSessionId: '11111111-1111-4111-8111-111111111111' } as const
 const alertId = '22222222-2222-4222-8222-222222222222'
@@ -65,6 +69,65 @@ const goodVoice = { summary: 'Với khoản vay 100 triệu đồng trong 36 th�
   tradeoffs: ['Bạn nên so tổng lãi và phí trước khi chọn kỳ hạn.'] }
 
 describe('Verified Copilot tools', () => {
+  it('keeps the term and amount of each compound request and uses at most three tools', async () => {
+    const { prisma, run } = setup()
+    prisma.financialProduct.findMany.mockResolvedValueOnce([
+      { ...bank, productCategory: 'SAVING', calcMethod: 'COMPOUND_DCA', nominalRateMin: decimal('5') },
+    ]).mockResolvedValueOnce([{ ...bank, productCategory: 'SECURED_LOAN', loanUseCase: 'HOME_MORTGAGE' }])
+    const result = await run('Gửi tiết kiệm 500tr 12 tháng và muốn vay mua nhà 2 tỷ trong 20 năm')
+    expect(result.toolTrace?.map(item => item.tool)).toEqual(['INVESTMENT_SURVEY', 'PROFILE_HEALTH', 'LOAN_SURVEY'])
+    expect(result.richCards).toMatchObject([
+      { kind: 'INVESTMENT_PLAN', initialVnd: '500000000', termMonths: 12 },
+      { kind: 'LOAN_PLAN', principalVnd: '2000000000', termMonths: 240 },
+    ])
+    expect(result.richCard).toEqual(result.richCards?.[0])
+  })
+
+  it('excludes negated lenders in the catalog query', async () => {
+    const { prisma, run } = setup()
+    expect(copilotBankCodes('không muốn vay VPBank, trừ VPBank ra')).toEqual({ includeBanks: [], excludeBanks: ['VPB'] })
+    await run('Tôi muốn vay 100 triệu trong 36 tháng, trừ VPBank ra.')
+    expect(prisma.financialProduct.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ institution: expect.objectContaining({ code: { notIn: ['VPB'] } }) }),
+    }))
+  })
+
+  it.each([
+    ['2 tỏi rưỡi', '2500000000'], ['18tr5', '18500000'], ['15 củ rưỡi', '15500000'], ['1m5', '1500000'],
+    ['5 xị', '500000'], ['củ rưỡi', '1500000'], ['2ty5', '2500000000'], ['2 tỷ 5', '2500000000'],
+  ])('parses %s as colloquial money', (token, value) => {
+    expect(copilotAmounts(`Tôi muốn vay ${token} trong 24 tháng`, 'LOAN', {}).amount).toBe(value)
+  })
+
+  it('parses colloquial loan duration and current annual rates', () => {
+    expect(copilotTerm('Còn 1 năm rưỡi')).toBe(18)
+    expect(copilotRefinanceRates('Lãi hiện tại 11 chấm 5').rate).toBe('11.5')
+    expect(copilotRefinanceRates('Lãi hiện tại 8 chấm').rate).toBe('8')
+  })
+
+  it('keeps a what-if or third-party figure out of write actions and long-term memory', () => {
+    for (const question of ['Giả sử lương 45tr, cập nhật hồ sơ', 'Em trai mình có lương 45tr, lưu hồ sơ',
+      'Không phải lương 45tr, lưu hồ sơ', 'Mình định vay 45tr, lưu hồ sơ']) expect(proposeCopilotAction(question)).toBeUndefined()
+    expect(proposeCopilotAction('Cập nhật hồ sơ: lương 18tr5, chi 8 triệu')?.values).toMatchObject({
+      monthlyIncomeVnd: '18500000', monthlyExpenseVnd: '8000000',
+    })
+    expect(extractUserMemories('Giả sử mục tiêu mua nhà')).toEqual([])
+    expect(extractUserMemories('Mục tiêu mua nhà bằng lương 45 triệu')).toEqual([])
+    expect(extractUserMemories('Mục tiêu của tôi là mua nhà')).toMatchObject([{ category: 'GOAL', factKey: 'GOAL:home' }])
+  })
+
+  it('redacts short account numbers, old ID numbers, landlines and unlabeled verification codes', () => {
+    const evidence = 'Chuyển khoản MB 12345678, ACB 123456789. CMND 987654321. Gọi 024 33334444, mã gửi về máy là 345678.'
+    expect(maskForensicText(evidence, true)).toBe('Chuyển khoản MB [ĐÃ CHE], ACB [ĐÃ CHE]. CMND [ĐÃ CHE]. Gọi [ĐÃ CHE], mã gửi về máy là [ĐÃ CHE].')
+  })
+
+  it('never compares an embedding from a different model', () => {
+    const vector = Array.from({ length: 256 }, (_, index) => Number(index === 0))
+    const rows = [{ id: 'wrong', summaryText: 'Mục tiêu nhà ở', embeddingJson: vector, embeddingModel: 'other' },
+      { id: 'right', summaryText: 'Mục tiêu mua xe', embeddingJson: vector, embeddingModel: 'current' }]
+    expect(rankUserMemories('khoản thanh toán', rows, { vector, model: 'current' }).map(row => row.id)).toEqual(['right'])
+  })
+
   it.each([
     ['Vay 100 triệu ở VPBank trong 36 tháng trả bao nhiêu?', ['VPB']],
     ['VAY 100 TRIEU TAI VP BANK TRONG 36 THANG TRA BAO NHIEU', ['VPB']],

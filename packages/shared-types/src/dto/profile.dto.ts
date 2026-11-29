@@ -20,6 +20,13 @@ export const FinancialProfileSchema = financialProfileFields.extend({
 })
 export type FinancialProfileDto = z.infer<typeof FinancialProfileSchema>
 
+export const UserMemoryListSchema = z.strictObject({
+  enabled: z.boolean(),
+  items: z.array(z.strictObject({ id: z.uuid(), category: z.enum(['GOAL', 'CONSTRAINT', 'PREFERENCE']),
+    summaryText: z.string(), lastUsedAt: z.iso.datetime() })).max(30),
+})
+export const UserMemorySettingsSchema = z.strictObject({ enabled: z.boolean() })
+
 const profileAmount = z.string().regex(/^\d{1,16}(?:\.\d{1,2})?$/).nullable()
 export const FinancialHealthRequestSchema = z.strictObject({
   monthlyIncomeVnd: profileAmount,
@@ -39,6 +46,8 @@ export const FinancialHealthSchema = z.strictObject({
   emergencyMonths: nonnegativeDecimal.nullable(),
   savingsRatePct: decimalString.nullable(),
   maxSafeEmiVnd: nonnegativeDecimal.nullable(),
+  comfortableEmiVnd: nonnegativeDecimal.nullable().optional(),
+  safeEmiVnd: nonnegativeDecimal.nullable().optional(),
   dtiPct: nonnegativeDecimal.nullable(),
   budget: z.strictObject({
     needsVnd: nonnegativeDecimal,
@@ -77,7 +86,7 @@ export const AuthRegisterSchema = AuthLoginSchema.extend({
   password: z.string().min(10).max(128),
   displayName: z.string().trim().min(1).max(100).optional(),
 })
-const oauthProviders = z.strictObject({ google: z.boolean(), github: z.boolean() })
+const oauthProviders = z.strictObject({ google: z.boolean() })
 export const AuthSessionResponseSchema = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('guest'), user: z.null(), oauthProviders }),
   z.strictObject({

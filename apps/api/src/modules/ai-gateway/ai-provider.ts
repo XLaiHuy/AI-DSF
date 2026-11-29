@@ -2,7 +2,7 @@ import { createAnthropic } from '@ai-sdk/anthropic'
 import { createGoogleGenerativeAI } from '@ai-sdk/google'
 import { createOpenAI } from '@ai-sdk/openai'
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible'
-import { APICallError, NoObjectGeneratedError, generateObject, streamText, type ImagePart, type LanguageModel } from 'ai'
+import { APICallError, NoObjectGeneratedError, generateObject, streamText, type ImagePart, type LanguageModel, type LanguageModelUsage, type ModelMessage } from 'ai'
 import { z } from 'zod'
 import type { ModelRoute, Provider } from './ai-routing'
 
@@ -19,9 +19,13 @@ export type AiInput = {
   text: string
   images?: readonly (Uint8Array | string)[]
   closingTag?: string
+  dossier?: string
+  instruction?: string
 }
 
 export type ThinkingLevel = 'low' | 'medium'
+export type PromptUsage = { promptTokens: number; cachedInputTokens: number }
+type ObserveUsage = (usage: PromptUsage) => void
 
 const embeddingVector = z.array(z.number().finite()).length(256)
 const openAiEmbedding = z.object({ data: z.array(z.object({ embedding: embeddingVector })).min(1) })
@@ -50,12 +54,26 @@ function thinkingOptions(route: ModelRoute, thinkingLevel?: ThinkingLevel) {
   return route.provider === 'google' && thinkingLevel ? { google: { thinkingConfig: { thinkingLevel } } } : undefined
 }
 
-function userContent(input: AiInput) {
-  return [
+const anthropicCache = { anthropic: { cacheControl: { type: 'ephemeral' } } } as const
+
+function promptOptions(route: ModelRoute, system: string, input: AiInput) {
+  const cacheOptions = route.provider === 'anthropic' ? anthropicCache : undefined
+  const content = [
+    ...(input.dossier ? [{ type: 'text' as const, text: input.dossier, providerOptions: cacheOptions }] : []),
+    ...(input.instruction ? [{ type: 'text' as const, text: 'Nhiệm vụ do hệ thống cung cấp:\n' + input.instruction }] : []),
     { type: 'text' as const, text: input.text },
     ...(input.images ?? []).map((image): ImagePart => ({ type: 'image', image })),
     ...(input.closingTag ? [{ type: 'text' as const, text: input.closingTag }] : []),
   ]
+  return {
+    system: cacheOptions ? { role: 'system' as const, content: system, providerOptions: cacheOptions } : system,
+    messages: [{ role: 'user', content }] satisfies ModelMessage[],
+  }
+}
+
+function summarizeUsage(usage: LanguageModelUsage): PromptUsage {
+  const promptTokens = usage.inputTokens ?? 0
+  return { promptTokens, cachedInputTokens: Math.min(promptTokens, usage.inputTokenDetails?.cacheReadTokens ?? usage.cachedInputTokens ?? 0) }
 }
 
 export async function requestObject<Output>(
@@ -66,25 +84,28 @@ export async function requestObject<Output>(
   input: AiInput,
   signal: AbortSignal,
   thinkingLevel?: ThinkingLevel,
+  observeUsage?: ObserveUsage,
 ): Promise<Output> {
   const result = await generateObject({
     model: adapters[route.provider](key, route.modelId),
     schema,
-    system,
     maxRetries: 0,
     abortSignal: signal,
     providerOptions: thinkingOptions(route, thinkingLevel),
-    messages: [{ role: 'user', content: userContent(input) }],
+    ...promptOptions(route, system, input),
   })
+  observeUsage?.(summarizeUsage(result.usage))
   return result.object
 }
 
-export async function* requestTextStream(route: ModelRoute, key: string, system: string, input: AiInput, signal: AbortSignal, thinkingLevel?: ThinkingLevel) {
+export async function* requestTextStream(route: ModelRoute, key: string, system: string, input: AiInput, signal: AbortSignal,
+  thinkingLevel?: ThinkingLevel, observeUsage?: ObserveUsage) {
   const result = streamText({
-    model: adapters[route.provider](key, route.modelId), system,
-    messages: [{ role: 'user', content: userContent(input) }],
+    model: adapters[route.provider](key, route.modelId),
+    ...promptOptions(route, system, input),
     maxRetries: 0, maxOutputTokens: 256, abortSignal: signal,
     providerOptions: thinkingOptions(route, thinkingLevel),
+    onFinish: ({ totalUsage }) => observeUsage?.(summarizeUsage(totalUsage)),
     // The gateway handles provider failures without logging untrusted output or request details.
     onError: () => undefined,
   })

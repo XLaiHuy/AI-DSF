@@ -21,8 +21,9 @@ export function FinancialHealthPanel({ health, coach, coachRevision, goalLabel, 
     ['Điểm sức khỏe tài chính', health.score === null ? '—' : `${health.score}/100`],
     ['Quỹ dự phòng', decimalText(health.emergencyMonths, ' tháng')],
     ['Tỷ lệ tiết kiệm ước tính', decimalText(health.savingsRatePct, '%')],
-    ['Áp lực trả nợ mỗi tháng (DTI)', decimalText(health.dtiPct, '%')],
-    ['Mức trả góp thêm an toàn', formatVnd(health.maxSafeEmiVnd)],
+    ['Tỷ lệ trả nợ trên thu nhập', decimalText(health.dtiPct, '%')],
+    ['Mức trả góp thoải mái', formatVnd(health.comfortableEmiVnd ?? health.maxSafeEmiVnd)],
+    ...(health.safeEmiVnd != null ? [['Trần trả góp thêm', formatVnd(health.safeEmiVnd)]] : []),
   ] : []
 
   return (

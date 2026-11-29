@@ -1,10 +1,12 @@
 'use client'
 
-import { ROUTES } from '@fincopilot/shared-types'
+import { ROUTES, type CopilotPageContext } from '@fincopilot/shared-types'
+import { MessageCircle } from 'lucide-react'
 import { usePathname } from 'next/navigation'
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
+import { CopilotDrawer, currentCopilotPage } from '@/components/forensic/CopilotDrawer'
 import { DeskNavigation } from '@/components/radar/DeskNavigation'
-import { WorkspaceSessionProvider } from './WorkspaceSessionContext'
+import { WorkspaceSessionProvider, useWorkspaceSession } from './WorkspaceSessionContext'
 import { RadarDeskProvider, useRadarDesk } from './RadarDeskContext'
 
 export function AppShell({ children }: { children: ReactNode }) {
@@ -13,12 +15,23 @@ export function AppShell({ children }: { children: ReactNode }) {
 
 function DeskFrame({ children }: { children: ReactNode }) {
   const pathname = usePathname()
+  const { viewerKey } = useWorkspaceSession()
+  const [quickChat, setQuickChat] = useState<{ context: CopilotPageContext; path: string; viewer?: string }>()
+  const [thread, setThread] = useState<{ id: string; viewer?: string }>()
+  const chatAvailable = currentCopilotPage(pathname, '')
+  const activeChat = quickChat?.path === pathname && quickChat.viewer === viewerKey ? quickChat.context : undefined
   const { controls } = useRadarDesk()
   const radar = pathname === ROUTES.home || pathname === ROUTES.radar
   const className = radar ? controls?.isAlertsTab ? 'desk-shell desk-shell--alerts' : 'desk-shell' : 'desk-shell desk-shell--workspace'
   return <div className={className}>
     <a className="skip-link" href="#main-content">Chuyển đến nội dung chính</a>
-    <DeskNavigation />
+    <DeskNavigation quickCopilot={chatAvailable && <button type="button" aria-haspopup="dialog" aria-expanded={Boolean(activeChat)}
+      className="inline-flex min-h-10 min-w-0 items-center gap-1 rounded-md px-1.5 text-left text-xs font-semibold text-primary hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
+      onClick={() => setQuickChat({ context: currentCopilotPage(pathname, window.location.search) ?? chatAvailable, path: pathname, viewer: viewerKey })}>
+      <MessageCircle size={16} className="shrink-0" aria-hidden="true" /> Hỏi nhanh FinCopilot
+    </button>} />
     <div id="main-content" tabIndex={-1} className={radar ? 'desk-route-content' : 'desk-workspace-content'}>{children}</div>
+    {activeChat && <CopilotDrawer pageContext={activeChat} threadId={thread?.viewer === viewerKey ? thread?.id : undefined}
+      onThread={id => setThread({ id, viewer: viewerKey })} onClose={() => setQuickChat(undefined)} />}
   </div>
 }

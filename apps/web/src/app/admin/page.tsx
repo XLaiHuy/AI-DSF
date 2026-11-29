@@ -75,7 +75,7 @@ export default function AdminPage() {
       await apiClient.post('/auth/logout')
       clearAllWorkspaceSessions()
       clearKey()
-      const providers = session.data?.oauthProviders ?? { google: false, github: false }
+      const providers = session.data?.oauthProviders ?? { google: false }
       await updateSession({ kind: 'guest', user: null, oauthProviders: providers })
     } catch (cause) {
       setError(requestError(cause, 'Chưa thể đăng xuất. Vui lòng thử lại.'))

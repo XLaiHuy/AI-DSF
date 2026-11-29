@@ -43,8 +43,9 @@ export function maskedQrLink(value: string): string {
   return url.origin + path + (url.search ? '?…' : '') + (url.hash ? '#…' : '')
 }
 
-export function maskForensicText(value: string): string {
-  return maskPii(value.replaceAll('\0', '').replace(httpLink, maskedQrLink)
-    .replace(/(?<![a-z0-9])(?:0x[a-f0-9]{40}|T[1-9A-HJ-NP-Za-km-z]{33}|[13][1-9A-HJ-NP-Za-km-z]{25,34}|bc1[ac-hj-np-z02-9]{11,71})(?![a-z0-9])/gi, maskAccount))
-    .replace(/\b((?:OTP|PIN|CVV|CVC)\s*(?:là\s+|[:=]\s*)?)\d{3,8}\b/giu, '$1***')
+export function maskForensicText(value: string, fullyRedact = false): string {
+  return maskPii(value.replaceAll('\0', '').replace(httpLink, (link) => fullyRedact ? '[ĐÃ CHE]' : maskedQrLink(link))
+    .replace(/(?<![a-z0-9])(?:0x[a-f0-9]{40}|T[1-9A-HJ-NP-Za-km-z]{33}|[13][1-9A-HJ-NP-Za-km-z]{25,34}|bc1[ac-hj-np-z02-9]{11,71})(?![a-z0-9])/gi,
+      (account) => fullyRedact ? '[ĐÃ CHE]' : maskAccount(account)), fullyRedact)
+    .replace(/\b((?:OTP|PIN|CVV|CVC)\s*(?:là\s+|[:=]\s*)?)\d{3,8}\b/giu, fullyRedact ? '$1[ĐÃ CHE]' : '$1***')
 }

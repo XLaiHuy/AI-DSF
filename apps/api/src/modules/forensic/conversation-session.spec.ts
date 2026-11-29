@@ -44,7 +44,7 @@ describe('pre-audit context and routing', () => {
     const [keptContact] = compressConversationContext([{ role: 'user', content: contact }], '').recentTurns
     expect(preservesProtectedSpans(contact, keptContact.content)).toBe(true)
     expect(result.compressedTokens).toBeLessThan(result.originalTokens)
-    expect(compressConversationContext(turns, '', 6).recentTurns).toEqual([result.recentTurns[0]])
+    expect(compressConversationContext(turns, '', 9).recentTurns).toEqual([result.recentTurns[0]])
   })
 
   it('limits bytes, expires after two hours and isolates or closes sessions by owner', async () => {
@@ -57,7 +57,7 @@ describe('pre-audit context and routing', () => {
     }
     await expect(store.save(owner, id, null, state)).resolves.toBe(true)
     const first = await store.load(owner, id)
-    expect(Buffer.byteLength(first.raw ?? '')).toBeLessThanOrEqual(4096)
+    expect(Buffer.byteLength(first.raw ?? '')).toBeLessThanOrEqual(12 * 1024)
     expect((await store.load(other, id)).state).toBeUndefined()
     vi.advanceTimersByTime(7_199_000)
     expect((await store.load(owner, id)).state?.slots.amountVnd).toBe('1000000')

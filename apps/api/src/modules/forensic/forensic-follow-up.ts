@@ -95,7 +95,8 @@ export function followUpTool(question: string, audit: ForensicAuditResponse, ali
   return { rawText: question, slots: {}, ...(domain && { domain }) }
 }
 
-export function prepareFollowUp(audit: ForensicAuditResponse, input: ForensicFollowUpRequest, profile: FinancialHealthRequest | null, aliases?: readonly TeencodeAlias[]) {
+export function prepareFollowUp(audit: ForensicAuditResponse, input: ForensicFollowUpRequest, profile: FinancialHealthRequest | null,
+  aliases?: readonly TeencodeAlias[], threadContext?: import('./forensic-conversation').ConversationThreadContext) {
   const intent = classifyFollowUpIntent(input.question, audit, aliases)
   const recovery = intent === 'EMERGENCY_SCAM_RECOVERY' ? emergencyGuide(input.question) : null
   const directAnswer = recovery ? [recovery.message, ...(recovery.checklist ?? [])].join('\n\n')
@@ -133,6 +134,7 @@ export function prepareFollowUp(audit: ForensicAuditResponse, input: ForensicFol
           : 'Trả lời trực tiếp câu hỏi về hồ sơ. Dùng phần đối chiếu mới nếu có và chỉ dẫn cách xác minh. Tránh lặp điểm rủi ro đã nêu trong lịch sử.',
         dossier: buildForensicDossier(audit), question, newContext: newContext && { ...newContext, hasFraudSignal: undefined }, hasNewMaterialRisk: newContext?.hasNewMaterialRisk ?? false,
         history: input.history?.map(({ role, content }) => ({ role, content: maskForensicText(content) })),
+        threadContext,
       }),
     },
   }

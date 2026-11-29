@@ -3,21 +3,30 @@ export function maskAccount(account: string): string {
   return account.slice(0, 3) + '*'.repeat(account.length - 6) + account.slice(-3)
 }
 
-export function maskPii(text: string): string {
+const verificationCode = /((?:m[aã]\s+(?:x[aá]c\s+th[uự]c|g[uử]i\s+v[eề]\s+m[aá]y|b[aả]o\s+m[aậ]t))\s*(?:(?:l[aà]|c[uủ]a\s+b[aạ]n)\s*|[:=]\s*)*)(\d(?:[ .-]?\d){3,7})(?![ .-]?\d)/giu
+const bankAccount = /((?<!\p{L})(?:ACB|MB(?:\s*Bank)?|VPB(?:\s*ank)?|Sacombank|chuy[eể]n\s+(?:ti[eề]n|kho[aả]n)(?:\s+(?:v[aà]o|[đd][eế]n))?)(?:\s+(?:ACB|MB(?:\s*Bank)?|VPB(?:\s*ank)?|Sacombank))?\s*[:#]?\s*)(\d(?:[ .-]?\d){7,8})(?![ .-]?\d|\s*(?:[đ₫]|VN[DĐ]|[đd][oồ]ng|tri[eệ]u|t[ỷỉy]|ngh[iì]n|tr\b|k\b))/giu
+const landline = /(?<![\d+])(?:(?:\+84|0084)[ .-]?2|0[ .-]?2)[ .-]?[48](?:[ .-]?\d){8}(?![ .-]?\d)/g
+
+export function maskPii(text: string, fullyRedact = false): string {
+  const mask = (account: string) => fullyRedact ? '[ĐÃ CHE]' : maskAccount(account.replace(/[ .-]/g, ''))
   return text
     .replace(/([\p{L}\p{N}._%+'-]+)@([\p{L}\p{N}.-]+\.[\p{L}]{2,})/gu,
-      (_match, local: string, domain: string) => Array.from(local)[0] + '***@' + domain)
+      (_match, local: string, domain: string) => fullyRedact ? '[ĐÃ CHE]' : Array.from(local)[0] + '***@' + domain)
+    .replace(verificationCode, (_match, label: string) => label + (fullyRedact ? '[ĐÃ CHE]' : '***'))
     .replace(/((?:CCCD|CMND|căn\s+cước(?:\s+công\s+dân)?|STK|số\s+tài\s+khoản|tài\s+khoản(?:\s+ngân\s+hàng)?)\s*[:#]?\s*)(\d(?:[ .-]?\d){7,22})(?!\d)/giu,
-      (_match, label: string, digits: string) => label + maskAccount(digits.replace(/[ .-]/g, '')))
+      (_match, label: string, digits: string) => label + mask(digits))
     .replace(/((?:STK|số\s+tài\s+khoản|tài\s+khoản)\s*[:#]?\s*)([a-z]{1,8}\d{5,24})(?![\da-z])/giu,
-      (_match, label: string, account: string) => label + maskAccount(account))
+      (_match, label: string, account: string) => label + mask(account))
+    .replace(bankAccount, (_match, label: string, digits: string) => label + mask(digits))
+    .replace(landline, mask)
     .replace(/(?<![\d+])(?:\+84|0084)[ .-]?[35789](?:[ .-]?\d){8}(?!\d)/g, (match) => {
+      if (fullyRedact) return '[ĐÃ CHE]'
       const digits = match.replace(/[ .-]/g, '')
       const prefix = digits.startsWith('+84') ? '+84' : '0084'
       const national = digits.slice(prefix.length)
       return prefix + national.slice(0, 2) + '****' + national.slice(-3)
     })
     .replace(/(?<![\d+])0[ .-]?[35789](?:[ .-]?\d){8}(?![ .-]?\d)/g,
-      (match) => maskAccount(match.replace(/[ .-]/g, '')))
-    .replace(/(?<!\d)\d{10,23}(?!\d)/g, maskAccount)
+      mask)
+    .replace(/(?<!\d)\d{10,23}(?!\d)/g, mask)
 }

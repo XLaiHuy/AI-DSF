@@ -25,7 +25,7 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 
       let decision: unknown
       await page.route('**/api/v1/auth/session', route => route.fulfill({ json: {
         kind: 'user', user: { id: randomUUID(), email: 'ops@example.test', displayName: 'Vận hành', authProvider: 'EMAIL', role: 'ADMIN' },
-        oauthProviders: { google: false, github: false },
+        oauthProviders: { google: false },
       } }))
       await page.route('**/api/v1/admin/**', route => {
         const url = new URL(route.request().url())

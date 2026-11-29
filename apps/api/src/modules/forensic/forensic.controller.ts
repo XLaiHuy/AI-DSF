@@ -1,11 +1,11 @@
 import { PassThrough, Readable } from 'node:stream'
 import {
-  BadRequestException, Body, Controller, Delete, Get, HttpCode, HttpException, Param, PayloadTooLargeException,
+  BadRequestException, Body, Controller, Delete, Get, HttpCode, HttpException, Optional, Param, PayloadTooLargeException,
   Post, Query, Req, Res, UseGuards,
 } from '@nestjs/common'
 import {
   ApiErrorCode, ForensicAuditFieldsSchema, ForensicFollowUpRequestSchema, UserAuditFeedbackSchema, type UserAuditFeedback,
-  type ForensicAuditStreamEvent, type ForensicFollowUpRequest,
+  type ForensicAuditFields, type ForensicAuditStreamEvent, type ForensicFollowUpRequest, type SessionContext,
 } from '@fincopilot/shared-types'
 import type { FastifyReply, FastifyRequest } from 'fastify'
 import { z } from 'zod'
@@ -14,6 +14,8 @@ import { GuestSessionGuard } from '../../common/guest-session.guard'
 import { ZodValidationPipe } from '../../common/zod-validation.pipe'
 import { ForensicService, validateAuditInput } from './forensic.service'
 import { buildStix21Bundle } from './stix-exporter'
+import { streamCopilotThread } from './copilot-thread.controller'
+import { CopilotThreadService } from './copilot-thread.service'
 
 const fieldsPipe = new ZodValidationPipe(ForensicAuditFieldsSchema)
 const fieldNames = new Set(Object.keys(ForensicAuditFieldsSchema.shape))
@@ -69,14 +71,24 @@ async function parseAuditUpload(request: FastifyRequest, body: unknown) {
 @Controller('forensic')
 @UseGuards(GuestSessionGuard)
 export class ForensicController {
-  constructor(private readonly service: ForensicService) {}
+  constructor(private readonly service: ForensicService, @Optional() private readonly threads?: CopilotThreadService) {}
+
+  private async screen(session: SessionContext, fields: ForensicAuditFields, files: readonly { buffer: Buffer }[]) {
+    const { conversationId, rawText, rawQrString, claimedEntityName, sourceAlertId } = fields
+    if (!this.threads || !conversationId || !rawText || files.length || rawQrString || claimedEntityName || sourceAlertId) {
+      return this.service.screenAudit(fields, files, session)
+    }
+    const context = await this.threads.contextForScreen(session, conversationId, rawText)
+    const result = await this.service.screenAudit(fields, files, session, context)
+    return result?.type === 'guidance' ? this.threads.recordScreen(session, conversationId, rawText, result) : result
+  }
 
   @Post(['audit', 'audits'])
   @RateLimit('forensic')
   async audit(@Req() request: FastifyRequest, @Body() body: unknown) {
     const { fields, files } = await parseAuditUpload(request, body)
     try {
-      return await this.service.screenAudit(fields, files, request.session) ?? await this.service.audit(request.session, fields, files)
+      return await this.screen(request.session, fields, files) ?? await this.service.audit(request.session, fields, files)
     } finally {
       for (const { buffer } of files) buffer.fill(0)
     }
@@ -104,7 +116,7 @@ export class ForensicController {
         .header('X-Accel-Buffering', 'no')
         .send(stream)
       try {
-        const refusal = await this.service.screenAudit(fields, files, request.session)
+        const refusal = await this.screen(request.session, fields, files)
         if (refusal) emit(refusal)
         else {
           const audit = await this.service.audit(request.session, fields, files, (stage) => emit({ type: 'stage', stage }))
@@ -166,12 +178,14 @@ export class ForensicController {
 
   @Post('audits/:id/chat')
   @HttpCode(200)
-  chat(
+  async chat(
     @Req() request: FastifyRequest,
     @Param('id') id: string,
     @Body(new ZodValidationPipe(ForensicFollowUpRequestSchema)) body: ForensicFollowUpRequest,
   ) {
-    return this.service.followUp(request.session, id, body)
+    if (!this.threads) return this.service.followUp(request.session, id, body)
+    const thread = await this.threads.linkAudit(request.session, id)
+    return this.threads.chat(request.session, thread.id, body)
   }
 
   @Post('audits/:id/chat/stream')
@@ -182,6 +196,11 @@ export class ForensicController {
     @Body(new ZodValidationPipe(ForensicFollowUpRequestSchema)) body: ForensicFollowUpRequest,
     @Res() reply: FastifyReply,
   ) {
+    if (this.threads) {
+      const thread = await this.threads.linkAudit(request.session, id)
+      streamCopilotThread(this.threads, request.session, thread.id, body, reply)
+      return
+    }
     const controller = new AbortController()
     reply.raw.once('close', () => controller.abort())
     const events = await this.service.streamFollowUp(request.session, id, body, controller.signal)

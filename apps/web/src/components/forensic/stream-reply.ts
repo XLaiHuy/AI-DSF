@@ -1,4 +1,4 @@
-import { ForensicFollowUpResponseSchema, type ForensicFollowUpRequest, type ForensicFollowUpResponse } from '@fincopilot/shared-types'
+import { ForensicFollowUpResponseSchema, type CopilotThreadChat, type ForensicFollowUpResponse } from '@fincopilot/shared-types'
 import { z } from 'zod'
 
 const eventSchema = z.union([
@@ -6,7 +6,7 @@ const eventSchema = z.union([
   ForensicFollowUpResponseSchema.omit({ answer: true }).extend({ done: z.literal(true) }),
 ])
 
-export async function streamReply(path: string, input: ForensicFollowUpRequest, signal: AbortSignal,
+export async function streamReply(path: string, input: CopilotThreadChat, signal: AbortSignal,
   onText: (text: string) => void): Promise<ForensicFollowUpResponse> {
   const response = await fetch(`/api/v1${path}/stream`, {
     method: 'POST', credentials: 'include', signal,
@@ -34,7 +34,8 @@ export async function streamReply(path: string, input: ForensicFollowUpRequest, 
         const event = eventSchema.parse(JSON.parse(data))
         if ('done' in event) {
           if (!answer.trim()) throw new Error('Stream reply is empty')
-          return { answer, meta: event.meta, richCard: event.richCard, toolTrace: event.toolTrace, cta: event.cta }
+          const { meta, threadId, richCard, richCards, actionCard, toolTrace, cta } = event
+          return { answer, meta, threadId, richCard, richCards, actionCard, toolTrace, cta }
         }
         answer += event.delta
         if (answer.length > 64_000) throw new Error('Stream reply exceeds its limit')

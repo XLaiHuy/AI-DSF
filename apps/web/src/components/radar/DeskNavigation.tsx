@@ -6,7 +6,7 @@ import { AudioLines, Calculator, ChevronDown, CircleUserRound, Bookmark, History
 import Image from 'next/image'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
-import { useEffect, useRef, useState, useTransition } from 'react'
+import { useEffect, useRef, useState, useTransition, type ReactNode } from 'react'
 import { auditListQuery, marketOverviewQuery, profileQuery, sessionQuery, surveyHistoryQuery } from '@/lib/workspace-data'
 import { useRadarDesk } from '@/components/layout/RadarDeskContext'
 
@@ -14,7 +14,7 @@ export function DeskMark() {
   return <span aria-hidden="true" className="desk-logo"><AudioLines size={19} /></span>
 }
 
-export function DeskNavigation() {
+export function DeskNavigation({ quickCopilot }: { quickCopilot?: ReactNode } = {}) {
   const session = useQuery(sessionQuery)
   const queryClient = useQueryClient()
   const pathname = usePathname()
@@ -44,6 +44,7 @@ export function DeskNavigation() {
   return <nav className="desk-nav" aria-label="Điều hướng chính">
     <div className="desk-nav-top"><Link href="/" className="desk-brand" onNavigate={event => navigate(event, ROUTES.home)} onPointerEnter={prefetchMarket} onFocus={prefetchMarket}><DeskMark />FinCopilot</Link>
       {process.env.NEXT_PUBLIC_UI_FIXTURE_MODE === 'true' && <span className="ui-fixture-label" aria-label="Chế độ dữ liệu minh họa, không phải dữ liệu thật">BẢN MẪU</span>}
+      {quickCopilot}
       <button type="button" ref={menuButton} onKeyDown={event => { if (event.key === 'Escape') setExpanded(false) }} className="desk-menu" aria-label="Menu điều hướng" aria-expanded={expanded} aria-controls="desk-destinations" onClick={()=>setExpanded(!expanded)}><Menu /></button></div>
     <div id="desk-destinations" className="desk-destinations" data-open={expanded} onClick={()=>setExpanded(false)} onKeyDown={(event) => { if (event.key === 'Escape') { setExpanded(false); menuButton.current?.focus() } }}>
       <Link className="desk-profile" aria-current={activePath === ROUTES.profile ? 'page' : undefined} href={profile} onNavigate={event => navigate(event, ROUTES.profile, profile)} onPointerEnter={prefetchProfile} onFocus={prefetchProfile}><span className="desk-avatar">{user?.avatarUrl ? <Image unoptimized width={32} height={32} className="h-full w-full rounded-full object-cover" src={user.avatarUrl} alt="" /> : <CircleUserRound size={22}/>}</span><span>{user?.displayName || 'Hồ sơ tài chính'}<small>{user ? 'Tài khoản cá nhân' : session.data?.kind === 'guest' ? 'Phiên khách' : 'Mở hồ sơ'}</small></span><ChevronDown size={15}/></Link>

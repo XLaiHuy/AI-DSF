@@ -11,19 +11,13 @@ const providers = {
     token: 'https://oauth2.googleapis.com/token',
     scope: 'openid email profile',
   },
-  github: {
-    provider: 'GITHUB',
-    authorize: 'https://github.com/login/oauth/authorize',
-    token: 'https://github.com/login/oauth/access_token',
-    scope: 'read:user user:email',
-  },
 } as const
 
-export const OAuthProviderSchema = z.enum(['google', 'github'])
+export const OAuthProviderSchema = z.enum(['google'])
 export type OAuthProvider = z.infer<typeof OAuthProviderSchema>
 export const oauthLifetimeSeconds = 10 * 60
 export type OAuthIdentity = {
-  provider: 'GOOGLE' | 'GITHUB'
+  provider: 'GOOGLE'
   subject: string
   email: string
   name: string | null
@@ -42,8 +36,6 @@ const email = z.string().trim().toLowerCase().pipe(z.email().max(254))
 const name = z.string().transform((text) => text.trim().slice(0, 150) || null).nullish()
 const tokenResponse = z.object({ access_token: z.string().min(1) })
 const googleUser = z.object({ sub: z.string().min(1).max(255), email, email_verified: z.literal(true), name })
-const githubUser = z.object({ id: z.number().int().positive(), name })
-const githubEmails = z.array(z.object({ email, primary: z.boolean(), verified: z.boolean() }))
 
 export function oauthCallbackPath(provider: OAuthProvider): string {
   return `/api/v1/auth/${provider}/callback`
@@ -58,7 +50,7 @@ export class OAuthService {
   }
 
   get availableProviders() {
-    return { google: Boolean(this.credentials('google')), github: Boolean(this.credentials('github')) }
+    return { google: Boolean(this.credentials('google')) }
   }
 
   start(provider: OAuthProvider, requestedReturnTo?: unknown) {
@@ -123,21 +115,10 @@ export class OAuthService {
       }),
     })
 
-    if (provider === 'google') {
-      const user = await this.fetchJson('https://openidconnect.googleapis.com/v1/userinfo', googleUser, {
-        headers: { Authorization: `Bearer ${token}` },
-      })
-      return { provider: 'GOOGLE', subject: user.sub, email: user.email, name: user.name ?? null }
-    }
-
-    const headers = { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json' }
-    const [user, emails] = await Promise.all([
-      this.fetchJson('https://api.github.com/user', githubUser, { headers }),
-      this.fetchJson('https://api.github.com/user/emails', githubEmails, { headers }),
-    ])
-    const primary = emails.find((candidate) => candidate.primary && candidate.verified)
-    if (!primary) throw new UnauthorizedException()
-    return { provider: 'GITHUB', subject: String(user.id), email: primary.email, name: user.name ?? null }
+    const user = await this.fetchJson('https://openidconnect.googleapis.com/v1/userinfo', googleUser, {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+    return { provider: 'GOOGLE', subject: user.sub, email: user.email, name: user.name ?? null }
   }
 
   private credentials(provider: OAuthProvider) {

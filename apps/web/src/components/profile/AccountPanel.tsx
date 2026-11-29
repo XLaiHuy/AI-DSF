@@ -3,7 +3,7 @@
 import { AuthLoginSchema, AuthRegisterSchema, ROUTES, safeReturnTo, type AuthSessionResponse } from '@fincopilot/shared-types'
 import Image from 'next/image'
 import { useQueryClient } from '@tanstack/react-query'
-import { Camera, Github, LockKeyhole, LogIn, LogOut } from 'lucide-react'
+import { Camera, LockKeyhole, LogIn, LogOut } from 'lucide-react'
 import { useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import { z } from 'zod'
 import { Badge, Button, buttonVariants, Card, Input, Label } from '@/components/ui'
@@ -14,7 +14,6 @@ import { cn } from '@/lib/utils'
 
 const modes = ['login', 'register'] as const
 type AuthMode = typeof modes[number]
-type OAuthProvider = 'google' | 'github'
 const oauthUrlResponse = z.strictObject({ url: z.url({ protocol: /^https$/ }) })
 
 function EmailAuth({
@@ -235,13 +234,14 @@ export function AccountStatus({ session }: { session: AuthSessionResponse }) {
 export function AccountPanel({ session, returnTo }: { session: Extract<AuthSessionResponse, { kind: 'guest' }>; returnTo: string }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const googleEnabled = session.oauthProviders.google
 
-  async function startOAuth(provider: OAuthProvider) {
+  async function startOAuth() {
     setBusy(true)
     setError('')
     try {
       const query = new URLSearchParams({ returnTo: safeReturnTo(returnTo) })
-      const { url } = await apiClient.get('/auth/' + provider + '/url?' + query, { schema: oauthUrlResponse, cache: 'no-store' })
+      const { url } = await apiClient.get('/auth/google/url?' + query, { schema: oauthUrlResponse, cache: 'no-store' })
       window.location.assign(url)
     } catch (cause) {
       setError(requestError(cause, 'Chưa thể kết nối với nhà cung cấp đăng nhập. Vui lòng thử lại.'))
@@ -258,21 +258,17 @@ export function AccountPanel({ session, returnTo }: { session: Extract<AuthSessi
         <EmailAuth busy={busy} changeBusy={setBusy} reportError={setError} returnTo={returnTo} />
         <div className="space-y-3 border-t border-border pt-4">
           <h3 className="text-sm font-semibold">Đăng nhập bằng tài khoản có sẵn</h3>
-          <div className="grid gap-3">
-            {(['google', 'github'] as const).map((provider) => (
-              <div className="space-y-1" key={provider}>
-                <Button variant="outline" className="min-h-11 w-full justify-start" disabled={busy || !session.oauthProviders[provider]}
-                  onClick={() => void startOAuth(provider)} aria-describedby={!session.oauthProviders[provider] ? provider + '-unavailable' : undefined}>
-                  {provider === 'google' ? <LogIn size={16} aria-hidden="true" /> : <Github size={16} aria-hidden="true" />}
-                  {provider === 'google' ? 'Tiếp tục với Google' : 'Tiếp tục với GitHub'}
-                </Button>
-                {!session.oauthProviders[provider] && (
-                  <p id={provider + '-unavailable'} className="px-1 text-xs text-muted-foreground">
-                    {provider === 'google' ? 'Google' : 'GitHub'} chưa được cấu hình.
-                  </p>
-                )}
-              </div>
-            ))}
+          <div className="space-y-1">
+            <Button variant="outline" className="min-h-11 w-full justify-start" disabled={busy || !googleEnabled}
+              onClick={() => void startOAuth()} aria-describedby={!googleEnabled ? 'google-unavailable' : undefined}>
+              <LogIn size={16} aria-hidden="true" />
+              Tiếp tục với Google
+            </Button>
+            {!googleEnabled && (
+              <p id="google-unavailable" className="px-1 text-xs text-muted-foreground">
+                Đăng nhập bằng Google hiện chưa khả dụng.
+              </p>
+            )}
           </div>
         </div>
         <AuthError error={error} />

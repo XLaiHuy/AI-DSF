@@ -7,7 +7,7 @@ import cookie from '@fastify/cookie'
 import Fastify from 'fastify'
 import { authCookie, guestCookie, GuestSessionGuard, sessionCookieOptions } from '../../common/guest-session.guard'
 import type { PrismaService } from '../../common/prisma.service'
-import { OAuthService } from './oauth.service'
+import { OAuthProviderSchema, OAuthService } from './oauth.service'
 import { hashPassword, verifyPassword } from './password'
 import { ProfileAuthController } from './profile-auth.controller'
 import { ProfileAuthService } from './profile-auth.service'
@@ -49,8 +49,6 @@ describe('OAuth state', () => {
     APP_BASE_URL: 'http://localhost:3000',
     GOOGLE_CLIENT_ID: 'fake-google-id',
     GOOGLE_CLIENT_SECRET: 'fake-google-secret',
-    GITHUB_CLIENT_ID: 'fake-github-id',
-    GITHUB_CLIENT_SECRET: 'fake-github-secret',
   }))
 
   it('binds the state and PKCE challenge to the callback provider', () => {
@@ -61,8 +59,15 @@ describe('OAuth state', () => {
     expect(params.get('code_challenge')).toMatch(/^[\w-]{43}$/)
     const pending = service.readStateCookie('google', cookieValue)
     expect(service.verifyState(params.get('state'), pending)).toMatch(/^[\w-]{43}$/)
-    expect(service.readStateCookie('github', cookieValue)).toBeNull()
     expect(() => service.verifyState('mismatch', pending)).toThrow(UnauthorizedException)
+  })
+
+  it('advertises Google and rejects the retired OAuth provider', () => {
+    expect(service.availableProviders).toEqual({ google: true })
+    expect(OAuthProviderSchema.safeParse('github').success).toBe(false)
+    const { cookieValue } = service.start('google')
+    const legacyCookie = Buffer.from(Buffer.from(cookieValue, 'base64url').toString().replace('google', 'github')).toString('base64url')
+    expect(service.readStateCookie('google', legacyCookie)).toBeNull()
   })
 
   it('sends a 302 error redirect through Fastify even when the route starts at 200', async () => {
@@ -136,27 +141,15 @@ describe('OAuth state', () => {
 
   afterEach(() => vi.unstubAllGlobals())
 
-  it('uses the verified primary GitHub email for an account with a private address', async () => {
-    const fetch = vi.fn(async (url: string) => {
-      switch (url) {
-        case 'https://github.com/login/oauth/access_token':
-          return Response.json({ access_token: 'fake-access-token' })
-        case 'https://api.github.com/user':
-          return Response.json({ id: 42, name: 'Ngọc', email: null })
-        case 'https://api.github.com/user/emails':
-          return Response.json([
-            { email: 'other@example.com', verified: true, primary: false },
-            { email: 'verified@example.com', verified: true, primary: true },
-          ])
-        default:
-          throw new Error('Unexpected URL')
-      }
-    })
+  it('uses the verified Google subject and email', async () => {
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(Response.json({ access_token: 'fake-access-token' }))
+      .mockResolvedValueOnce(Response.json({ sub: '42', email: 'Verified@example.com', email_verified: true, name: 'Ngọc' }))
     vi.stubGlobal('fetch', fetch)
-    await expect(service.exchange('github', 'fake-code', 'fake-verifier')).resolves.toEqual({
-      provider: 'GITHUB', subject: '42', email: 'verified@example.com', name: 'Ngọc',
+    await expect(service.exchange('google', 'fake-code', 'fake-verifier')).resolves.toEqual({
+      provider: 'GOOGLE', subject: '42', email: 'verified@example.com', name: 'Ngọc',
     })
-    expect(fetch).toHaveBeenCalledTimes(3)
+    expect(fetch).toHaveBeenCalledTimes(2)
   })
 
   it('requires a verified Google email', async () => {
@@ -166,16 +159,6 @@ describe('OAuth state', () => {
     await expect(service.exchange('google', 'fake-code', 'fake-verifier')).rejects.toThrow(UnauthorizedException)
   })
 
-  it('rejects an unverified primary GitHub address even when a secondary address is verified', async () => {
-    vi.stubGlobal('fetch', vi.fn()
-      .mockResolvedValueOnce(Response.json({ access_token: 'fake-access-token' }))
-      .mockResolvedValueOnce(Response.json({ id: 42 }))
-      .mockResolvedValueOnce(Response.json([
-        { email: 'primary@example.com', verified: false, primary: true },
-        { email: 'secondary@example.com', verified: true, primary: false },
-      ])))
-    await expect(service.exchange('github', 'fake-code', 'fake-verifier')).rejects.toThrow(UnauthorizedException)
-  })
 })
 
 describe('session cookies', () => {
@@ -256,6 +239,7 @@ describe('guest account merge', () => {
     financialProfile: { findUnique: vi.fn(), updateMany: vi.fn() },
     forensicAudit: { updateMany: vi.fn() },
     calculationSession: { updateMany: vi.fn() },
+    copilotThread: { updateMany: vi.fn() },
   }
   const transaction = vi.fn((fn: (client: typeof tx) => unknown) => fn(tx))
   const service = new ProfileAuthService({
@@ -279,6 +263,7 @@ describe('guest account merge', () => {
     expect(tx.financialProfile.updateMany).toHaveBeenCalledWith(transfer)
     expect(tx.forensicAudit.updateMany).toHaveBeenCalledWith(transfer)
     expect(tx.calculationSession.updateMany).toHaveBeenCalledWith(transfer)
+    expect(tx.copilotThread.updateMany).toHaveBeenCalledWith(transfer)
   })
 
   it('keeps an existing user profile and still transfers both histories', async () => {
@@ -292,11 +277,11 @@ describe('guest account merge', () => {
     expect(tx.calculationSession.updateMany).toHaveBeenCalledOnce()
   })
 
-  it.each(['GOOGLE', 'GITHUB'] as const)('merges a verified %s email into the existing account', async (provider) => {
+  it('merges a verified Google email into the existing account', async () => {
     tx.user.findFirst.mockResolvedValue(null)
     tx.user.findUnique.mockResolvedValue(existingUser)
     await expect(service.oauthLogin({
-      provider, subject: '123', email: existingUser.email, name: 'Provider display name',
+      provider: 'GOOGLE', subject: '123', email: existingUser.email, name: 'Provider display name',
     }, guestSessionId)).resolves.toMatchObject({ id: userId, authProvider: 'EMAIL' })
     expect(tx.user.create).not.toHaveBeenCalled()
     const transfer = { where: { guestSessionId, userId: null }, data: { guestSessionId: null, userId } }
@@ -305,11 +290,11 @@ describe('guest account merge', () => {
     expect(tx.calculationSession.updateMany).toHaveBeenCalledWith(transfer)
   })
 
-  it.each(['GOOGLE', 'GITHUB'] as const)('rejects an implicit %s email match to an admin account', async (provider) => {
+  it('rejects an implicit Google email match to an admin account', async () => {
     tx.user.findFirst.mockResolvedValue(null)
     tx.user.findUnique.mockResolvedValue({ ...existingUser, role: 'ADMIN' })
     await expect(service.oauthLogin({
-      provider, subject: '123', email: existingUser.email, name: null,
+      provider: 'GOOGLE', subject: '123', email: existingUser.email, name: null,
     }, guestSessionId)).rejects.toBeInstanceOf(ConflictException)
     expect(tx.user.create).not.toHaveBeenCalled()
     expect(tx.forensicAudit.updateMany).not.toHaveBeenCalled()

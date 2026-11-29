@@ -33,7 +33,7 @@ import { CopilotToolsService } from './copilot-tools.service'
 import { ConversationSessionStore } from './conversation-session.store'
 import type { PreAuditTurn } from './context-compressor'
 import { buildForensicRiskAssessment } from './risk-assessment.engine'
-import { routeForensicConversation } from './forensic-conversation'
+import { routeForensicConversation, type ConversationThreadContext } from './forensic-conversation'
 import { type CommunityProposal, ThreatMemoryService } from './threat-memory.service'
 
 const institutionCacheTtlMs = 5 * 60_000
@@ -113,19 +113,20 @@ export class ForensicService {
     @Optional() private readonly copilotTools?: CopilotToolsService,
   ) {}
 
-  async screenAudit(fields: ForensicAuditFields, files: readonly Upload[], session?: SessionContext) {
+  async screenAudit(fields: ForensicAuditFields, files: readonly Upload[], session?: SessionContext, threadContext?: ConversationThreadContext) {
     const { conversationId, rawText } = fields
     const store = this.conversations
     const aliases = this.threatMemory?.cachedAliases()
     const copilot = this.copilotTools
     const runCopilot = session && copilot
-      ? (input: Omit<Parameters<CopilotToolsService['planAndExecute']>[0], 'session'>) => copilot.planAndExecute({ ...input, session })
+      ? (input: Omit<Parameters<CopilotToolsService['planAndExecute']>[0], 'session'>) => copilot.planAndExecute({ ...input, session, threadContext })
       : undefined
-    if (!session || !conversationId || !store) return routeForensicConversation(fields, files.length > 0, this.ai, aliases, undefined, runCopilot)
+    if (!session || !conversationId || !store) return routeForensicConversation(fields, files.length > 0, this.ai, aliases, undefined, runCopilot, threadContext)
 
     let pending: ReturnType<ConversationSessionStore['load']> | undefined
     const load = () => (pending ??= store.load(session, conversationId)).catch(() => undefined)
-    const result = await routeForensicConversation(fields, files.length > 0, this.ai, aliases, async () => (await load())?.state, runCopilot)
+    const result = await routeForensicConversation(fields, files.length > 0, this.ai, aliases,
+      async () => (await load())?.state, runCopilot, threadContext)
     if (result?.type !== 'guidance' || !rawText) return result
 
     const snapshot = await load()
@@ -441,29 +442,29 @@ export class ForensicService {
     } : null
   }
 
-  private async prepareReply(session: SessionContext, id: string, input: ForensicFollowUpRequest, signal?: AbortSignal) {
+  private async prepareReply(session: SessionContext, id: string, input: ForensicFollowUpRequest, signal?: AbortSignal, threadContext?: ConversationThreadContext) {
     const audit = await this.read(session, id)
     const aliases = this.threatMemory?.cachedAliases()
     const tool = this.copilotTools && !signal?.aborted ? followUpTool(input.question, audit, aliases) : undefined
     if (tool && this.copilotTools) {
       let llmProvider: string | null = null
-      const guidance = await this.copilotTools.planAndExecute({ ...tool, session }, {
+      const guidance = await this.copilotTools.planAndExecute({ ...tool, session, threadContext }, {
         signal, onProvider: provider => { llmProvider = provider },
       })
       if (guidance?.intent === 'NEEDS_DETAILS' || guidance?.intent === 'FINANCIAL_EDUCATION') {
         const planning: ForensicFollowUpResponse = ForensicFollowUpResponseSchema.parse({
-          answer: guidance.message, toolTrace: guidance.toolTrace, richCard: guidance.richCard, cta: guidance.cta,
+          answer: guidance.message, toolTrace: guidance.toolTrace, richCard: guidance.richCard, richCards: guidance.richCards, cta: guidance.cta,
           meta: { llmProvider, degradedMode: false, intent: guidance.intent },
         })
         return { planning }
       }
     }
     const profile = classifyFollowUpIntent(input.question, audit, aliases) === 'NEW_CONTEXT' ? await this.loadFinancialProfile(session) : null
-    return { reply: prepareFollowUp(audit, input, profile, aliases) }
+    return { reply: prepareFollowUp(audit, input, profile, aliases, threadContext) }
   }
 
-  async followUp(session: SessionContext, id: string, input: ForensicFollowUpRequest) {
-    const { planning, reply } = await this.prepareReply(session, id, input)
+  async followUp(session: SessionContext, id: string, input: ForensicFollowUpRequest, threadContext?: ConversationThreadContext) {
+    const { planning, reply } = await this.prepareReply(session, id, input, undefined, threadContext)
     if (planning) return planning
     if (reply.directAnswer) return { answer: reply.directAnswer, meta: { llmProvider: null, degradedMode: false, ...reply.meta } }
 
@@ -476,8 +477,8 @@ export class ForensicService {
     })
   }
 
-  async streamFollowUp(session: SessionContext, id: string, input: ForensicFollowUpRequest, signal: AbortSignal) {
-    const { planning, reply } = await this.prepareReply(session, id, input, signal)
+  async streamFollowUp(session: SessionContext, id: string, input: ForensicFollowUpRequest, signal: AbortSignal, threadContext?: ConversationThreadContext) {
+    const { planning, reply } = await this.prepareReply(session, id, input, signal, threadContext)
     return planning ? copilotFollowUpEvents(planning, signal) : followUpEvents(this.ai, reply, signal)
   }
 

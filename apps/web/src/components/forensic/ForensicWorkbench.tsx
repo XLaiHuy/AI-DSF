@@ -7,6 +7,7 @@ import {
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowUp, Bot, ChartNoAxesCombined, Check, FileText, LoaderCircle, Plus, QrCode, RotateCcw, ShieldAlert, ShieldCheck, Wallet, X } from 'lucide-react'
 import Link from 'next/link'
+import { useRouter } from 'next/navigation'
 import { useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type FormEvent, type ReactNode } from 'react'
 import { useWorkspaceField, useWorkspaceSession, type ForensicReply as Reply } from '@/components/layout/WorkspaceSessionContext'
 import { Alert, Button, Label } from '@/components/ui'
@@ -15,6 +16,8 @@ import { auditListQuery, auditQuery, formatVnd, requestError, sessionQuery } fro
 import { cn } from '@/lib/utils'
 import { addAttachments, AttachmentStrip } from './AttachmentStrip'
 import { CopilotRichCard } from './CopilotRichCard'
+import { CopilotActionCard } from './CopilotActionCard'
+import { CopilotThreadConversation, CopilotThreadHistory, threadDetailQuery, threadListQuery } from './CopilotDrawer'
 import { AuditHistory } from './AuditHistory'
 import { clearConversationCache, conversationCacheExpiry, readConversationCache, writeConversationCache } from './conversation-cache'
 import { ForensicReport } from './ForensicReport'
@@ -152,10 +155,14 @@ function AgentBubble({ answer, streamed, complete = true, degraded, status, stag
   )
 }
 
-export function ForensicWorkbench({ handoff, uploadMaxMb, pdfMaxPages }: {
+export function ForensicWorkbench({ handoff, uploadMaxMb, pdfMaxPages, threadId, selectedAuditId, newChat, after }: {
   handoff: ForensicHandoff
   uploadMaxMb: number
   pdfMaxPages: number
+  threadId?: string
+  selectedAuditId?: string
+  newChat?: boolean
+  after?: string
 }) {
   const [entity, setEntity] = useWorkspaceField('forensic', 'entity')
   const [sourceAlertId, setSourceAlertId] = useWorkspaceField('forensic', 'sourceAlertId')
@@ -170,6 +177,7 @@ export function ForensicWorkbench({ handoff, uploadMaxMb, pdfMaxPages }: {
   const [pending, setPending] = useState<Pending>()
   const [error, setError] = useState('')
   const [resetting, setResetting] = useState(false)
+  const [newConversationRevision, setNewConversationRevision] = useState(0)
   const [conversationSession, setConversationSession] = useWorkspaceField('forensic', 'conversationSession')
   const [dragging, setDragging] = useState(false)
   const input = useRef<HTMLInputElement>(null)
@@ -182,13 +190,19 @@ export function ForensicWorkbench({ handoff, uploadMaxMb, pdfMaxPages }: {
   const activeRequest = useRef<AbortController>(null)
   const demoRequest = useRef<AbortController>(null)
   const queryClient = useQueryClient()
+  const router = useRouter()
   const session = useQuery(sessionQuery)
   const { viewerKey: viewer, clearForensicSession, update, sessions } = useWorkspaceSession()
   const savedScrollTop = sessions.forensic.scrollTop
   const scrollerRestored = useRef<HTMLDivElement | null>(null)
   const [restore, setRestore] = useState<ReturnType<typeof readConversationCache>>()
-  const restoreId = restore?.owner === viewer && !conversation ? restore?.activeAuditId : undefined
+  const restoreId = selectedAuditId && conversation?.audit.auditId !== selectedAuditId ? selectedAuditId
+    : restore?.owner === viewer && !conversation ? restore?.activeAuditId : undefined
   const report = useQuery({ ...auditQuery(restoreId ?? ''), enabled: Boolean(restoreId), retry: false })
+  const currentAuditId = conversation?.audit.auditId
+  const linked = useQuery({ ...threadListQuery(viewer, currentAuditId), enabled: Boolean(viewer && currentAuditId && !threadId && !newChat) })
+  const linkedThreadId = linked.data?.threads[0]?.id
+  const storedReplies = useQuery({ ...threadDetailQuery(linkedThreadId ?? '', viewer), enabled: Boolean(linkedThreadId && !threadId && !newChat) })
   const restoringReport = Boolean(restoreId && report.isPending)
   const handoffKey = JSON.stringify(handoff)
   const [previousHandoff, setPreviousHandoff] = useWorkspaceField('forensic', 'handoffKey')
@@ -246,19 +260,35 @@ export function ForensicWorkbench({ handoff, uploadMaxMb, pdfMaxPages }: {
     setConversation, setDraft, setEntity, setPreAuditTurns, setPreviousHandoff, setSourceAlertId, update])
 
   useEffect(() => {
-    if (!restoreId || !restore) return
+    if (!restoreId || (!restore && !selectedAuditId)) return
     if (report.isSuccess) {
       setConversation({
         audit: report.data, reportRevealed: true,
         submission: { text: report.data.privacyProof.rawTextMasked ?? '', context: '' },
-        replies: (restore.followUpTurns ?? []).map(turn => ({ ...turn, streamed: false })),
+        replies: (restore?.followUpTurns ?? []).map(turn => ({ ...turn, streamed: false })),
       })
       setRestore(undefined)
     } else if (report.isError) {
       if (report.error instanceof ApiError && [403, 404].includes(report.error.status)) setRestore(undefined)
       else setError('Chưa mở lại được báo cáo. Tải lại trang để thử lại.')
     }
-  }, [restoreId, restore, report.data, report.error, report.isSuccess, report.isError, setConversation])
+  }, [restoreId, restore, selectedAuditId, report.data, report.error, report.isSuccess, report.isError, setConversation])
+
+  useEffect(() => {
+    const thread = storedReplies.data
+    if (!thread || thread.linkedAuditId !== currentAuditId) return
+    const replies: Reply[] = thread.messages.flatMap((message, index, messages) => {
+      const previous = messages[index - 1]
+      return message.role === 'assistant' && previous?.role === 'user' ? [{
+        question: previous.content, answer: message.content, streamed: false, threadId: thread.id,
+        richCard: message.richCards?.[0], richCards: message.richCards, toolTrace: message.toolTrace, actionCard: message.actionCard,
+        meta: { degradedMode: false, llmProvider: null },
+      }] : []
+    })
+    setConversation(current => current?.audit.auditId === thread.linkedAuditId && replies.length >= current.replies.length
+      ? { ...current, replies: replies.map((reply, index) => current.replies[index]?.meta && current.replies[index].answer === reply.answer
+        ? { ...current.replies[index], ...reply, meta: current.replies[index].meta } : reply) } : current)
+  }, [storedReplies.data, currentAuditId, setConversation])
 
   useEffect(() => {
     if (!conversationSession || conversationSession.owner !== viewer || restoreId) return
@@ -446,6 +476,8 @@ export function ForensicWorkbench({ handoff, uploadMaxMb, pdfMaxPages }: {
             { question: text, ...reply, streamed: false },
           ],
         } : current)
+        void queryClient.invalidateQueries({ queryKey: threadListQuery(viewer, conversation.audit.auditId).queryKey })
+        if (reply.threadId) void queryClient.invalidateQueries({ queryKey: threadDetailQuery(reply.threadId, viewer).queryKey })
       } else {
         const sameSession = conversationSession.expiresAt > Date.now()
         const id = sameSession ? conversationSession.id : crypto.randomUUID()
@@ -488,6 +520,7 @@ export function ForensicWorkbench({ handoff, uploadMaxMb, pdfMaxPages }: {
             owner: conversationSession.owner, id, expiresAt: conversationCacheExpiry(),
           })
           setPreAuditTurns((previous) => [...previous, { question: submission.text, answer: audit.message, guidance: audit.type === 'guidance' ? audit : undefined }])
+          if (audit.type === 'guidance' && audit.threadId) void queryClient.invalidateQueries({ queryKey: ['copilot', 'threads', viewer] })
           if (!resubmission) setDraft('')
           return
         }
@@ -530,11 +563,33 @@ export function ForensicWorkbench({ handoff, uploadMaxMb, pdfMaxPages }: {
     ? [...replies, { ...pending, answer: pending.text ?? '', streamed: true, meta: undefined }]
     : replies
 
+  const history = <CopilotThreadHistory selected={threadId ?? linkedThreadId}
+    onSelect={thread => router.push(thread.linkedAuditId ? `/forensic?auditId=${thread.linkedAuditId}` : `/forensic?threadId=${thread.id}`)}
+    onNew={() => {
+      if (newChat) setNewConversationRevision(revision => revision + 1)
+      else router.push('/forensic?chat=1')
+    }} />
+
+  if (threadId || newChat) return <section className="grid min-w-0 gap-3" aria-label="Trò chuyện với FinCopilot">
+    <header className="flex flex-wrap items-center justify-between gap-2 border-b border-border py-2">
+      <h1 className="font-semibold">Trò chuyện với FinCopilot</h1>
+      <Link href="/forensic" className="rounded px-2 py-2 text-sm font-medium text-primary hover:underline focus-visible:outline-2 focus-visible:outline-ring">Mở giám định</Link>
+    </header>
+    <div className="grid min-w-0 items-start gap-3 min-[901px]:grid-cols-[minmax(0,14rem)_minmax(0,1fr)]">
+      <div>{history}</div>
+      <div className="min-w-0 rounded-xl border border-border bg-card">
+        <CopilotThreadConversation key={threadId ?? newConversationRevision} threadId={threadId} after={after}
+          pageContext={{ route: '/forensic' }} onThreadReady={newChat ? id => router.replace(`/forensic?threadId=${id}`) : undefined} />
+      </div>
+    </div>
+  </section>
+
   return (
     <section className="forensic-workspace flex min-w-0 flex-col" aria-label="Hội thoại giám định">
       <header className="print-hidden flex shrink-0 flex-wrap items-center justify-between gap-1 border-b border-border py-1.5">
         <h1 className="min-w-0 text-base font-semibold tracking-tight sm:text-lg">Giám định tài chính</h1>
         <div className="flex min-w-0 flex-wrap items-center gap-1.5 pe-2">
+          {history}
           <AuditHistory dropdown />
           <Button variant="ghost" type="button" className="min-h-11 gap-1 px-2 text-xs sm:text-sm" disabled={Boolean(pending) || loadingDemo || resetting || !conversationSession} onClick={() => void resetConversation()}>
             <RotateCcw size={16} aria-hidden="true" className="hidden sm:inline-block" /> Phiên mới
@@ -564,9 +619,10 @@ export function ForensicWorkbench({ handoff, uploadMaxMb, pdfMaxPages }: {
       {preAuditTurns.map(({ question, answer, guidance }, index) => <div key={index} className="grid gap-3">
         <p className="ml-auto max-w-[85%] whitespace-pre-wrap [overflow-wrap:anywhere] rounded-xl bg-accent p-3 text-sm">{question}</p>
         <div className="min-w-0" aria-live="polite"><AgentBubble answer={answer} complete>
-          {(guidance?.richCard || Boolean(guidance?.toolTrace?.length)) && <CopilotRichCard card={guidance?.richCard} trace={guidance?.toolTrace}
+          {(guidance?.richCard || Boolean(guidance?.toolTrace?.length)) && <CopilotRichCard card={guidance?.richCard} cards={guidance?.richCards} trace={guidance?.toolTrace}
             surveyActionLabel={guidance?.richCard && 'openSurveyHref' in guidance.richCard &&
               guidance.cta?.href === guidance.richCard.openSurveyHref ? guidance.cta.label : undefined} />}
+          {guidance?.threadId && guidance.actionCard && <CopilotActionCard threadId={guidance.threadId} action={guidance.actionCard} />}
         </AgentBubble>
           {!!guidance?.checklist?.length && <ol aria-label="Các bước ứng cứu" className="mt-3 list-decimal space-y-2 rounded-lg border border-verdict-warning-border bg-verdict-warning-bg py-3 pe-3 ps-9 text-sm leading-relaxed text-verdict-warning">
             {guidance.checklist.map(step => <li key={step}>{step}</li>)}
@@ -628,11 +684,12 @@ export function ForensicWorkbench({ handoff, uploadMaxMb, pdfMaxPages }: {
               <AgentBubble answer={reply.answer} streamed={reply.streamed} complete={Boolean(reply.meta)} degraded={reply.meta?.degradedMode}
                 status={reply.meta || reply.answer ? undefined : 'FinCopilot đang trả lời…'} busy={Boolean(pending) || loadingDemo}
                 reaudit={reply.meta?.suggestReaudit && additions.length ? () => reaudit([...new Set(additions)].join('\n')) : undefined}>
-                {(reply.richCard || Boolean(reply.toolTrace?.length)) && <CopilotRichCard card={reply.richCard} trace={reply.toolTrace}
+                {(reply.richCard || Boolean(reply.toolTrace?.length)) && <CopilotRichCard card={reply.richCard} cards={reply.richCards} trace={reply.toolTrace}
                   surveyActionLabel={reply.richCard && 'openSurveyHref' in reply.richCard && reply.cta?.href === reply.richCard.openSurveyHref
                     ? reply.cta.label : undefined} />}
                 {reply.cta && !reply.richCard && <Link className="inline-block rounded-lg border px-3 py-2 text-sm font-semibold text-primary"
                   href={reply.cta.href}>{reply.cta.label}</Link>}
+                {reply.threadId && reply.actionCard && <CopilotActionCard threadId={reply.threadId} action={reply.actionCard} />}
               </AgentBubble>
             </div>
           })}

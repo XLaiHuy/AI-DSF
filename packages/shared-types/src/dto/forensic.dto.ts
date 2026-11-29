@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { DataProvenance, DtiRiskBand, FindingSeverity, QrScheme, QrServiceCode, RuleCode, VerdictLevel } from '../enums'
 import { decimalString, nonnegativeDecimal } from './decimal'
+import { FinancialHealthRequestSchema } from './profile.dto'
 import { ProductFreshnessSchema, VerificationReceiptSchema } from './verification.dto'
 
 export const LearningTraceSchema = z.strictObject({
@@ -80,7 +81,7 @@ export const CopilotRichCardSchema = z.discriminatedUnion('kind', [
   z.strictObject({
     kind: z.literal('SAFE_LOAN_LIMIT'),
     monthlyIncomeVnd: nonnegativeDecimal, monthlyExpenseVnd: nonnegativeDecimal, existingDebtPaymentVnd: nonnegativeDecimal,
-    maxSafeEmiVnd: nonnegativeDecimal, termMonths: months, referenceRatePct: nonnegativeDecimal,
+    maxSafeEmiVnd: nonnegativeDecimal, comfortableEmiVnd: nonnegativeDecimal.optional(), termMonths: months, referenceRatePct: nonnegativeDecimal,
     maxSafePrincipalVnd: nonnegativeDecimal, safeDtiCapPct: z.literal('35'), openSurveyHref: copilotHref('survey'),
   }),
   z.strictObject({
@@ -92,11 +93,19 @@ export const CopilotRichCardSchema = z.discriminatedUnion('kind', [
   z.strictObject({
     kind: z.literal('PROFILE_SNAPSHOT'),
     score: z.number().int().min(0).max(100).nullable(), dtiPct: nonnegativeDecimal.nullable(), emergencyMonths: nonnegativeDecimal.nullable(),
-    maxSafeEmiVnd: nonnegativeDecimal.nullable(), monthlySurplusVnd: decimalString.nullable(),
+    maxSafeEmiVnd: nonnegativeDecimal.nullable(), safeEmiVnd: nonnegativeDecimal.nullable().optional(), monthlySurplusVnd: decimalString.nullable(),
     summary: z.string().max(240), openProfileHref: copilotHref('profile'),
   }),
 ])
 export type CopilotRichCard = z.infer<typeof CopilotRichCardSchema>
+
+export const CopilotActionCardSchema = z.strictObject({
+  kind: z.literal('UPDATE_PROFILE'),
+  values: FinancialHealthRequestSchema.partial(),
+  confirmationToken: z.string().regex(/^[\w-]{43}$/),
+  executedAt: z.iso.datetime().optional(),
+})
+export type CopilotActionCard = z.infer<typeof CopilotActionCardSchema>
 
 export const ForensicGuidanceSchema = z.strictObject({
   type: z.literal('guidance'),
@@ -106,6 +115,9 @@ export const ForensicGuidanceSchema = z.strictObject({
   cta: z.strictObject({ label: z.string(), href: z.string().regex(/^\/(?:survey|profile|radar|forensic)(?:\?[^\s#]*)?$/) }).optional(),
   toolTrace: z.array(CopilotToolTraceItemSchema).max(3).optional(),
   richCard: CopilotRichCardSchema.optional(),
+  richCards: z.array(CopilotRichCardSchema).min(1).max(3).optional(),
+  actionCard: CopilotActionCardSchema.optional(),
+  threadId: z.uuid().optional(),
   extractedSlots: z.strictObject({ domain: domain.optional(), amountVnd: nonnegativeDecimal.optional(), termMonths: z.number().int().min(1).max(600).optional(), goalNote: z.string().trim().min(1).max(160).optional() }).optional(),
 })
 export type ForensicGuidance = z.infer<typeof ForensicGuidanceSchema>
@@ -372,8 +384,11 @@ export const ForensicFollowUpRequestSchema = z.strictObject({
 })
 export const ForensicFollowUpResponseSchema = z.strictObject({
   answer: z.string(),
+  threadId: z.uuid().optional(),
   toolTrace: z.array(CopilotToolTraceItemSchema).max(3).optional(),
   richCard: CopilotRichCardSchema.optional(),
+  richCards: ForensicGuidanceSchema.shape.richCards,
+  actionCard: CopilotActionCardSchema.optional(),
   cta: ForensicGuidanceSchema.shape.cta,
   meta: z.strictObject({
     llmProvider: z.string().nullable(),
@@ -386,3 +401,23 @@ export const ForensicFollowUpResponseSchema = z.strictObject({
 export type ForensicChatTurn = z.infer<typeof ForensicChatTurnSchema>
 export type ForensicFollowUpRequest = z.infer<typeof ForensicFollowUpRequestSchema>
 export type ForensicFollowUpResponse = z.infer<typeof ForensicFollowUpResponseSchema>
+
+export const CopilotPageContextSchema = z.strictObject({
+  route: z.enum(['/', '/radar', '/forensic', '/survey', '/profile']),
+  articleId: z.uuid().optional(), productId: z.uuid().optional(), surveySessionId: z.uuid().optional(),
+})
+export const CopilotThreadChatSchema = ForensicFollowUpRequestSchema.extend({ pageContext: CopilotPageContextSchema.optional() })
+export type CopilotThreadChat = z.infer<typeof CopilotThreadChatSchema>
+export type CopilotPageContext = z.infer<typeof CopilotPageContextSchema>
+export const CopilotThreadCreateSchema = z.strictObject({ title: z.string().trim().min(1).max(120).optional(), linkedAuditId: z.uuid().optional() })
+export const CopilotThreadSummarySchema = z.strictObject({
+  id: z.uuid(), title: z.string(), linkedAuditId: z.uuid().nullable(), lastMessageAt: z.iso.datetime(),
+})
+export type CopilotThreadSummary = z.infer<typeof CopilotThreadSummarySchema>
+export const CopilotThreadListSchema = z.strictObject({ threads: z.array(CopilotThreadSummarySchema) })
+export const CopilotThreadDetailSchema = CopilotThreadSummarySchema.extend({ messages: z.array(ForensicChatTurnSchema.extend({
+  id: z.uuid(), intent: z.string().nullable(), auditId: z.uuid().nullable(), createdAt: z.iso.datetime(),
+  richCards: ForensicGuidanceSchema.shape.richCards, toolTrace: ForensicGuidanceSchema.shape.toolTrace,
+  actionCard: CopilotActionCardSchema.optional(),
+})) })
+export const CopilotActionRequestSchema = z.strictObject({ threadId: z.uuid(), confirmationToken: CopilotActionCardSchema.shape.confirmationToken })

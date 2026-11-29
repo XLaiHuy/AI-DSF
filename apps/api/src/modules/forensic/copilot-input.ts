@@ -3,20 +3,37 @@ import { SurveyTermMonthsSchema, type FinancialHealthRequest, type ForensicGuida
 import { parseNaturalProfile } from '../profile-auth/profile-natural'
 import { normalizeVietnamese } from './data/trusted-institutions'
 import { parseVnd } from './hard-rules.engine'
+import { normalizeColloquialMoney } from './vn-colloquial-money'
+import type { ConversationThreadContext } from './forensic-conversation'
 
 export type ExtractedSlots = NonNullable<ForensicGuidance['extractedSlots']>
 export type SurveyDomain = 'LOAN' | 'INVEST' | 'SAVINGS'
 export type CopilotIntent = SurveyDomain | 'RADAR' | 'REFINANCE' | 'PROFILE' | 'SAFE_LOAN_LIMIT' | 'GOAL_PLANNER'
-export type CopilotInput = { rawText: string; session: SessionContext; slots: ExtractedSlots; domain?: SurveyDomain }
+export type CopilotInput = { rawText: string; session: SessionContext; slots: ExtractedSlots; domain?: SurveyDomain; profileText?: string; threadContext?: ConversationThreadContext }
 
 const namedBanks = [
   ['VPB', /\bvp ?bank\b/], ['VCB', /\b(?:vietcombank|vcb)\b/], ['CTG', /\b(?:vietinbank|ctg)\b/],
   ['AGR', /\bagribank\b/], ['BIDV', /\bbidv\b/], ['TCB', /\b(?:techcombank|tcb)\b/],
-  ['MBB', /\b(?:mb ?bank|mbb)\b/], ['ACB', /\bacb\b/], ['VIB', /\bvib\b/], ['TPB', /\btp ?bank\b/],
+  ['MBB', /\b(?:mb(?: ?bank)?|mbb)\b/], ['ACB', /\bacb\b/], ['VIB', /\bvib\b/], ['TPB', /\btp ?bank\b/],
+  ['STB', /\b(?:sacombank|stb)\b/],
+  ['FEC', /\bfe ?credit\b/], ['HMC', /\bhome ?credit\b/], ['MCR', /\bm ?credit\b/],
 ] as const
 
-export function copilotBankCodes(normalized: string) {
-  return namedBanks.filter(([, name]) => name.test(normalized)).map(([code]) => code)
+export function copilotBankCodes(raw: string) {
+  const includeBanks = new Set<string>()
+  const excludeBanks = new Set<string>()
+  for (const clause of raw.split(/[,;.!?\n]|\b(?:nhưng|nhung|còn|con)\s+/iu)) {
+    const plain = normalizeVietnamese(clause)
+    for (const [code, name] of namedBanks) {
+      for (const match of plain.matchAll(new RegExp(name.source, 'g'))) {
+        const prefix = plain.slice(0, match.index)
+        const exclude = /\b(?:ngoai tru|loai tru|bo qua|tru|khong (?:muon |can |chon |tinh )?(?:vay|gui|lay|o|tai)?)\s*(?:[\w ]{0,24})$/.test(prefix)
+        if (exclude) excludeBanks.add(code)
+        else includeBanks.add(code)
+      }
+    }
+  }
+  return { includeBanks: [...includeBanks].filter(code => !excludeBanks.has(code)), excludeBanks: [...excludeBanks] }
 }
 
 export function isPlanningIntent(intent?: CopilotIntent): intent is Exclude<CopilotIntent, 'PROFILE'> {
@@ -30,8 +47,8 @@ export const termToken = /(?<![\p{L}\d.,-])(\d{1,3})\s*(tháng|thang|năm|nam)(?
 const safeLoan = /\bvay\b.{0,28}\b(?:toi da|bao nhieu (?:thi|de) an toan)\b/
 const goalPlanner = /\b(?:can|nen|phai) (?:gop|tich luy|de danh) bao nhieu\b|\b(?:gop|de danh) bao nhieu (?:moi|hang) thang\b/
 
-const refinance = /\b(?:dao no|doi khoan vay|chuyen khoan vay|tai cap von|tai tai tro khoan vay)\b/
-const loan = /\b(?:muon vay|can vay|du dinh vay|neu vay|nen vay|ke hoach vay|vay (?:mua\b|tin chap\b|the chap\b|\d))/
+const refinance = /\b(?:dao no|doi khoan vay|chuyen khoan vay|tai cap von|tai tai tro(?: khoan vay)?)\b/
+const loan = /\b(?:(?:muon|can|dinh|tinh|du dinh|neu|nen|ke hoach|tinh thu) vay\b|vay (?:mua\b|tin chap\b|the chap\b|\d)|(?:tinh|so sanh) (?:tien tra gop|khoan vay|lich tra no)\b)/
 const invest = /\b(?:dau tu|quy mo)\b/
 const savings = /\b(?:gui tiet kiem|tich luy)\b/
 const profile = /\b(?:suc khoe tai chinh|danh gia tai chinh ca nhan)\b/
@@ -44,7 +61,7 @@ const monthlyPrefix = /\b(?:moi thang|hang thang|dinh ky)(?: (?:toi|minh|muon|go
 
 export function copilotIntent(raw: string, domain?: SurveyDomain): CopilotIntent | undefined {
   if (raw.length > 2000) return undefined
-  const plain = normalizeVietnamese(raw)
+  const plain = normalizeVietnamese(normalizeColloquialMoney(raw))
   if (refinance.test(plain)) return 'REFINANCE'
   if (recent.test(plain) && (alertTopic.test(plain) || rateTopic.test(plain))) return 'RADAR'
   if (safeLoan.test(plain)) return 'SAFE_LOAN_LIMIT'
@@ -60,6 +77,28 @@ export function copilotIntent(raw: string, domain?: SurveyDomain): CopilotIntent
   }
 }
 
+export function segmentClausesByIntent(raw: string, domain?: SurveyDomain) {
+  const text = normalizeColloquialMoney(raw).trim()
+  const pieces = text.split(/(?:[;\n]+|,(?!\d))\s*|\s+(?:và|va|đồng thời|dong thoi|sau đó|sau do)\s+/iu).filter(Boolean)
+  const clauses: { text: string; intent?: CopilotIntent }[] = []
+  for (const piece of pieces) {
+    const previous = clauses.at(-1)
+    const detected = copilotIntent(piece)
+    // A quoted current rate belongs with the preceding loan, not with market news.
+    const intent = previous && detected === 'RADAR' && /^[\s]*(?:lãi|lai)(?: suất| suat)?\s/iu.test(piece) ? undefined : detected
+    if (previous && (!previous.intent || !intent || intent === previous.intent)) {
+      previous.text += `, ${piece}`
+      previous.intent ??= intent
+    } else {
+      clauses.push({ text: piece, intent })
+    }
+  }
+  if (clauses.length && !clauses[0].intent) clauses[0].intent = copilotIntent(clauses[0].text, domain)
+  return clauses.some(clause => clause.intent && clause.intent !== 'PROFILE')
+    ? clauses.filter(clause => clause.intent !== 'PROFILE' || profile.test(normalizeVietnamese(clause.text)))
+    : clauses
+}
+
 export function copilotProfileAmounts(raw: string): FinancialHealthRequest {
   // Natural profile parsing uses clause boundaries to ignore unrelated amounts.
   return parseNaturalProfile(raw
@@ -71,12 +110,14 @@ export function copilotProfileAmounts(raw: string): FinancialHealthRequest {
 const single = <T,>(values: T[]) => values.length === 1 ? values[0] : undefined
 
 export function copilotTerm(raw: string, priorTerm?: number) {
+  raw = normalizeColloquialMoney(raw)
   const terms = [...raw.matchAll(termToken)].map(match =>
     Number(match[1]) * (normalizeVietnamese(match[2]) === 'nam' ? 12 : 1))
   return SurveyTermMonthsSchema.safeParse(single(terms) ?? (terms.length ? undefined : priorTerm)).data
 }
 
 export function copilotGoalAmounts(raw: string) {
+  raw = normalizeColloquialMoney(raw)
   const figures = [...raw.matchAll(amountToken)].flatMap(match => {
     const value = parseVnd(match)
     if (value == null) return []
@@ -92,6 +133,7 @@ export function copilotGoalAmounts(raw: string) {
 }
 
 export function copilotAmounts(raw: string, intent: CopilotIntent, slots: ExtractedSlots) {
+  raw = normalizeColloquialMoney(raw)
   const amounts = [...raw.matchAll(amountToken)].flatMap(match => {
     const value = parseVnd(match)
     if (value == null) return []
@@ -139,6 +181,7 @@ export function copilotLoanGoal(raw: string) {
 }
 
 export function copilotRefinanceRates(raw: string) {
+  raw = normalizeColloquialMoney(raw)
   const rates = [...raw.matchAll(rateToken)].map(match => {
     const prefix = normalizeVietnamese(raw.slice(Math.max(0, match.index - 70), match.index))
     const suffix = normalizeVietnamese(raw.slice(match.index + match[0].length, match.index + match[0].length + 20))

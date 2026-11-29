@@ -1,0 +1,165 @@
+import { randomUUID } from 'node:crypto'
+import { maskForensicText } from './qr-evidence'
+import { modalityGate } from './vn-colloquial-money'
+import { AiGatewayService } from '../ai-gateway/ai-gateway.service'
+import { estimateVietnameseTokens } from './context-compressor'
+import { normalizeVietnamese } from './data/trusted-institutions'
+import { embeddingCosine, readThreatEmbedding } from './threat-memory.service'
+import { PrismaService } from '../../common/prisma.service'
+import { stripSpoofedBoundaryTags } from '../../common/untrusted-text'
+import { Injectable, UnauthorizedException } from '@nestjs/common'
+import type { SessionContext } from '@fincopilot/shared-types'
+import { Prisma, type UserMemoryCategory } from '@prisma/client'
+
+const maxMemories = 30
+const liveProfileFact = /\b(?:luong|thu nhap|chi phi sinh hoat|chi tieu|so du|du no|dang no|dang vay|da vay|dang tra|tai khoan|tien dang co|tien de danh)\b/
+const memoryTopics = [
+  ['home', /\b(?:mua nha|mua can ho|nha o)\b/],
+  ['car', /\b(?:mua xe|mua o to)\b/],
+  ['renovation', /\b(?:sua nha|cai tao nha)\b/],
+  ['education', /\b(?:hoc phi|du hoc|di hoc|giao duc)\b/],
+  ['business', /\b(?:kinh doanh|mo cua hang)\b/],
+  ['reserve', /\b(?:du phong|khan cap)\b/],
+  ['retirement', /\b(?:nghi huu|huu tri)\b/],
+  ['debt', /\b(?:tra het no|tat toan|tra no)\b/],
+  ['term', /\b(?:ky han|thoi han|dai han|ngan han)\b/],
+  ['liquidity', /\b(?:rut tien|de rut|linh hoat|thanh khoan)\b/],
+  ['risk', /\b(?:rui ro|an toan|bien dong|lo von|bao toan von)\b/],
+  ['rate', /\b(?:lai suat|lai co dinh|lai tha noi)\b/],
+  ['cost', /\b(?:phi|chi phi|tong tien tra)\b/],
+  ['bank', /\b(?:ngan hang|acb|mb|vpbank|vietcombank|techcombank|sacombank|bidv|agribank)\b/],
+] as const
+const memoryKinds: readonly [UserMemoryCategory, RegExp][] = [
+  ['GOAL', /\b(?:muc tieu|du dinh|ke hoach|muon tich luy|muon tiet kiem)\b/],
+  ['PREFERENCE', /\b(?:uu tien|ua thich|thich|muon uu tien)\b/],
+  ['CONSTRAINT', /\b(?:gioi han|toi da|toi thieu|it nhat|nhieu nhat|chi duoc)\b/],
+]
+
+export function extractUserMemories(raw: string) {
+  const { canWrite } = modalityGate(raw)
+  if (!canWrite || /[?？]/u.test(raw)) return []
+  const facts = maskForensicText(stripSpoofedBoundaryTags(raw), true)
+    // Long, unlabeled identifiers must not enter long-term memory either.
+    .replace(/\p{Nd}(?:[ .-]?\p{Nd}){3,}/gu, '[ĐÃ CHE]')
+    .split(/[;\n]+|,(?!\d)|[.!?](?!\d)/u)
+    .flatMap(clause => {
+      const summaryText = clause.trim().replace(/\s+/gu, ' ')
+      if (!summaryText || estimateVietnameseTokens(summaryText) > 120) return []
+      const plain = normalizeVietnamese(summaryText)
+      if (liveProfileFact.test(plain)) return []
+      const category = memoryKinds.find(([, match]) => match.test(plain))?.[0]
+      const topic = memoryTopics.find(([, match]) => match.test(plain))?.[0]
+      return category && topic ? [{ category, factKey: `${category}:${topic}`, summaryText }] : []
+    })
+  return Array.from(new Map(facts.map(fact => [fact.factKey, fact])).values()).slice(0, 5)
+}
+
+function features(value: string) {
+  return new Set(normalizeVietnamese(value).split(' ').filter(word => word.length > 2 && !['minh', 'muon', 'nguoi', 'dung'].includes(word)))
+}
+
+type MemoryCandidate = { id: string; summaryText: string; embeddingJson: Prisma.JsonValue; embeddingModel: string | null }
+type QueryEmbedding = Awaited<ReturnType<AiGatewayService['embedTextWithModel']>>
+
+export function rankUserMemories(raw: string, rows: readonly MemoryCandidate[], query: QueryEmbedding) {
+  const terms = features(raw)
+  let budget = 250
+  return rows.map(row => {
+    const tokens = features(row.summaryText)
+    const lexical = terms.size && tokens.size ? [...tokens].filter(word => terms.has(word)).length / Math.sqrt(terms.size * tokens.size) : 0
+    const vector = query && row.embeddingModel === query.model ? readThreatEmbedding(row.embeddingJson) : null
+    const cosine = query && vector ? embeddingCosine(vector, query.vector) : 0
+    return { id: row.id, summaryText: row.summaryText, score: lexical + (cosine >= 0.45 ? cosine : 0) }
+  }).filter(row => row.score > 0).sort((a, b) => b.score - a.score).filter(row => {
+    const tokens = estimateVietnameseTokens(row.summaryText + '\n')
+    if (tokens > budget) return false
+    budget -= tokens
+    return true
+  }).slice(0, 5)
+}
+
+function userId(session: SessionContext) {
+  if (session.kind !== 'user') throw new UnauthorizedException()
+  return session.userId
+}
+
+@Injectable()
+export class UserMemoryService {
+  constructor(private readonly prisma: PrismaService, private readonly ai: AiGatewayService) {}
+
+  private async enabled(id: string, db: Prisma.TransactionClient = this.prisma) {
+    const profile = await db.financialProfile.findUnique({ where: { userId: id }, select: { memoryEnabled: true } })
+    return profile?.memoryEnabled !== false
+  }
+
+  private withLock<T>(id: string, work: (tx: Prisma.TransactionClient) => Promise<T>) {
+    return this.prisma.$transaction(async tx => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${'copilot-memory:' + id}, 0))`
+      return work(tx)
+    })
+  }
+
+  async list(session: SessionContext) {
+    const id = userId(session)
+    const [enabled, items] = await Promise.all([
+      this.enabled(id),
+      this.prisma.userMemory.findMany({ where: { userId: id }, orderBy: [{ lastUsedAt: 'desc' }, { id: 'asc' }],
+        take: maxMemories, select: { id: true, category: true, summaryText: true, lastUsedAt: true } }),
+    ])
+    return { enabled, items }
+  }
+
+  async remove(session: SessionContext, memoryId?: string) {
+    const id = userId(session)
+    await this.withLock(id, tx => tx.userMemory.deleteMany({ where: { userId: id, ...(memoryId && { id: memoryId }) } }))
+  }
+
+  async setEnabled(session: SessionContext, memoryEnabled: boolean) {
+    const id = userId(session)
+    await this.withLock(id, tx => tx.financialProfile.upsert({ where: { userId: id },
+      create: { id: randomUUID(), userId: id, memoryEnabled }, update: { memoryEnabled, updatedAt: new Date() } }))
+    return { enabled: memoryEnabled }
+  }
+
+  async remember(session: SessionContext, sourceThreadId: string, raw: string) {
+    if (session.kind !== 'user') return
+    const id = session.userId
+    const facts = extractUserMemories(raw)
+    if (!facts.length || !await this.enabled(id)) return
+    const embeddings = await Promise.all(facts.map(fact => this.ai.embedTextWithModel(fact.summaryText).catch(() => null)))
+    await this.withLock(id, async tx => {
+      if (!await this.enabled(id, tx)) return
+      const lastUsedAt = new Date()
+      for (const [index, fact] of facts.entries()) {
+        const data = { ...fact, sourceThreadId, lastUsedAt, embeddingJson: embeddings[index]?.vector ?? Prisma.DbNull,
+          embeddingModel: embeddings[index]?.model ?? null }
+        await tx.userMemory.upsert({ where: { userId_factKey: { userId: id, factKey: fact.factKey } }, create: { userId: id, ...data }, update: data })
+      }
+      const overflow = await tx.userMemory.findMany({ where: { userId: id }, orderBy: [{ lastUsedAt: 'desc' }, { updatedAt: 'desc' }, { id: 'asc' }],
+        skip: maxMemories, select: { id: true } })
+      if (overflow.length) await tx.userMemory.deleteMany({ where: { userId: id, id: { in: overflow.map(row => row.id) } } })
+    })
+  }
+
+  async retrieve(session: SessionContext, raw: string) {
+    if (session.kind !== 'user' || !await this.enabled(session.userId)) return []
+    const id = session.userId
+    const rows = await this.prisma.userMemory.findMany({ where: { userId: id }, take: maxMemories,
+      orderBy: [{ lastUsedAt: 'desc' }, { id: 'asc' }] })
+    if (!rows.length) return []
+    const safe = maskForensicText(stripSpoofedBoundaryTags(raw), true)
+    const query = rows.some(row => row.embeddingModel) ? await this.ai.embedTextWithModel(safe).catch(() => null) : null
+    return this.withLock(id, async tx => {
+      if (!await this.enabled(id, tx)) return []
+      const hits = rankUserMemories(safe, rows, query)
+      if (!hits.length) return []
+      const current = await tx.userMemory.findMany({ where: { userId: id, id: { in: hits.map(hit => hit.id) } },
+        select: { id: true, summaryText: true } })
+      const unchanged = hits.filter(hit => current.some(row => row.id === hit.id && row.summaryText === hit.summaryText))
+      if (unchanged.length && modalityGate(raw).canWrite) {
+        await tx.userMemory.updateMany({ where: { userId: id, id: { in: unchanged.map(hit => hit.id) } }, data: { lastUsedAt: new Date() } })
+      }
+      return unchanged.map(hit => hit.summaryText)
+    })
+  }
+}

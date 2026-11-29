@@ -10,6 +10,7 @@ import { Alert, Button, Card } from '@/components/ui'
 import { profileQuery, sessionQuery } from '@/lib/workspace-data'
 import { AccountPanel, AccountStatus } from './AccountPanel'
 import { FinancialProfileForm } from './FinancialProfileForm'
+import { MemoryManagerPanel } from './MemoryManagerPanel'
 import { SurveyHistory } from './SurveyHistory'
 
 export function ProfileCenter({ notice, noticeVariant, returnTo }: { notice: string; noticeVariant: 'safe' | 'danger'; returnTo: string }) {
@@ -29,6 +30,7 @@ export function ProfileCenter({ notice, noticeVariant, returnTo }: { notice: str
       )}
       {session.data && <AccountStatus session={session.data} />}
       <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+        <div className="order-2 min-w-0 xl:order-none">
         {profile.isPending && (
           <Card className="p-5 text-sm text-muted-foreground"><p role="status">Đang tải dữ liệu tài chính…</p></Card>
         )}
@@ -42,14 +44,18 @@ export function ProfileCenter({ notice, noticeVariant, returnTo }: { notice: str
           <FinancialProfileForm key={profile.data.profile?.id ?? 'new'} initial={profile.data.profile}
             initialHealth={profile.data.health ?? null} saved={saved} setSaved={setSaved} />
         )}
-        <aside className="min-w-0 space-y-5">
-          {session.data?.kind === 'guest' && <AccountPanel session={session.data} returnTo={returnTo} />}
+        </div>
+        <aside className="contents xl:block xl:min-w-0 xl:space-y-5">
+          {session.data?.kind === 'guest' && <div className="order-1 min-w-0 xl:order-none"><AccountPanel session={session.data} returnTo={returnTo} /></div>}
+          <div className="order-3 min-w-0 space-y-5 xl:order-none">
+          {session.data?.kind === 'user' && <MemoryManagerPanel userId={session.data.user.id} />}
           <AuditHistory />
           <SurveyHistory />
           {session.data?.kind === 'user' && session.data.user.role === 'ADMIN' && <Link href={ROUTES.admin}
             className="flex min-h-11 w-fit items-center gap-2 rounded-md px-2 text-sm font-medium text-primary hover:underline focus-visible:outline-2 focus-visible:outline-ring">
             Cổng vận hành quản trị <ArrowRight size={16} aria-hidden="true" />
           </Link>}
+          </div>
         </aside>
       </div>
     </div>

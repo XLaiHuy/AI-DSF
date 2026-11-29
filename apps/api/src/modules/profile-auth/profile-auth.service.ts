@@ -54,7 +54,7 @@ export class ProfileAuthService {
     return profile ? serializeProfile(profile) : null
   }
 
-  async updateProfile(session: SessionContext, data: FinancialProfileUpdate): Promise<FinancialProfileDto> {
+  async updateProfile(session: SessionContext, data: FinancialProfileUpdate, db: Prisma.TransactionClient = this.prisma): Promise<FinancialProfileDto> {
     for (const key of moneyFields) {
       const value = data[key]
       if (value == null) continue
@@ -66,7 +66,7 @@ export class ProfileAuthService {
       }
     }
     const owner = profileOwner(session)
-    const profile = await this.prisma.financialProfile.upsert({
+    const profile = await db.financialProfile.upsert({
       where: owner,
       create: { ...data, ...owner, id: randomUUID() },
       update: { ...data, updatedAt: new Date() },
@@ -176,12 +176,14 @@ export class ProfileAuthService {
 
   private async mergeGuest(tx: Prisma.TransactionClient, userId: string, guestSessionId: string) {
     const where = { guestSessionId, userId: null }
+    const transfer = { where, data: { userId, guestSessionId: null } }
+    // Action confirmation locks the thread before it changes the profile.
+    await tx.copilotThread.updateMany(transfer)
     const existingProfile = await tx.financialProfile.findUnique({ where: { userId }, select: { id: true } })
     // Preserve the old profile for historical calculation references while retiring its guest owner.
     await tx.financialProfile.updateMany({
       where, data: { guestSessionId: null, userId: existingProfile ? null : userId },
     })
-    const transfer = { where, data: { userId, guestSessionId: null } }
     await tx.forensicAudit.updateMany(transfer)
     await tx.calculationSession.updateMany(transfer)
   }

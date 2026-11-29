@@ -1,7 +1,7 @@
 import type { CopilotRichCard as CardData, CopilotToolTraceItem } from '@fincopilot/shared-types'
 import { ArrowUpRight } from 'lucide-react'
 import Link from 'next/link'
-import type { ReactNode } from 'react'
+import { useId, useState, type ReactNode } from 'react'
 import { formatCatalogDate, freshnessLabels } from '@/lib/catalog-provenance'
 import { formatRate } from '@/lib/financial-format'
 import { formatVietnamTime, formatVnd } from '@/lib/workspace-data'
@@ -35,13 +35,23 @@ function Metrics({ items }: { items: [string, ReactNode][] }) {
 
 function ToolTrace({ trace }: { trace: readonly CopilotToolTraceItem[] }) {
   const checked = trace.filter(({ status }) => status !== 'skipped')
-  return <details className="rounded-lg border border-border bg-muted/40 px-2.5 text-xs">
+  const traceLabel: Record<CopilotToolTraceItem['tool'], string> = {
+    PROFILE_HEALTH: 'Hồ sơ', LOAN_SURVEY: 'Bảng lãi ngân hàng', INVESTMENT_SURVEY: 'Danh mục tích lũy',
+    REFINANCE_SIM: 'Phương án đổi khoản vay', RADAR_ALERTS: 'Cảnh báo mới', SAFE_LOAN_LIMIT: 'Khả năng vay', GOAL_PLANNER: 'Mục tiêu',
+  }
+  return <details className="group rounded-lg border border-border bg-muted/40 px-2.5 text-xs">
     <summary className="min-h-9 cursor-pointer py-2 font-medium [overflow-wrap:anywhere] focus-visible:outline-primary">
-      {checked.length ? 'Đã đối chiếu ' + checked.length + ' công cụ xác thực · ' + checked.map(({ label }) => label).join(' · ')
-        : 'Xem trạng thái công cụ xác thực'}
+      {checked.length ? <>
+        <span className="inline-block max-w-[calc(100%-1rem)] truncate align-bottom group-open:hidden">
+          Đã đối chiếu: {[...new Set(checked.map(({ tool }) => traceLabel[tool]))].join(' · ')}
+        </span>
+        <span className="hidden max-w-[calc(100%-1rem)] truncate align-bottom group-open:inline-block">
+          Đã đối chiếu {checked.length} công cụ xác thực · {checked.map(({ label }) => label).join(' · ')}
+        </span>
+      </> : 'Xem nguồn cần đối chiếu'}
     </summary>
     <ol className="divide-y divide-border border-t border-border">
-      {trace.map(({ tool, label, summary, durationMs, status }) => <li key={tool} className="py-2 [overflow-wrap:anywhere]">
+      {trace.map(({ tool, label, summary, status, durationMs }, index) => <li key={`${tool}-${index}`} className="py-2 [overflow-wrap:anywhere]">
         <p className="font-semibold">{label}</p>
         <p className="text-muted-foreground">{statusLabels[status]} · {durationMs} ms</p>
         <p>{summary}</p>
@@ -50,13 +60,39 @@ function ToolTrace({ trace }: { trace: readonly CopilotToolTraceItem[] }) {
   </details>
 }
 
-export function CopilotRichCard({ card, trace, surveyActionLabel }: {
-  card?: CardData; trace?: readonly CopilotToolTraceItem[]; surveyActionLabel?: string
+const cardLabels: Record<CardData['kind'], string> = {
+  PROFILE_SNAPSHOT: 'Hồ sơ thu chi', SAFE_LOAN_LIMIT: 'Khả năng vay', LOAN_PLAN: 'Gói phù hợp',
+  REFINANCE_PLAN: 'Đổi khoản vay', GOAL_PLANNER: 'Mục tiêu', RADAR_BRIEF: 'Cảnh báo', INVESTMENT_PLAN: 'Tích lũy',
+}
+
+export function CopilotRichCard({ card, cards, trace, surveyActionLabel }: {
+  card?: CardData; cards?: readonly CardData[]; trace?: readonly CopilotToolTraceItem[]; surveyActionLabel?: string
 }) {
+  const [selected, setSelected] = useState(0)
+  const id = useId()
+  const items = cards?.length ? cards : card ? [card] : []
+  const active = Math.min(selected, Math.max(0, items.length - 1))
   return <div className="min-w-0 space-y-2 pt-2">
     {!!trace?.length && <ToolTrace trace={trace} />}
-    {card && <section className="min-w-0 space-y-2.5 rounded-lg border border-border bg-background p-2.5 sm:p-3">
-      <CardBody card={card} surveyActionLabel={surveyActionLabel} />
+    {!!items.length && <section className="min-w-0 space-y-2.5 rounded-lg border border-border bg-background p-2.5 sm:p-3">
+      {items.length > 1 && <div role="tablist" aria-label="Kết quả đối chiếu" className="flex flex-wrap gap-1 border-b border-border pb-2">
+        {items.map((item, index) => <button type="button" role="tab" aria-selected={active === index}
+          aria-controls={`${id}-panel-${index}`} id={`${id}-tab-${index}`} tabIndex={active === index ? 0 : -1} key={index}
+          className="min-h-10 rounded-md px-2.5 text-sm aria-selected:bg-accent aria-selected:text-accent-foreground focus-visible:outline-2 focus-visible:outline-ring"
+          onClick={() => setSelected(index)} onKeyDown={event => {
+            if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
+            event.preventDefault()
+            const next = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1
+              : (index + (event.key === 'ArrowRight' ? 1 : -1) + items.length) % items.length
+            setSelected(next)
+            document.getElementById(`${id}-tab-${next}`)?.focus()
+          }}>{index + 1} · {cardLabels[item.kind]}</button>)}
+      </div>}
+      {items.length === 1 ? <CardBody card={items[0]} surveyActionLabel={surveyActionLabel} />
+        : items.map((item, index) => <div key={index} id={`${id}-panel-${index}`} role="tabpanel"
+          aria-labelledby={`${id}-tab-${index}`} hidden={index !== active} tabIndex={0} className="space-y-2.5">
+          {index === active && <CardBody card={item} surveyActionLabel={index === 0 ? surveyActionLabel : undefined} />}
+        </div>)}
     </section>}
   </div>
 }
@@ -143,12 +179,13 @@ function CardBody({ card, surveyActionLabel }: { card: CardData; surveyActionLab
     case 'SAFE_LOAN_LIMIT':
       return <>
         <h3 className="font-semibold">Số tiền vay tối đa theo ngân sách</h3>
-        <p className="text-lg font-semibold text-primary">{amount(card.maxSafePrincipalVnd)}</p>
+        <p className="text-sm text-muted-foreground">Trần vay tối đa an toàn <span className="ml-1 text-lg font-semibold text-primary">{amount(card.maxSafePrincipalVnd)}</span></p>
         <Metrics items={[
           ['Thu nhập mỗi tháng', amount(card.monthlyIncomeVnd)], ['Chi phí sinh hoạt', amount(card.monthlyExpenseVnd)],
-          ['Đang trả nợ mỗi tháng', amount(card.existingDebtPaymentVnd)], ['Có thể trả thêm mỗi tháng', amount(card.maxSafeEmiVnd)],
+          ['Đang trả nợ mỗi tháng', amount(card.existingDebtPaymentVnd)], ['Mức trả góp thoải mái', amount(card.comfortableEmiVnd ?? null)],
+          ['Trần trả góp thêm', amount(card.maxSafeEmiVnd)],
         ]} />
-        <p className="text-xs text-muted-foreground">{card.termMonths} tháng · lãi tham khảo {formatRate(card.referenceRatePct)}/năm · tổng trả nợ tối đa {card.safeDtiCapPct}% thu nhập. Ước tính theo dư nợ giảm dần, chưa tính phí.</p>
+        <p className="text-xs text-muted-foreground">{card.termMonths} tháng · lãi cao nhất dùng để tính {formatRate(card.referenceRatePct)}/năm. Ước tính theo dư nợ giảm dần, chưa tính phí.</p>
         <CardAction href={card.openSurveyHref}>{surveyActionLabel ?? 'Mở Khảo sát khoản vay'}</CardAction>
       </>
     case 'GOAL_PLANNER':
@@ -169,7 +206,8 @@ function CardBody({ card, surveyActionLabel }: { card: CardData; surveyActionLab
         <Metrics items={[
           ['Điểm sức khỏe', card.score == null ? '—' : card.score + '/100'], ['Tỷ lệ trả nợ trên thu nhập (DTI)', optionalRate(card.dtiPct)],
           ['Quỹ dự phòng', card.emergencyMonths == null ? '—' : card.emergencyMonths.replace('.', ',') + ' tháng'],
-          ['Khoản trả nợ thêm tối đa', amount(card.maxSafeEmiVnd)], ['Dòng tiền dư mỗi tháng', amount(card.monthlySurplusVnd)],
+          ['Mức trả góp thoải mái', amount(card.maxSafeEmiVnd)], ['Trần trả góp thêm', amount(card.safeEmiVnd ?? null)],
+          ['Dòng tiền dư mỗi tháng', amount(card.monthlySurplusVnd)],
         ]} />
         <CardAction href={card.openProfileHref}>Mở Hồ sơ tài chính</CardAction>
       </>

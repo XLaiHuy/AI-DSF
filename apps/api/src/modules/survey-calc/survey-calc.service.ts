@@ -149,12 +149,16 @@ export class SurveyCalcService {
   }
 
   private async catalog(selection: Pick<Prisma.FinancialProductWhereInput, 'productCategory' | 'loanUseCase'>, input: {
-    enableWebFallback?: boolean; bankOnly?: boolean; institutionCodes?: readonly string[]; termMonths: number; amount: Prisma.Decimal
+    enableWebFallback?: boolean; bankOnly?: boolean; institutionCodes?: readonly string[]; excludedInstitutionCodes?: readonly string[]
+    termMonths: number; amount: Prisma.Decimal
   }, calcMethod: Prisma.StringFilter) {
     const base = {
       isActive: true, ...selection, calcMethod,
       institution: { trustStatus: 'LICENSED', ...(input.bankOnly ? { licenseIssuer: 'NHNN', institutionType: 'BANK' } : {}),
-        ...(input.institutionCodes?.length ? { code: { in: [...input.institutionCodes] } } : {}) },
+        ...(input.institutionCodes?.length || input.excludedInstitutionCodes?.length ? { code: {
+          ...(input.institutionCodes?.length ? { in: [...input.institutionCodes] } : {}),
+          ...(input.excludedInstitutionCodes?.length ? { notIn: [...input.excludedInstitutionCodes] } : {}),
+        } } : {}) },
       effectiveDate: { lte: new Date() },
       OR: [{ rateValidUntil: null }, { rateValidUntil: { gte: new Date() } }],
       dataProvenance: { in: input.enableWebFallback === false ? ['CATALOG_VERIFIED'] : [...DataProvenance.options] },
@@ -242,7 +246,8 @@ export class SurveyCalcService {
   }
 
   async loan(input: SurveyLoanRequest, session: SessionContext, options: {
-    verifiedBanksOnly?: boolean; deterministic?: boolean; persistDtiOverride?: boolean; institutionCodes?: readonly string[]
+    verifiedBanksOnly?: boolean; deterministic?: boolean; persistDtiOverride?: boolean
+    institutionCodes?: readonly string[]; excludedInstitutionCodes?: readonly string[]
   } = {}): Promise<SurveyLoanResponse> {
     await this.checkTrust(input.checkEntityName)
     const shock = new D(input.rateShockDeltaPct ?? 0).toDecimalPlaces(3)
@@ -257,7 +262,8 @@ export class SurveyCalcService {
     const [links, profile, catalog] = await Promise.all([
       this.sourceLinks(input, session), this.profile(session),
       this.catalog({ productCategory: input.productCategory, ...(input.loanUseCase ? { loanUseCase: input.loanUseCase } : {}) },
-        { ...input, amount: principal, bankOnly: options.verifiedBanksOnly, institutionCodes: options.institutionCodes }, { in: [...loanMethods] }),
+        { ...input, amount: principal, bankOnly: options.verifiedBanksOnly, institutionCodes: options.institutionCodes,
+          excludedInstitutionCodes: options.excludedInstitutionCodes }, { in: [...loanMethods] }),
     ])
     const dtiInput = input.dtiOverride ?? (profile?.monthlyIncomeVnd != null && profile.monthlyExpenseVnd != null && profile.existingDebtPaymentVnd != null
       ? { monthlyIncomeVnd: profile.monthlyIncomeVnd.toString(), monthlyExpenseVnd: profile.monthlyExpenseVnd.toString(),

@@ -9,6 +9,10 @@ type ReferenceRow = {
   nominalRateMax: { toFixed(): string }
   effectiveDate: Date | string
   dataProvenance: string
+  rateType?: string
+  promoMonths?: number | null
+  referenceRatePct?: { toFixed(): string } | string | null
+  floatingMargin?: { toFixed(): string } | string | null
 }
 const Precise = Decimal.clone({ precision: 40 })
 
@@ -27,7 +31,8 @@ export async function copilotReferenceRate(prisma: PrismaService, productCategor
       where: { isActive: true, productCategory, minTermMonths: { lte: termMonths }, maxTermMonths: { gte: termMonths },
         effectiveDate: { lte: now }, dataProvenance: { in: ['CATALOG_VERIFIED', 'WEB_REFERENCE'] },
         institution: { trustStatus: 'LICENSED', institutionType: 'BANK', licenseIssuer: 'NHNN' } },
-      select: { nominalRateMin: true, nominalRateMax: true, dataProvenance: true, effectiveDate: true },
+      select: { nominalRateMin: true, nominalRateMax: true, dataProvenance: true, effectiveDate: true,
+        rateType: true, promoMonths: true, referenceRatePct: true, floatingMargin: true },
     })
   } catch {
     fromSnapshot = true
@@ -38,12 +43,19 @@ export async function copilotReferenceRate(prisma: PrismaService, productCategor
       item.minTermMonths <= termMonths && item.maxTermMonths >= termMonths && new Date(item.effectiveDate) <= now)
       .map(item => ({ ...item, nominalRateMin: new Precise(item.nominalRateMin), nominalRateMax: new Precise(item.nominalRateMax) }))
   }
-  const ranked = rows.map(item => ({ ...item, freshnessTier: classifyProductFreshness(item.effectiveDate, now) }))
+  const ranked = rows.flatMap(item => {
+    const min = new Precise(item.nominalRateMin.toFixed())
+    const max = new Precise(item.nominalRateMax.toFixed())
+    const needsPostPromo = item.rateType === 'PROMO_THEN_FLOATING' && termMonths > (item.promoMonths ?? 0)
+    const marketRate = item.referenceRatePct != null ? new Precise(item.referenceRatePct.toString()).plus(item.floatingMargin?.toString() ?? '0') : null
+    if (productCategory !== 'SAVING' && needsPostPromo && !marketRate && max.lte(min)) return []
+    const rate = productCategory === 'SAVING' ? min.plus(max).div(2) : Precise.max(min, max, marketRate ?? 0)
+    return [{ ...item, rate, freshnessTier: classifyProductFreshness(item.effectiveDate, now) }]
+  })
     .sort(compareCatalogQuality)
   if (!ranked.length) return undefined
   const comparable = ranked.filter(row => compareCatalogQuality(row, ranked[0]) === 0)
-  const rate = decimalMedian(comparable.map(row =>
-    new Precise(row.nominalRateMin.toFixed()).plus(row.nominalRateMax.toFixed()).div(2)))
+  const rate = decimalMedian(comparable.map(row => row.rate))
   const source = ranked[0].dataProvenance === 'CATALOG_VERIFIED' ? 'gói đã xác minh' : 'mức lãi công bố để tham khảo'
   const summary = 'Dùng trung vị ' + comparable.length + ' ' + source +
     (fromSnapshot ? ' trong bản lưu ngoại tuyến.' : ' từ ngân hàng được cấp phép.') +

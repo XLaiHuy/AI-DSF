@@ -11,5 +11,6 @@ export function stripZeroWidthAndBidi(raw: string) {
 }
 
 export function stripSpoofedBoundaryTags(raw: string) {
-  return stripZeroWidthAndBidi(raw).replace(/<\s*\/?\s*(?:untrusted_data[\w-]*|system|developer)(?=[\s>"']|$)(?:[^\n<>"']*>|\s*)/gi, '')
+  return stripZeroWidthAndBidi(raw).replace(
+    /(?:<|＜|&lt;|&#(?:0*60|x0*3c);|\\u003c)\s*\/?\s*(?:untrusted[-_\s]*data[\w-]*|audit[-_\s]*dossier|system|developer)(?=[\s/>'"＞&\\]|$)(?:[^<>＜＞\r\n]*?(?:>|＞|&gt;|&#(?:0*62|x0*3e);|\\u003e)|\s*)/giu, '')
 }

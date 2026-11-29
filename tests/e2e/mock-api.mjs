@@ -75,11 +75,19 @@ const server = createServer(async (request, response) => {
     return
   }
   if (request.method === 'GET' && request.url === '/api/v1/auth/session') {
-    response.end(JSON.stringify({ kind: 'guest', user: null, oauthProviders: { google: false, github: false } }))
+    response.end(JSON.stringify({ kind: 'guest', user: null, oauthProviders: { google: false } }))
     return
   }
   if (request.method === 'GET' && request.url === '/api/v1/forensic/audits') {
     response.end(JSON.stringify({ audits: [] }))
+    return
+  }
+  if (request.method === 'GET' && /^\/api\/v1\/forensic\/threads(?:\?|$)/.test(request.url ?? '')) {
+    response.end(JSON.stringify({ threads: [] }))
+    return
+  }
+  if (request.method === 'GET' && request.url === '/api/v1/profile/memories') {
+    response.end(JSON.stringify({ enabled: true, items: [] }))
     return
   }
   if (request.method === 'GET' && request.url === '/api/v1/profile') {

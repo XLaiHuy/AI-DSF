@@ -15,6 +15,7 @@ describe('financial health', () => {
     expect(calculateFinancialHealth(profile)).toEqual({
       score: 91, emergencyMonths: '3.0', savingsRatePct: '44.44',
       maxSafeEmiVnd: '3400000.00', dtiPct: '11.11',
+      comfortableEmiVnd: '3400000.00', safeEmiVnd: '4300000',
       budget: { needsVnd: '9000000.00', wantsVnd: '5400000.00', savingsAndDebtVnd: '3600000.00' },
     })
   })

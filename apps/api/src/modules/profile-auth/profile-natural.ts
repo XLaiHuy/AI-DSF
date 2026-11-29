@@ -1,6 +1,7 @@
 import Decimal from 'decimal.js'
 import { FinancialHealthRequestSchema, type FinancialHealthRequest } from '@fincopilot/shared-types'
 import { stripSpoofedBoundaryTags } from '../../common/untrusted-text'
+import { normalizeColloquialMoney } from '../forensic/vn-colloquial-money'
 
 const Precise = Decimal.clone({ precision: 32 })
 const labels = {
@@ -18,7 +19,7 @@ const multiplier: Record<string, string> = {
 }
 
 function normalize(text: string) {
-  return stripSpoofedBoundaryTags(text).normalize('NFKC').normalize('NFD')
+  return normalizeColloquialMoney(stripSpoofedBoundaryTags(text).normalize('NFKC')).normalize('NFD')
     .replace(/\p{M}/gu, '').toLowerCase().replaceAll('đ', 'd')
 }
 

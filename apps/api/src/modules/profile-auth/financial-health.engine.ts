@@ -1,4 +1,5 @@
 import Decimal from 'decimal.js'
+import { loanRepaymentHeadroom } from '@fincopilot/financial-math'
 import type { FinancialHealth, FinancialHealthRequest } from '@fincopilot/shared-types'
 
 const Precise = Decimal.clone({ precision: 48, rounding: Decimal.ROUND_HALF_UP })
@@ -16,8 +17,8 @@ export function calculateFinancialHealth(input: FinancialHealthRequest): Financi
   const emergency = savings && commitments?.gt(0) ? savings.div(commitments) : null
   const savingRate = surplus && positiveIncome ? surplus.div(positiveIncome) : null
   const dti = debt && positiveIncome ? debt.div(positiveIncome) : null
-  const maxEmi = income && surplus && debt
-    ? Precise.max(0, Precise.min(income.mul('0.30').minus(debt), surplus.minus(income.mul('0.20'))))
+  const headroom = income && expense && debt
+    ? loanRepaymentHeadroom(income, expense, debt)
     : null
 
   // The score weights reserves, monthly saving capacity, and debt headroom.
@@ -32,7 +33,9 @@ export function calculateFinancialHealth(input: FinancialHealthRequest): Financi
     score,
     emergencyMonths: fixed(emergency, 1),
     savingsRatePct: fixed(savingRate?.mul(100) ?? null),
-    maxSafeEmiVnd: maxEmi?.toFixed(2, Decimal.ROUND_DOWN) ?? null,
+    maxSafeEmiVnd: headroom?.comfortableEmiVnd ?? null,
+    comfortableEmiVnd: headroom?.comfortableEmiVnd ?? null,
+    safeEmiVnd: headroom?.safeEmiVnd ?? null,
     dtiPct: fixed(dti?.mul(100) ?? null),
     budget: income ? {
       needsVnd: income.mul('0.50').toFixed(2, Decimal.ROUND_DOWN),
