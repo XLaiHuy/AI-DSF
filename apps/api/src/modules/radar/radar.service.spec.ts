@@ -153,9 +153,43 @@ describe('Radar analysis reuse and ingestion limits', () => {
       .toBe('[ĐÃ CHE] bị yêu cầu nộp 2,5 triệu đồng. Địa chỉ cư trú: [ĐÃ CHE].')
   })
 
-  it('detects English prose embedded in an otherwise Vietnamese analysis', () => {
+  it('detects English prose embedded in an otherwise Vietnamese analysis without false positives on Vietnamese accents or homographs', () => {
     expect(looksEnglishAnalysis(['Ngân hàng announces a lending rate hike.'], 'Lãi suất sau ưu đãi có thể thay đổi.')).toBe(true)
+    expect(looksEnglishAnalysis(['Commercial lenders across Việt Nam adjusted deposit yields during November.'], 'Phân tích tổng quát.')).toBe(true)
     expect(looksEnglishAnalysis(['NHNN điều chỉnh lãi suất.'], 'Lãi suất sau ưu đãi có thể thay đổi.', ['Đối chiếu APR và phí.'])).toBe(false)
+    expect(looksEnglishAnalysis(['Báo cáo tài chính quý 3/2026.', 'Chính sách tài khóa 2026.'], 'Cảnh báo an ninh do Công an phát.', ['Ví USDT TRC-20 thu phí 5%.'])).toBe(false)
+  })
+
+  it('persists an empty sentinel when an article has no meta description so later reads avoid refetching', async () => {
+    const updateMany = vi.fn().mockResolvedValue({ count: 1 })
+    const findUnique = vi.fn()
+      .mockResolvedValueOnce({
+        id: 'art-empty-meta', title: 'Tin không có mô tả', canonicalUrl: 'https://nhnn.gov.vn/tin',
+        publishedAt: null, imageUrl: null, summaryText: null, categories: [],
+        sources: [{ sourceId: 's1', sourceUrl: 'https://nhnn.gov.vn/tin', firstSeenAt: new Date(), lastSeenAt: new Date(), source: { id: 's1', name: 'NHNN', sourceKey: 'sbv' } }],
+      })
+      .mockResolvedValueOnce({
+        id: 'art-empty-meta', title: 'Tin không có mô tả', canonicalUrl: 'https://nhnn.gov.vn/tin',
+        publishedAt: null, imageUrl: null, summaryText: '', categories: [],
+        sources: [{ sourceId: 's1', sourceUrl: 'https://nhnn.gov.vn/tin', firstSeenAt: new Date(), lastSeenAt: new Date(), source: { id: 's1', name: 'NHNN', sourceKey: 'sbv' } }],
+      })
+    const service = Object.create(RadarService.prototype) as RadarService
+    ;(service as unknown as { prisma: PrismaService }).prisma = {
+      marketArticle: { findUnique, updateMany },
+      articleImpactAnalysis: { findMany: vi.fn().mockResolvedValue([]) },
+    } as unknown as PrismaService
+    ;(service as unknown as { summaryInFlight: Map<string, Promise<string | null>> }).summaryInFlight = new Map()
+    const fetchSpy = vi.spyOn(threatSafety, 'fetchPublicDocument').mockResolvedValue({
+      text: '<html><head><title>Tin</title></head><body></body></html>', url: 'https://nhnn.gov.vn/tin',
+    })
+    try {
+      expect((await service.articleDetail('art-empty-meta')).summaryText).toBeNull()
+      expect(updateMany).toHaveBeenCalledWith({ where: { id: 'art-empty-meta', summaryText: null }, data: { summaryText: '' } })
+      expect((await service.articleDetail('art-empty-meta')).summaryText).toBeNull()
+      expect(fetchSpy).toHaveBeenCalledTimes(1)
+    } finally {
+      fetchSpy.mockRestore()
+    }
   })
 
   it('uses the app-wide BullMQ retention options for manual scans', async () => {

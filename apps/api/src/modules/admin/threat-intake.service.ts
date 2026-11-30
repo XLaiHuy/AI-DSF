@@ -4,7 +4,7 @@ import { BadRequestException, Injectable, Logger, Optional, type OnModuleInit } 
 import { AI_TASK_SCHEMAS, type ThreatDraft, type ThreatExtract, type ThreatIndicatorInput } from '@fincopilot/shared-types'
 import type { Job, Queue } from 'bullmq'
 import { PrismaService } from '../../common/prisma.service'
-import { homeMarketCacheKey } from '../../common/public-cache-keys'
+import { homeMarketCacheKey, radarSpotlightCacheKey } from '../../common/public-cache-keys'
 import { RedisService } from '../../common/redis.service'
 import { AiGatewayService } from '../ai-gateway/ai-gateway.service'
 import { normalizeVietnamese } from '../forensic/data/trusted-institutions'
@@ -138,7 +138,10 @@ export class ThreatIntakeService extends WorkerHost implements OnModuleInit {
     if (current) return current
     const crawl = this.crawl(sourceKey).finally(async () => {
       this.memory.invalidate()
-      await this.redis?.invalidateVersionedJson(homeMarketCacheKey)
+      await Promise.all([
+        this.redis?.invalidateVersionedJson(homeMarketCacheKey),
+        this.redis?.del(radarSpotlightCacheKey),
+      ])
       this.running.delete(key)
     })
     this.running.set(key, crawl)

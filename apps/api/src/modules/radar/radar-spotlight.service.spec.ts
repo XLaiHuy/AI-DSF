@@ -189,4 +189,21 @@ describe('Radar Spotlight', () => {
     vi.setSystemTime(+now + 16 * 60_000)
     expect((await spotlight.publicDigest()).items[0]?.id).toBe(id(2))
   })
+
+  it('skips proactive alert recomputation on personalized cache hit and passes preloaded records on miss', async () => {
+    const { spotlight, db, alerts } = fixture()
+    db.marketArticle.findMany.mockResolvedValue([article(1, 'Ngân hàng điều chỉnh lãi suất', 1, 'INTEREST_RATE')])
+    db.financialProfile.findUnique.mockResolvedValue({
+      primaryGoal: 'BORROW_SAFE', memoryEnabled: true, proactiveAlertsEnabled: true, dismissedAlertKeys: [],
+      existingDebtPaymentVnd: null, otherMonthlyDebtVnd: null,
+    })
+    db.userMemory.findMany.mockResolvedValue([{ factKey: 'PREFERENCE:bank', summaryText: 'Theo dõi VPBank' }])
+    const first = await spotlight.forViewer(owner)
+    const second = await spotlight.forViewer(owner)
+    expect(second).toEqual(first)
+    expect(alerts.list).toHaveBeenCalledTimes(1)
+    expect(alerts.list).toHaveBeenCalledWith(owner, expect.objectContaining({
+      loans: [], memories: [{ factKey: 'PREFERENCE:bank', summaryText: 'Theo dõi VPBank' }],
+    }))
+  })
 })

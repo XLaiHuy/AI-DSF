@@ -5,6 +5,7 @@ import { Injectable } from '@nestjs/common'
 import type { Prisma } from '@prisma/client'
 import Decimal from 'decimal.js'
 import { PrismaService } from '../../common/prisma.service'
+import { radarSpotlightCacheKey } from '../../common/public-cache-keys'
 import { RedisService } from '../../common/redis.service'
 import { normalizeVietnamese } from '../forensic/data/trusted-institutions'
 import { copilotBankCodes } from '../forensic/copilot-input'
@@ -14,7 +15,7 @@ import { ProactiveAlertsService } from './proactive-alerts.service'
 import { cleanArticleSummary, looksEnglishAnalysis } from './radar-article-insight'
 
 const hour = 3_600_000
-const cacheKey = 'fincopilot:radar:spotlight:v3'
+const cacheKey = radarSpotlightCacheKey
 const financeTopics = ['INTEREST_RATE', 'BANKING', 'POLICY']
 const marketTopics = ['INFLATION', 'MARKET']
 const editorialFeeds = new Set(['cafef', 'vneconomy', 'vietstock'])
@@ -180,16 +181,16 @@ export class RadarSpotlightService {
     const { userId } = session
     const [profile, loans, goals] = await Promise.all([
       this.db.financialProfile.findUnique({ where: { userId }, select: {
-        primaryGoal: true, memoryEnabled: true, proactiveAlertsEnabled: true, existingDebtPaymentVnd: true, otherMonthlyDebtVnd: true,
+        primaryGoal: true, memoryEnabled: true, proactiveAlertsEnabled: true, dismissedAlertKeys: true,
+        existingDebtPaymentVnd: true, otherMonthlyDebtVnd: true,
       } }),
       this.portfolio.getLoans(userId),
       this.db.userFinancialGoal.findMany({ where: { userId }, take: 5, orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
         select: { title: true, goalType: true } }),
     ])
-    const memories = profile?.memoryEnabled === false ? [] : await this.db.userMemory.findMany({ where: { userId }, take: 10,
+    const memories = profile?.memoryEnabled === false ? [] : await this.db.userMemory.findMany({ where: { userId }, take: 30,
       orderBy: [{ lastUsedAt: 'desc' }, { id: 'asc' }], select: { factKey: true, summaryText: true } })
     if (!profile && !loans.length && !goals.length && !memories.length) return this.publicDigest()
-    const alerts = profile?.proactiveAlertsEnabled === false || (!loans.length && !memories.length) ? [] : (await this.alerts.list(session)).items
     const banks = [...new Set([...loans.map(loan => loan.institutionName ?? ''), ...goals.map(goal => goal.title), ...memories.map(memory => memory.summaryText)]
       .flatMap(text => copilotBankCodes(text).includeBanks))].sort()
     const topics = [...new Set([...(profile ? goalTopics[profile.primaryGoal] ?? [] : []),
@@ -197,6 +198,18 @@ export class RadarSpotlightService {
       ...memories.flatMap(memory => memoryTopics[memory.factKey.split(':')[1]] ?? [])])].sort()
     const otherDebt = (loans.length ? profile?.otherMonthlyDebtVnd : profile?.existingDebtPaymentVnd ?? profile?.otherMonthlyDebtVnd)?.toFixed() ?? '0'
     const debt = portfolioDebtTotals(loans, otherDebt)
+    const now = new Date()
+    const edition = await this.publicEdition(now)
+    const fingerprint = createHash('sha256').update(JSON.stringify([
+      userId, banks, topics, debt.totalMonthlyDebtVnd, loans.map(loan => [loan.id, loan.updatedAt]),
+      profile?.primaryGoal ?? null, profile?.proactiveAlertsEnabled ?? true, profile?.dismissedAlertKeys ?? null,
+      goals.length, edition.response.generatedAt,
+    ])).digest('hex')
+    const key = cacheKey + ':user:' + fingerprint
+    const cached = RadarSpotlightResponseSchema.safeParse(await this.redis.getJson(key))
+    if (cached.success && cached.data.mode === 'PERSONALIZED') return cached.data
+    const alerts = profile?.proactiveAlertsEnabled === false || (!loans.length && !memories.length)
+      ? [] : (await this.alerts.list(session, { profile, loans, memories })).items
     const alert = alerts.find(item => item.monthlyDeltaVnd && item.monthlyDeltaVnd !== '0')
     const cash = new Intl.NumberFormat('vi-VN')
     const formatCash = (value: string) => cash.format(BigInt(new Decimal(value).toFixed(0, Decimal.ROUND_HALF_UP)))
@@ -206,12 +219,6 @@ export class RadarSpotlightService {
       !profile && goals.length && `Đang theo dõi ${goals.length} mục tiêu`,
       alert?.monthlyDeltaVnd && `${alert.kind === 'PROMO_ENDING' ? 'Sắp hết ưu đãi' : 'Biến động lãi suất'}: khoản trả có thể đổi ${formatCash(alert.monthlyDeltaVnd)} ₫/tháng`,
     ].filter(Boolean).join(' · ') || null
-    const now = new Date()
-    const edition = await this.publicEdition(now)
-    const fingerprint = createHash('sha256').update(JSON.stringify([userId, banks, topics, summary, edition.response.generatedAt])).digest('hex')
-    const key = cacheKey + ':user:' + fingerprint
-    const cached = RadarSpotlightResponseSchema.safeParse(await this.redis.getJson(key))
-    if (cached.success && cached.data.mode === 'PERSONALIZED') return cached.data
     const result = digest(edition.stories, now, { banks, topics, summary })
     await this.redis.setJson(key, result, 120)
     return result

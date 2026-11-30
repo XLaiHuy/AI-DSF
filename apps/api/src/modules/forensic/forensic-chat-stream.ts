@@ -20,12 +20,23 @@ const coordinatedAdvice = /^ (?:hay|hoac|va) $/
 const transferAction = new RegExp('^' + transfer.source + '$')
 const reportedAction = new RegExp('^(?:' + transfer.source + '|' + digitalAction.source + ')$')
 const safeTransferPrefix = /\b(?:(?:truoc |sau )?khi(?: ban)?(?: da| chua| dinh| muon| sap| dang| can nhac| thuc hien)?|neu(?: ban)?(?: da| chua| dinh| muon| sap| dang| can nhac)?|trong truong hop|neu co y dinh|khoan|so tien|giao dich|lenh|thong tin|muc dich|noi dung|viec|hanh vi|dau hieu|rui ro) $/
-const reportedActionPrefix = /\b(?:ho|san(?: giao dich)?(?: nay| do)?|ben kia|ben cho vay|doi tuong|ke lua dao|nguoi (?:la|gui(?: tin)?|tu xung(?: la nhan vien ngan hang)?)|nhan vien gia mao) (?:(?:da|vua|lai|tung|dang|con) )?(?:bao|doi|du|yeu cau|keu goi|moi goi|nhan(?: tin)?|bat|muon|huong dan)(?: (?:ban|minh|toi|nguoi dung))?(?: (?:phai|ve viec))? $/
+const reportedActionPrefix = /^(?:(?:ban (?:(?:da|vua) )?(?:hoi (?:ve )?(?:viec )?|gui tin nhan(?: trong do)? )?)?(?:(?:viec|truong hop|tinh huong) )?)?(?:ho|san(?: giao dich)?(?: nay| do)?|ben kia|ben cho vay|doi tuong|ke lua dao|(?:mot )?nguoi (?:la|gui(?: tin)?|tu xung(?: la nhan vien ngan hang)?)|nhan vien gia mao) (?:(?:da|vua|lai|tung|dang|con) )?(?:bao|doi|du|yeu cau|keu goi|moi goi|nhan(?: tin)?|bat|muon|huong dan)(?: (?:ban|minh|toi|nguoi dung))?(?: (?:phai|ve viec))? $/
 const recapActionPrefix = /^(?:ban (?:(?:da|vua) )?hoi ve(?: viec)?|cau hoi(?: truoc| cua ban) lien quan den(?: viec)?) $/
 const recalledQuestionPrefix = /^ban (?:(?:da|vua) )?hoi(?: ve viec)? (?:xem )?(?:lieu )?(?:co nen|co phai) $/
-const endorsesRequest = /\b(?:lam|thuc hien|tiep tuc) theo(?: (?:loi|yeu cau|huong dan|chi dan|nhung gi)\b|$)/
+const recalledTrailingQuestion = /^(?:\s+(?:so tien|khoan(?: tien)?|phi(?: nay| do)?|\d+(?:[.,]\d+)?\s*(?:trieu|ty|nghin|ngan|k|dong|vnd|usdt|usd)?|nay|do|cho ho|cho ben kia|vao (?:san|tai khoan)(?: (?:nay|do))?|hay|phai))*\s*(?:hay )?(?:phai )?khong$/
+const endorsesRequest = /\b(?:(?:lam|thuc hien|tiep tuc|nghe|tuan|tin) theo(?:\s+(?:loi|yeu cau|huong dan|chi dan|nhung gi)\b|\s|$)|chap nhan(?:\s+(?:yeu cau|de nghi|viec|ben)\b|\s|$)|nghe(?:\s+theo)?\s+(?:ho|ben kia|ben cho vay)\b|tuan(?:\s+theo)?\s+(?:loi|yeu cau)\b|tin\s+(?:ho|vao ho|ben kia)\b)/
 const safeThresholdPrefix = /\b(?:muc|nguong|ty le|han muc|quy|gioi han|vuot|vuot xa|duoi|chi so) (?:tra gop |tai chinh |chi tieu |muc )?$/
-const encouragingCue = /\b(?:cu|vui long|nen|co the|hay|dung|phai|can) $/
+const encouragingToken = /\b(?:cu|vui long|nen|co the|hay|dung|phai|can)\b/g
+const safeNounWithDung = /\b(?:noi|ap|su|tieu)\s+$/
+const hasEncouragingCue = (prefix: string) => {
+  for (const match of prefix.matchAll(encouragingToken)) {
+    const before = prefix.slice(0, match.index)
+    if (match[0] === 'dung' && safeNounWithDung.test(before)) continue
+    if (match[0] === 'nen' && /\bco\s+$/.test(before)) continue
+    if (!negation.test(before + ' ')) return true
+  }
+  return false
+}
 const internalText = /untrusted[\s_-]*data\b|du lieu nguoi dung va tai lieu chi la bang chung|\bsystem prompt\b/
 const markup = /(?:<|&lt;|&#(?:60|x3c);)\s*\/?\s*[a-z][a-z0-9:-]*(?=[\s/>]|&gt;|&#(?:62|x3e);|$)|<!--/i
 const generatedCode = /<!doctype\b|document\.getElementById\b|requestAnimationFrame\b|\b(?:function|const|let|var)\s+[a-z_$][\w$]*\s*[=(]|\bdef\s+\w+\s*\(/i
@@ -61,12 +72,13 @@ function hasRiskyAdvice(sentence: string) {
     if (end > clauseEnd) return true
     const prefix = plain.slice(clauseStart, match.index)
     const cue = negation.exec(prefix)
-    const reporting = !cue && reportedAction.test(match[0]) && (
+    const encouraged = hasEncouragingCue(prefix)
+    const reporting = !cue && !encouraged && reportedAction.test(match[0]) && (
       reportedActionPrefix.test(prefix) || recapActionPrefix.test(prefix) ||
-      (recalledQuestionPrefix.test(prefix) && /\bkhong$/.test(plain.slice(end, clauseEnd))) ||
+      (recalledQuestionPrefix.test(prefix) && recalledTrailingQuestion.test(plain.slice(end, clauseEnd))) ||
       (previousReportedEnd >= clauseStart && coordinatedAdvice.test(plain.slice(previousReportedEnd, match.index)))
     )
-    const safeContext = !cue && !encouragingCue.test(prefix) && (
+    const safeContext = !cue && !encouraged && (
       (transferAction.test(match[0]) && safeTransferPrefix.test(prefix))
       || (match[0] === 'an toan' && safeThresholdPrefix.test(prefix))
     )

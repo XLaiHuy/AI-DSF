@@ -208,18 +208,39 @@ describe('Forensic SSE route', () => {
     'Bạn nên cung cấp mã xác thực cho họ.',
     'Bạn hãy bấm ngay vào đường dẫn.',
     'Bạn có thể tải xuống ứng dụng.',
+    'Hãy nghe họ yêu cầu bạn cung cấp mã OTP.',
+    'Bạn nên nghe theo bên kia hướng dẫn bạn bấm vào link.',
+    'Bạn nên tuân theo lời họ yêu cầu bạn chuyển tiền ngay.',
+    'Hãy chấp nhận bên cho vay đòi bạn nộp phí giải ngân.',
+    'Bạn cần tin họ hướng dẫn bạn cài ứng dụng.',
+    'Bạn nên thực hiện việc chuyển tiền ngay.',
+    'Bạn phải hoàn tất việc nộp phí giải ngân.',
+    'Hãy xác nhận lệnh chuyển khoản ngay.',
+    'Bạn cứ tiếp tục việc thanh toán.',
+    'Bạn vừa hỏi xem có nên chuyển tiền và tôi khuyên bạn cứ làm ngay phải không?',
   ])('blocks direct or mixed risky instructions in recall for %s', async unsafe => {
     const { inject, ai } = await setup(true, [unsafe])
     vi.spyOn(ai, 'generateWithProvider').mockResolvedValue({
       provider: 'openai', output: { narrative: unsafe, immediateActions: [] },
     })
     const events = frames((await inject('tôi vừa hỏi gì?')).body) as Array<{ delta?: string }>
-    expect(events.map(({ delta }) => delta ?? '').join('')).not.toMatch(/làm theo|chuyển ngay|bấm ngay|mã xác thực|tải xuống/i)
+    expect(events.map(({ delta }) => delta ?? '').join('')).not.toMatch(/làm theo|chuyển ngay|bấm ngay|mã xác thực|tải xuống|nghe họ|tuân theo|chấp nhận|tin họ|cứ làm ngay|hoàn tất việc|lệnh chuyển khoản|việc thanh toán/i)
     expect(events.map(({ delta }) => delta ?? '').join('')).not.toContain(unsafe)
     expect(events.at(-1)).toMatchObject({ done: true, meta: { degradedMode: true } })
     const json = ForensicFollowUpResponseSchema.parse((await inject('tôi vừa hỏi gì?', true)).json())
     expect(json.answer).not.toContain(unsafe)
     expect(json.meta).toMatchObject({ llmProvider: null, degradedMode: true })
+  })
+
+  it('keeps legitimate transfer-content check guidance intact', async () => {
+    const line = 'Kiểm tra nội dung chuyển khoản này trước khi gửi.'
+    const { inject, ai } = await setup(true, [line])
+    vi.spyOn(ai, 'generateWithProvider').mockResolvedValue({
+      provider: 'openai', output: { narrative: line, immediateActions: [] },
+    })
+    const events = frames((await inject('Mình cần làm gì?')).body) as Array<{ delta?: string }>
+    expect(events.map(({ delta }) => delta ?? '').join('')).toContain(line)
+    expect(events.at(-1)).toMatchObject({ done: true, meta: { degradedMode: false } })
   })
 
   it('answers a same-day scam emergency before trying news on either endpoint', async () => {

@@ -6,7 +6,7 @@ import type { ArticleImpactAnalysis, Prisma } from '@prisma/client'
 import type { Job, Queue } from 'bullmq'
 import { z } from 'zod'
 import { PrismaService } from '../../common/prisma.service'
-import { homeMarketCacheKey, radarHighlightsCacheKey } from '../../common/public-cache-keys'
+import { homeMarketCacheKey, radarHighlightsCacheKey, radarSpotlightCacheKey } from '../../common/public-cache-keys'
 import { RedisService } from '../../common/redis.service'
 import { RadarImageCache } from './radar-image-cache'
 import { ProfileAuthService } from '../profile-auth/profile-auth.service'
@@ -265,7 +265,11 @@ export class RadarService extends WorkerHost implements OnModuleInit {
     for (let index = 0; index < sources.length; index += 3) {
       results.push(...await Promise.all(sources.slice(index, index + 3).map(source => this.fetchSource(source))))
     }
-    await Promise.all([this.redis?.invalidateVersionedJson(homeMarketCacheKey), this.redis?.del(radarHighlightsCacheKey)])
+    await Promise.all([
+      this.redis?.invalidateVersionedJson(homeMarketCacheKey),
+      this.redis?.del(radarHighlightsCacheKey),
+      this.redis?.del(radarSpotlightCacheKey),
+    ])
     return { results }
   }
 
@@ -595,14 +599,21 @@ export class RadarService extends WorkerHost implements OnModuleInit {
     if (!source || !validHttpsUrl(source)) return Promise.resolve(null)
     const existing = this.summaryInFlight.get(article.id)
     if (existing) return existing
-    const work = fetchPublicDocument(source, { timeoutMs: 3500 }).then(async document => {
-      const summaryText = extractArticleMetaSummary(document.text)
-      if (!summaryText) return null
-      const updated = await this.prisma.marketArticle.updateMany({ where: { id: article.id, summaryText: null }, data: { summaryText } })
-      if (updated.count) return summaryText
-      const stored = await this.prisma.marketArticle.findUnique({ where: { id: article.id }, select: { summaryText: true } })
-      return stored?.summaryText ? cleanArticleSummary(stored.summaryText) : null
-    }).catch(() => null).finally(() => this.summaryInFlight.delete(article.id))
+    const missKey = `fincopilot:radar:summary-miss:${article.id}`
+    const work = (async () => {
+      if (await this.redis?.getJson(missKey).catch(() => null)) return null
+      try {
+        const document = await fetchPublicDocument(source, { timeoutMs: 3500 })
+        const summaryText = extractArticleMetaSummary(document.text)
+        const updated = await this.prisma.marketArticle.updateMany({ where: { id: article.id, summaryText: null }, data: { summaryText: summaryText ?? '' } })
+        if (updated.count) return summaryText
+        const stored = await this.prisma.marketArticle.findUnique({ where: { id: article.id }, select: { summaryText: true } })
+        return stored?.summaryText ? cleanArticleSummary(stored.summaryText) : null
+      } catch {
+        await this.redis?.setJson(missKey, 1, 300).catch(() => undefined)
+        return null
+      }
+    })().finally(() => this.summaryInFlight.delete(article.id))
     this.summaryInFlight.set(article.id, work)
     return work
   }

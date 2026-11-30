@@ -147,11 +147,11 @@
 .desk-story-footer{display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px}
 .desk-save{display:inline-flex!important;align-items:center;justify-content:center;gap:4px;width:max-content;min-height:40px;padding:0 7px;border:1px solid #d7dbd8!important;border-radius:5px;background:white!important;color:#1b2925!important;font-size:11px;font-weight:600}
 .desk-save:focus-visible,.fincopilot-spotlight a:focus-visible,.fincopilot-spotlight button:focus-visible{outline:2px solid #4338ca;outline-offset:3px}
-.fincopilot-spotlight{display:grid;grid-template-columns:105px minmax(0,1fr);gap:14px;margin:12px 0 18px;padding:16px;border:1px solid #d7def0;border-radius:14px;background:linear-gradient(115deg,#eef2ff,#fff 60%);color:#1e293b}
+.fincopilot-spotlight{display:grid;grid-template-columns:120px minmax(0,1fr);gap:14px;margin:12px 0 18px;padding:16px;border:1px solid #d7def0;border-radius:14px;background:linear-gradient(115deg,#eef2ff,#fff 60%);color:#1e293b}
 .fincopilot-spotlight-mark{display:flex;flex-direction:column;align-items:center;gap:5px}
 .fincopilot-spotlight-mark svg{display:block;width:min(100%,84px);height:auto}
 .fincopilot-spotlight-mode,.fincopilot-spotlight-category{border-radius:999px;padding:3px 7px;background:#e0e7ff;color:#312e81;font-size:.69rem;font-weight:650;white-space:nowrap}
-.fincopilot-spotlight-category[data-category=scam]{background:#fce7f3;color:#831843}
+.fincopilot-spotlight-category[data-category="SCAM"]{background:#fce7f3;color:#831843}
 .fincopilot-spotlight-copy{min-width:0;overflow-wrap:anywhere}
 .fincopilot-spotlight .fincopilot-spotlight-title{margin:0 0 4px;color:#3730a3;font-size:clamp(1.25rem,3vw,1.75rem);line-height:1.25}
 .fincopilot-spotlight-lead,.fincopilot-spotlight-state{margin:0;font-size:.88rem}

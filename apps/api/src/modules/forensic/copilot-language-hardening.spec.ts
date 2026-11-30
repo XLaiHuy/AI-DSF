@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { maskPii } from '../../common/pii-masker'
 import { proposeCopilotAction } from './copilot-actions'
-import { copilotAmounts, copilotBankCodes, copilotRefinanceRates, segmentClausesByIntent } from './copilot-input'
+import { copilotAmounts, copilotBankCodes, copilotIntent, copilotRefinanceRates, segmentClausesByIntent } from './copilot-input'
 import { extractUserMemories } from './user-memory.service'
 import { normalizeColloquialMoney } from './vn-colloquial-money'
 
@@ -67,6 +67,12 @@ describe('Vietnamese financial language and privacy', () => {
     ('preserves a labelled currency amount %s', value => {
       expect(maskPii(value, true)).toBe(value)
     })
+
+  it('routes loan calculation questions mentioning hôm nay + lãi suất ngân hàng to LOAN or SAFE_LOAN_LIMIT instead of RADAR_NEWS_TODAY', () => {
+    expect(copilotIntent('Hôm nay tôi muốn vay 100 triệu trong 36 tháng theo lãi suất ngân hàng thì trả bao nhiêu?')).toBe('LOAN')
+    expect(copilotIntent('Hôm nay tôi có thể vay tối đa bao nhiêu theo lãi suất ngân hàng?')).toBe('SAFE_LOAN_LIMIT')
+    expect(copilotIntent('Hôm nay có tin gì nóng về lãi suất ngân hàng và lừa đảo?')).toBe('RADAR_NEWS_TODAY')
+  })
 
   it.each([
     ['012345678901 đã xác nhận', '012345678901'],

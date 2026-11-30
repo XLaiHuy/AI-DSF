@@ -6,6 +6,7 @@ import { Prisma } from '@prisma/client'
 import { PrismaService } from '../../common/prisma.service'
 import { RedisService } from '../../common/redis.service'
 import { threatTaxonomyFields } from '../forensic/threat-taxonomy'
+import { radarSpotlightCacheKey } from '../../common/public-cache-keys'
 import { invalidateThreatTrends } from '../radar/threat-trends'
 import type { BenchmarkCase } from '../forensic/eval/benchmark-cases'
 import { agentMemoryCases, runAgentMemoryEval } from '../forensic/eval/agent-memory-eval'
@@ -156,7 +157,7 @@ export class ThreatReviewService {
       }, select: { id: true } })
     })
     this.memory.invalidate()
-    await invalidateThreatTrends(this.redis)
+    await Promise.all([invalidateThreatTrends(this.redis), this.redis?.del(radarSpotlightCacheKey)])
     return row
   }
 

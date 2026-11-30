@@ -77,11 +77,11 @@ export function copilotIntent(raw: string, domain?: SurveyDomain): CopilotIntent
   if (raw.length > 2000) return undefined
   const plain = normalizeVietnamese(normalizeColloquialMoney(raw))
   if (refinance.test(plain)) return 'REFINANCE'
-  if (today.test(plain) && newsRequest.test(plain)) return 'RADAR_NEWS_TODAY'
   if (safeLoan.test(plain)) return 'SAFE_LOAN_LIMIT'
   if (goalPlanner.test(plain)) return 'GOAL_PLANNER'
   if (loan.test(plain)) return 'LOAN'
   if (profile.test(plain)) return 'PROFILE'
+  if (today.test(plain) && newsRequest.test(plain) && !ownRate.test(plain)) return 'RADAR_NEWS_TODAY'
   if (recent.test(plain) && (alertTopic.test(plain) || (rateTopic.test(plain) && !ownRate.test(plain)))) return 'RADAR'
   if (invest.test(plain)) return 'INVEST'
   if (savings.test(plain)) return 'SAVINGS'

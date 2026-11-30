@@ -31,21 +31,29 @@ function mentionsInstitution(text: string, name?: string | null) {
   return [...bankCodes(name ?? '')].some(code => codes.has(code))
 }
 
+type PreloadedAlertContext = {
+  profile?: { proactiveAlertsEnabled: boolean; dismissedAlertKeys?: unknown; memoryEnabled: boolean } | null
+  loans?: Awaited<ReturnType<PortfolioService['getLoans']>>
+  memories?: readonly { summaryText: string }[]
+}
+
 @Injectable()
 export class ProactiveAlertsService {
   constructor(private readonly prisma: PrismaService, private readonly portfolio: PortfolioService) {}
 
-  async list(session: SessionContext) {
+  async list(session: SessionContext, preloaded?: PreloadedAlertContext) {
     if (session.kind === 'guest') return { enabled: false, requiresLogin: true, items: [] }
     const { userId } = session
-    const profile = await this.prisma.financialProfile.findUnique({ where: { userId },
-      select: { proactiveAlertsEnabled: true, dismissedAlertKeys: true, memoryEnabled: true } })
+    const profile = preloaded && 'profile' in preloaded
+      ? preloaded.profile
+      : await this.prisma.financialProfile.findUnique({ where: { userId },
+        select: { proactiveAlertsEnabled: true, dismissedAlertKeys: true, memoryEnabled: true } })
     if (profile?.proactiveAlertsEnabled === false) return { enabled: false, requiresLogin: false, items: [] }
     const dismissed = new Set(keys.safeParse(profile?.dismissedAlertKeys).data ?? [])
-    const loans = await this.portfolio.getLoans(userId)
-    const memories = profile?.memoryEnabled === false ? [] : await this.prisma.userMemory.findMany({
+    const loans = preloaded?.loans ?? await this.portfolio.getLoans(userId)
+    const memories = profile?.memoryEnabled === false ? [] : (preloaded?.memories ?? await this.prisma.userMemory.findMany({
       where: { userId }, select: { summaryText: true }, orderBy: { lastUsedAt: 'desc' }, take: 30,
-    })
+    }))
     const memoryBanks = bankCodes(memories.map(memory => memory.summaryText).join(' '))
     const now = new Date()
     const since = new Date(now.getTime() - 45 * 86_400_000)

@@ -46,9 +46,10 @@ export function extractArticleMetaSummary(html: string) {
   return openGraph
 }
 
-const english = new Set('a an the is are was were be been has have had will would should can could its their this these that those there with without from into about involving and or for of to by on in at as scam scams fraud risk market bank banks rate rates interest lending borrowing announces announced hike customers victims money costs authorities avoid never do not verify report reports affected'.split(' '))
-const vietnamese = new Set('va la cua cho tren voi theo trong tu hay co dang duoc da moi nay nhung nhieu mot thi truong ngan hang lai suat rui ro lua dao khoan vay anh huong kiem tra phan tich du kien khong nen chua tin da viec muc nguon'.split(' '))
-const vietnameseLetters = /[ăâđêôơưạảấầẩẫậắằẳẵặẹẻẽếềểễệỉĩịọỏốồổỗộớờởỡợụủũứừửữựỳỵỷỹ]/iu
+const english = new Set('the is are was were been has have had will would should could its their this that these those there with without from into about involving and for of by as scam scams fraud risk market bank banks rate rates interest lending borrowing announces announced hike customers victims money costs authorities avoid never verify report reports affected yields lenders across during adjusted commercial'.split(' '))
+const vietnamese = new Set('va la cua cho tren voi theo trong tu hay co dang duoc da moi nay nhung nhieu mot thi truong ngan hang lai suat rui ro lua dao khoan vay anh huong kiem tra phan tich du kien khong nen chua tin da viec muc nguon tai chinh chinh sach quy thu phi bao cao an ninh cong an'.split(' '))
+const vietnameseLetters = /[àáãạảăằắẳẵặâầấẩẫậèéẹẻẽêềếểễệìíĩỉịòóõọỏôồốổỗộơờớởỡợùúũụủưừứửữựỳýỵỷỹđ]/iu
+const properPlaces = /\b(?:Việt\s+Nam|Hồ\s+Chí\s+Minh|Hà\s+Nội|Đà\s+Nẵng)\b/giu
 
 export function looksEnglishAnalysis(facts: readonly string[], text: string, actions: readonly string[] = []) {
   return [...facts, text, ...actions].some(line => {
@@ -57,6 +58,7 @@ export function looksEnglishAnalysis(facts: readonly string[], text: string, act
     const vietnameseWords = words.filter(word => vietnamese.has(word.normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/g, 'd'))).length
     if (!words.length) return false
     if (englishWords >= 2 && englishWords > vietnameseWords && englishWords * 3 >= words.length) return true
-    return !vietnameseLetters.test(line.normalize('NFC')) && vietnameseWords === 0
+    const strippedLine = vietnameseWords === 0 ? line.normalize('NFC').replace(properPlaces, '') : line.normalize('NFC')
+    return !vietnameseLetters.test(strippedLine) && vietnameseWords === 0
   })
 }
