@@ -2,13 +2,13 @@ import { BadRequestException, Injectable, Optional, Logger, InternalServerErrorE
 import { Prisma, type FinancialProduct } from '@prisma/client'
 import { randomUUID } from 'node:crypto'
 import {
-  AI_TASK_SCHEMAS, DataProvenance, ForensicAuditResponseSchema, InterestBasis, InvestmentCategory, LoanFormulaVerificationStatus, LoanUseCase, RateType,
-  SurveyRefinanceTermsSchema, SurveySessionDetailResponseSchema, handoffRoutes,
-  type ManualCompareRequest, type ManualCompareResponse, type SessionContext,
+  AI_TASK_SCHEMAS, DataProvenance, InterestBasis, InvestmentCategory, LoanFormulaVerificationStatus, LoanUseCase, RateType,
+  SurveyRefinanceHandoffSchema, SurveyRefinanceTermsSchema, SurveySessionDetailResponseSchema, handoffRoutes,
+  type LifeGoalPlanRequest, type ManualCompareRequest, type ManualCompareResponse, type SessionContext,
   type SurveyInvestRequest, type SurveyInvestResponse, type SurveyLoanRequest, type SurveyLoanResponse, type SurveySessionDetailResponse,
-  type SurveyRefinanceContract, type SurveyRefinanceRequest, type SurveyRefinanceResponse,
+  type SurveyRefinanceContract, type SurveyRefinanceHandoff, type SurveyRefinanceRequest, type SurveyRefinanceResponse,
 } from '@fincopilot/shared-types'
-import { amortizeLoan, assessDti, compoundDca, effectiveLoanApr, effectiveLoanEarFromApr, openFundScenarioBands, simulateEarlySettlement, simulateRefinanceBreakEven,
+import { amortizeLoan, assessDti, compoundDca, effectiveLoanApr, effectiveLoanEarFromApr, openFundScenarioBands, planTwoStageLifeGoal, simulateEarlySettlement, simulateRefinanceBreakEven,
   verifyInvestmentCalculation, verifyLoanCalculation, type VerificationReceipt, type ScheduleRow } from '@fincopilot/financial-math'
 import { z } from 'zod'
 import { maskPii } from '../../common/pii-masker'
@@ -17,6 +17,7 @@ import { homeMarketCacheKey } from '../../common/public-cache-keys'
 import { RedisService } from '../../common/redis.service'
 import { AiGatewayService } from '../ai-gateway/ai-gateway.service'
 import { normalizeVietnamese } from '../forensic/data/trusted-institutions'
+import { manualContractHandoff, storedContractSchema } from '../forensic/contract-xray.engine'
 import { catalogEarlySettlementFeeTiers, classifyProductFreshness, compareCatalogQuality, redemptionFeeTiers, syncProductCatalog } from './product-catalog'
 import { PortfolioService } from '../profile-auth/portfolio.service'
 import { isGroundedSurveyExplanation } from './survey-grounding'
@@ -33,10 +34,6 @@ const compatibleCatalogUseCases: Partial<Record<LoanUseCase, readonly LoanUseCas
   HOME_RENOVATION: ['HOME_RENOVATION', 'HOME_MORTGAGE'],
   LAND_PURCHASE: ['LAND_PURCHASE', 'HOME_MORTGAGE'],
 }
-const storedContract = z.object({
-  mathBreakdown: ForensicAuditResponseSchema.shape.mathBreakdown,
-  repaymentMethod: z.enum(['FLAT', 'DECLINING_EQUAL_PRINCIPAL', 'DECLINING_ANNUITY']).optional(),
-})
 const storedRate = z.string().max(64).regex(/^\d+(?:\.\d+)?$/)
 const stressRecipeSchema = z.strictObject({
   annualRatePct: storedRate,
@@ -438,6 +435,22 @@ export class SurveyCalcService {
     return { ...result, meta: { ...meta, savedToHistory } }
   }
 
+  async goalPlan(input: LifeGoalPlanRequest, session: SessionContext) {
+    if (!input.borrow) return planTwoStageLifeGoal({ ...input, borrow: undefined })
+    const [profile, loans] = await Promise.all([
+      this.prisma.financialProfile.findUnique({ where: owner(session) }),
+      session.kind === 'user' && this.portfolio ? this.portfolio.getLoans(session.userId) : [],
+    ])
+    const existingOther = loans.length ? profile?.otherMonthlyDebtVnd : profile?.existingDebtPaymentVnd ?? profile?.otherMonthlyDebtVnd
+    return planTwoStageLifeGoal({ ...input, borrow: {
+      ...input.borrow,
+      monthlyIncomeVnd: input.borrow.monthlyIncomeVnd ?? profile?.monthlyIncomeVnd?.toFixed(),
+      monthlyExpenseVnd: input.borrow.monthlyExpenseVnd ?? profile?.monthlyExpenseVnd?.toFixed(),
+      otherMonthlyDebtVnd: input.borrow.otherMonthlyDebtVnd ?? existingOther?.toFixed(),
+      existingLoans: loans,
+    } })
+  }
+
   async investment(input: SurveyInvestRequest, session: SessionContext): Promise<SurveyInvestResponse> {
     await this.checkTrust(input.checkEntityName)
     const initial = new D(input.initialVnd)
@@ -535,7 +548,7 @@ export class SurveyCalcService {
     return { ...result, meta: { savedToHistory } }
   }
 
-  async refinanceFromAudit(id: string, session: SessionContext): Promise<SurveyRefinanceContract> {
+  private async ownedAuditContract(id: string, session: SessionContext) {
     const notFound = () => new NotFoundException('Không tìm thấy báo cáo giám định trong phiên này.')
     if (!sessionIdSchema.safeParse(id).success) throw notFound()
     const row = await this.prisma.forensicAudit.findFirst({
@@ -543,35 +556,52 @@ export class SurveyCalcService {
       select: { claimedEntityName: true, principalNominalVnd: true, quotedRatePct: true, effectiveAprPct: true, extractedClaimsJson: true },
     })
     if (!row) throw notFound()
-    const stored = storedContract.safeParse(row.extractedClaimsJson).data
+    return row
+  }
+
+  async manualFromAudit(id: string, session: SessionContext) {
+    return manualContractHandoff(id, await this.ownedAuditContract(id, session))
+  }
+
+  async refinanceFromAudit(id: string, session: SessionContext): Promise<SurveyRefinanceHandoff> {
+    const row = await this.ownedAuditContract(id, session)
+    const stored = storedContractSchema.safeParse(row.extractedClaimsJson).data
+    const { values, missingFields } = manualContractHandoff(id, row)
     const math = stored?.mathBreakdown
     const phase = math?.phaseBreakdown?.length === 1 ? math.phaseBreakdown[0] : undefined
     const quotedRate = row.quotedRatePct?.toFixed() ?? phase?.quotedRateLabel.match(/^(\d+(?:\.\d+)?)%\/tháng$/u)?.[1]
     const referenceApr = math?.effectiveAprPct ?? row.effectiveAprPct?.toFixed() ?? null
     const principal = row.principalNominalVnd?.toFixed(0) ?? (math ? new D(math.principalNominalVnd).toFixed(0) : undefined)
-    const flat = quotedRate != null && (row.quotedRatePct != null || math?.scheduleType === 'FIXED_FLAT')
-    const terms = SurveyRefinanceTermsSchema.safeParse({
-      remainingPrincipalVnd: principal, remainingTermMonths: math?.termMonths,
-      currentAnnualRatePct: quotedRate == null ? referenceApr : new D(quotedRate).mul(12).toFixed(),
+    const flat = values.calcMethod === 'FLAT_RATE' || (quotedRate != null && math?.scheduleType === 'FIXED_FLAT')
+    const handoff = SurveyRefinanceHandoffSchema.safeParse({
+      remainingPrincipalVnd: principal, remainingTermMonths: math?.termMonths ?? undefined,
+      currentAnnualRatePct: values.annualRatePct ?? referenceApr ?? undefined,
       currentCalcMethod: flat ? 'FLAT_RATE' : stored?.repaymentMethod === 'DECLINING_EQUAL_PRINCIPAL' ? 'DECLINING_PRINCIPAL' : 'REDUCING_BALANCE',
       currentFlatInterestBaseVnd: flat ? principal : undefined,
-      currentMonthlyFeeVnd: quotedRate == null ? '0' : phase?.recurringFeeVnd ?? '0',
-      earlySettlementFeePct: '0', productCategory: 'UNSECURED_LOAN',
+      currentInterestBasis: values.interestBasis,
+      currentMonthlyFeeVnd: values.monthlyFeeVnd ?? phase?.recurringFeeVnd ?? '0',
+      earlySettlementFeePct: values.earlySettlementFeePct, productCategory: 'UNSECURED_LOAN',
+      earlySettlementFeeTiers: values.earlySettlementFeeTiers,
+      sourceAuditId: id, claimedEntityName: row.claimedEntityName,
+      referenceAprPct: referenceApr, rateIsEstimate: values.annualRatePct === undefined || (!flat && !stored?.repaymentMethod),
+      missingFields,
     })
-    if (!terms.success) throw new UnprocessableEntityException('Báo cáo chưa có đủ số tiền, kỳ hạn và lãi suất để so sánh.')
-    return {
-      ...terms.data, sourceAuditId: id, claimedEntityName: row.claimedEntityName,
-      referenceAprPct: referenceApr, rateIsEstimate: quotedRate == null || (!flat && !stored?.repaymentMethod),
-    }
+    if (!handoff.success) throw new UnprocessableEntityException('Điều khoản trong báo cáo nằm ngoài phạm vi so sánh.')
+    return handoff.data
   }
 
   async refinance(input: SurveyRefinanceRequest, session: SessionContext): Promise<SurveyRefinanceResponse> {
     const { sourceAuditId, ...overrides } = input
     const source = sourceAuditId ? await this.refinanceFromAudit(sourceAuditId, session) : null
+    if (source?.earlySettlementFeeTiers && overrides.earlySettlementFeePct == null) {
+      invalid('Chọn mức phí trả trước hạn đang áp dụng theo biểu phí của hợp đồng.')
+    }
     const terms = SurveyRefinanceTermsSchema.safeParse({
       ...Object.fromEntries(Object.keys(SurveyRefinanceTermsSchema.shape).map((key) => [key, source?.[key as keyof typeof overrides]])),
+      ...(source && { earlySettlementFeePct: source.earlySettlementFeePct ?? '0' }),
       ...overrides,
     })
+    if (!terms.success && source) throw new UnprocessableEntityException('Báo cáo chưa có đủ số tiền, kỳ hạn và lãi suất để so sánh.')
     if (!terms.success) invalid('Nhập đủ số tiền còn nợ, thời hạn, lãi suất và phí của hợp đồng.')
     if (new D(terms.data.earlySettlementFeePct).gt(100)) invalid('Phí tất toán phải từ 0% đến 100%.')
     if (terms.data.currentLaterRate && (terms.data.currentLaterRate.afterMonths >= terms.data.remainingTermMonths
@@ -581,7 +611,8 @@ export class SurveyCalcService {
     const currentContract: SurveyRefinanceContract = {
       ...terms.data, currentFlatInterestBaseVnd: flatBase, sourceAuditId, claimedEntityName: source?.claimedEntityName ?? null,
       referenceAprPct: source?.referenceAprPct ?? null, rateIsEstimate: Boolean(source?.rateIsEstimate
-        && new D(source.currentAnnualRatePct).eq(terms.data.currentAnnualRatePct)),
+        && source.currentAnnualRatePct && new D(source.currentAnnualRatePct).eq(terms.data.currentAnnualRatePct)),
+      missingFields: source?.missingFields,
     }
     const term = currentContract.newTermMonths ?? currentContract.remainingTermMonths
     const [profile, { products, catalogStatus }] = await Promise.all([

@@ -1,5 +1,5 @@
 import type {
-  LoanUseCase, ManualCompareRequest, ManualCompareResponse, SurveyInvestResponse,
+  LoanUseCase, ManualCompareRequest, ManualCompareResponse, ManualFromAuditResponse, SurveyInvestResponse,
   SurveyLoanRequest, SurveyLoanResponse, SurveyRefinanceContract, SurveyRefinanceResponse,
 } from '@fincopilot/shared-types'
 import { manualDraft } from './SurveyFields'
@@ -7,15 +7,15 @@ import { manualDraft } from './SurveyFields'
 export const investmentLabels = { SAVING: 'Tiết kiệm', ACCUMULATION: 'Tích lũy', OPEN_FUND: 'Quỹ mở' }
 export type InvestmentFilter = keyof typeof investmentLabels | 'ALL'
 export type InvestmentNeed = 'reserve' | 'fixed' | 'monthly' | 'long-term' | 'custom'
-export type SurveyTab = 'loan' | 'invest' | 'manual' | 'refinance'
+export type SurveyTab = 'loan' | 'invest' | 'manual' | 'refinance' | 'goal'
 export type SurveyResult =
   | { tab: 'loan'; data: SurveyLoanResponse; amount: string; term: number }
   | { tab: 'invest'; data: SurveyInvestResponse; queriedFilter: InvestmentFilter; initial: string; term: number }
   | { tab: 'manual'; data: ManualCompareResponse; inputs: ManualCompareRequest['offers'] }
 
-export function refinanceDraft(contract?: SurveyRefinanceContract) {
+export function refinanceDraft(contract?: Partial<SurveyRefinanceContract>) {
   return {
-    principal: contract?.remainingPrincipalVnd ?? '', months: contract ? String(contract.remainingTermMonths) : '',
+    principal: contract?.remainingPrincipalVnd ?? '', months: contract?.remainingTermMonths?.toString() ?? '',
     rate: contract?.currentAnnualRatePct ?? '', method: contract?.currentCalcMethod ?? 'REDUCING_BALANCE' as const,
     flatBase: contract?.currentFlatInterestBaseVnd ?? '',
     monthlyFee: contract?.currentMonthlyFeeVnd ?? '0', exitFee: contract?.earlySettlementFeePct ?? '0',
@@ -40,6 +40,7 @@ export type SurveySession = {
   investmentFilter: InvestmentFilter
   investmentNeed?: InvestmentNeed
   manualOffers: ReturnType<typeof manualDraft>[]
+  manualSource?: ManualFromAuditResponse
   dtiEdits: Partial<Record<'income' | 'expense' | 'debt', string>>
   resultsByTab: { [K in SurveyResult['tab']]?: Extract<SurveyResult, { tab: K }> } & { refinance?: SurveyRefinanceResponse }
   refinanceForm: ReturnType<typeof refinanceDraft>

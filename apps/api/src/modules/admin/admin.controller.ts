@@ -112,6 +112,12 @@ export class AdminController {
   @Post('rnd/run-eval')
   runEval() { return this.review.runEval() }
 
+  @Get('rnd/agent-summary')
+  agentSummary() { return this.review.agentSummary() }
+
+  @Post('rnd/run-agent-eval')
+  runAgentEval() { return this.review.runAgentEval() }
+
   @Get('rnd/export-cases')
   @Header('Content-Disposition', 'attachment; filename="forensic-rnd-cases.json"')
   @Header('Cache-Control', 'private, no-store')

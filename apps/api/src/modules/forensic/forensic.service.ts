@@ -5,7 +5,7 @@ import { BadRequestException, ConflictException, HttpException, Injectable, Logg
 import { ConfigService } from '@nestjs/config'
 import type { Prisma } from '@prisma/client'
 import {
-  AI_TASK_SCHEMAS, ForensicAuditListResponseSchema, ForensicAuditResponseSchema,
+  AI_TASK_SCHEMAS, ContractLenderTypeSchema, ExtractedContractTermsSchema, ForensicAuditListResponseSchema, ForensicAuditResponseSchema,
   ForensicFollowUpResponseSchema, ForensicQrMetadataSchema, UserAuditFeedbackResponseSchema, type UserAuditFeedback,
   type ForensicAuditFields, type ForensicAuditResponse, type ForensicAuditStage, type ForensicFollowUpRequest, type ForensicFollowUpResponse, type SessionContext,
 } from '@fincopilot/shared-types'
@@ -17,7 +17,8 @@ import { ProfileAuthService } from '../profile-auth/profile-auth.service'
 import { extractAuditEvidence, type ForensicExtractionObservation, type Upload } from './forensic-extraction'
 import { buildForensicDossier, buildNarrativeInput, completeNarrativePayment, deterministicNarrative, isGroundedForensicNarrative, mentionsCasePayment } from './forensic-narrative'
 import { evaluateHardRules } from './hard-rules.engine'
-import type { CatalogInstitution } from './data/trusted-institutions'
+import { findInstitution, type CatalogInstitution } from './data/trusted-institutions'
+import { buildContractXRay, classifyContractLender } from './contract-xray.engine'
 import { maskedQrLink, maskForensicText } from './qr-evidence'
 import { threatIndicatorFilters } from './threat-indicator-lookup'
 import { classifyAuditComplexity, hasSuspiciousContext } from './complexity-router'
@@ -56,6 +57,8 @@ const reportExtras = ForensicAuditResponseSchema.pick({
 }).extend({
   qrMetadata: z.record(z.uuid(), ForensicQrMetadataSchema).optional(),
   repaymentMethod: z.enum(['FLAT', 'DECLINING_EQUAL_PRINCIPAL', 'DECLINING_ANNUITY']).optional(),
+  extractedContractTerms: ExtractedContractTermsSchema.optional(),
+  contractLenderType: ContractLenderTypeSchema.optional(),
 })
 
 function ownerFilter(session: SessionContext) {
@@ -83,13 +86,13 @@ const stageLabels: Record<ForensicAuditStage['step'], string> = {
   NARRATIVE: 'Soạn báo cáo',
 }
 
-function redactKnown(text: string, replacements: Map<string, string>) {
+function redactKnown(text: string, replacements: Map<string, string>, fullyRedact = false) {
   text = stripZeroWidthAndBidi(text)
   for (const [value, masked] of replacements) {
     const escaped = value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
     text = text.replace(new RegExp(escaped, 'giu'), () => masked)
   }
-  return maskForensicText(text)
+  return maskForensicText(text, fullyRedact)
 }
 
 function beneficiaryLabel(name: string | null) {
@@ -199,7 +202,7 @@ export class ForensicService {
     stage('EXTRACT', 'running')
     const evidence = await extractAuditEvidence(this.ai, fields, files,
       limit.parse(this.config.get('UPLOAD_MAX_MB', '20')),
-      limit.parse(this.config.get('PDF_MAX_PAGES', '5')), benchmark?.onExtraction)
+      limit.parse(this.config.get('PDF_MAX_PAGES', '25')), benchmark?.onExtraction)
     const sourceFilesPurgedAt = new Date()
     stage('EXTRACT', 'done', `${files.length} tệp · ${evidence.qrPayloads.length} mã QR`)
     stage('RULES', 'running')
@@ -272,6 +275,16 @@ export class ForensicService {
       }
     }
     const redact = (text: string) => redactKnown(text, replacements)
+    const maskContractQuote = (quote: string) => redactKnown(quote, replacements, true)
+      .replace(/(?<!\p{L})(người vay|bên vay|khách hàng|họ và tên|địa chỉ)\s*[:=]\s*[^\n,;]+/giu, '$1: [ĐÃ CHE]').slice(0, 1200)
+    const extractedContractTerms = ExtractedContractTermsSchema.parse(Object.fromEntries(
+      Object.entries(evidence.extractedContractTerms ?? {}).flatMap(([key, term]) => {
+        if (!term) return []
+        return [[key, typeof term === 'string' ? maskContractQuote(term) : { ...term, evidenceQuote: maskContractQuote(term.evidenceQuote) }]]
+      }),
+    ))
+    const party = evidence.contractParty
+    const contractLenderType = classifyContractLender(party ? findInstitution(party, institutions) : null, party)
     const findings = rules.findings.map((finding) => ({
       ...finding, title: redact(finding.title).slice(0, 200), description: redact(finding.description), evidenceQuote: redact(finding.evidenceQuote),
     }))
@@ -402,6 +415,8 @@ export class ForensicService {
           entityLicense: response.entityLicense, meta: response.meta,
           complexityTier: response.complexityTier, reasoningFindings: response.reasoningFindings, personalImpact, legalCitations,
           repaymentMethod: evidence.conditionalLoan.spec?.repaymentMethod,
+          ...(Object.keys(extractedContractTerms).length > 0 && { extractedContractTerms }),
+          ...(contractLenderType !== 'UNKNOWN' && { contractLenderType }),
           qrMetadata: Object.fromEntries(savedQrs.map(({ id, metadata }) => [id, metadata])),
         }),
         principalNominalVnd: response.mathBreakdown?.principalNominalVnd,
@@ -531,6 +546,16 @@ export class ForensicService {
     })
   }
 
+  async contractXRay(session: SessionContext, id: string) {
+    if (!z.uuid().safeParse(id).success) throw new NotFoundException()
+    const row = await this.prisma.forensicAudit.findFirst({
+      where: { id, ...ownerFilter(session) },
+      select: { claimedEntityName: true, quotedRatePct: true, extractedClaimsJson: true },
+    })
+    if (!row) throw new NotFoundException()
+    return buildContractXRay(id, row)
+  }
+
   async read(session: SessionContext, id: string): Promise<ForensicAuditResponse> {
     if (!z.uuid().safeParse(id).success) throw new NotFoundException()
     const row = await this.prisma.forensicAudit.findFirst({
@@ -581,6 +606,9 @@ export class ForensicService {
   }
 }
 
-function reportFields({ qrMetadata: _qrMetadata, repaymentMethod: _repaymentMethod, ...fields }: z.infer<typeof reportExtras>) {
+function reportFields({
+  qrMetadata: _qrMetadata, repaymentMethod: _repaymentMethod,
+  extractedContractTerms: _extractedContractTerms, contractLenderType: _contractLenderType, ...fields
+}: z.infer<typeof reportExtras>) {
   return fields
 }

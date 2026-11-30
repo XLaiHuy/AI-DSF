@@ -5,9 +5,25 @@ import { ThreatIndicatorInputSchema } from './dto/threat-ops.dto'
 import { ReasoningFindingSchema } from './dto/forensic.dto'
 import { FinancialHealthRequestSchema, ProfileCoachAdviceSchema } from './dto/profile.dto'
 import { decimalString, nonnegativeDecimal } from './dto/decimal'
+import { ExtractedContractTermsSchema } from './dto/contract-xray.dto'
 
 const evidenceQuote = z.string().trim().min(1)
 const textEvidence = z.strictObject({ value: z.string(), evidenceQuote })
+const contract = ExtractedContractTermsSchema.shape
+const visionContractTerms = z.strictObject({
+  disbursementDate: contract.disbursementDate.unwrap().nullable(),
+  firstPaymentDate: contract.firstPaymentDate.unwrap().nullable(),
+  gracePeriodMonths: contract.gracePeriodMonths.unwrap().nullable(),
+  interestBasis: contract.interestBasis.unwrap().nullable(),
+  earlySettlementFeePct: contract.earlySettlementFeePct.unwrap().nullable(),
+  earlySettlementFeeTiers: contract.earlySettlementFeeTiers.unwrap().nullable(),
+  promoMonths: contract.promoMonths.unwrap().nullable(),
+  floatingRatePct: contract.floatingRatePct.unwrap().nullable(),
+  inTermAnnualRatePct: contract.inTermAnnualRatePct.unwrap().nullable(),
+  mandatoryInsuranceQuote: contract.mandatoryInsuranceQuote.unwrap().nullable(),
+  overduePenaltyRatePct: contract.overduePenaltyRatePct.unwrap().nullable(),
+  uncappedFloatingQuote: contract.uncappedFloatingQuote.unwrap().nullable(),
+})
 
 export const AI_TASK_SCHEMAS = {
   RADAR_CLASSIFY_IMPACT: z.strictObject({
@@ -83,6 +99,7 @@ export const AI_TASK_SCHEMAS = {
     stressEvidenceQuote: evidenceQuote.nullable(),
     hasUncappedFloatingClause: z.boolean(),
     uncappedFloatingQuote: evidenceQuote.nullable(),
+    contractTerms: visionContractTerms.nullable(),
     redFlagPhrases: z.array(z.strictObject({ type: z.string(), evidenceQuote })),
   }),
   FORENSIC_VERDICT_NARRATIVE: z.strictObject({

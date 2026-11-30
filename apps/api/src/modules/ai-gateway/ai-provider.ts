@@ -56,7 +56,7 @@ function thinkingOptions(route: ModelRoute, thinkingLevel?: ThinkingLevel) {
 
 const anthropicCache = { anthropic: { cacheControl: { type: 'ephemeral' } } } as const
 
-function promptOptions(route: ModelRoute, system: string, input: AiInput) {
+export function promptOptions(route: ModelRoute, system: string, input: AiInput) {
   const cacheOptions = route.provider === 'anthropic' ? anthropicCache : undefined
   const content = [
     ...(input.dossier ? [{ type: 'text' as const, text: input.dossier, providerOptions: cacheOptions }] : []),

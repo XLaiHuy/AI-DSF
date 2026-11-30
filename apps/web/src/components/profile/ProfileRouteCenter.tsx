@@ -2,6 +2,7 @@
 
 import { safeReturnTo } from '@fincopilot/shared-types'
 import { useSearchParams } from 'next/navigation'
+import { z } from 'zod'
 import { ProfileCenter } from './ProfileCenter'
 
 export function ProfileRouteCenter() {
@@ -15,5 +16,6 @@ export function ProfileRouteCenter() {
       : loginStatus === 'error' ? 'Đăng nhập chưa hoàn tất. Vui lòng thử lại.'
         : logout.length === 1 && logout[0] === 'success' ? 'Đã đăng xuất.' : ''
   return <ProfileCenter notice={notice} noticeVariant={loginStatus === 'conflict' || loginStatus === 'error' ? 'danger' : 'safe'}
+    loanAuditId={z.uuid().safeParse(params.get('auditId')).data}
     returnTo={safeReturnTo(returnTo.length > 1 ? returnTo : returnTo[0])} initialTab={params.get('tab') ?? undefined} />
 }

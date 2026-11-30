@@ -59,6 +59,10 @@ export function loanRateRequiresAnomalyReview(institutionType: string, ratePct: 
   return annualRate.gt(cap) || (referenceRatePct != null && new Decimal(referenceRatePct).plus(floatingMarginPct ?? 0).gt(cap))
 }
 
+export function annualizeLoanRatePct(ratePct: Decimal.Value, period: 'YEAR' | 'MONTH') {
+  return new Decimal(ratePct).mul(period === 'MONTH' ? 12 : 1).toFixed()
+}
+
 export type LoanCalculation = { monthlyPaymentVnd: string; totalInterestVnd: string; totalPayableVnd: string; schedule: ScheduleRow[] }
 export function reducingBalanceLoan(principal: Decimal.Value, annualRatePct: Decimal.Value, termMonths: number): LoanCalculation {
   return amortizeLoan(principal, annualRatePct, termMonths, 'REDUCING_BALANCE')
@@ -502,6 +506,168 @@ export function simulateDebtPayoffStrategies(loans: readonly PortfolioLoan[], ex
     avalanche: extra.isZero() ? baseline : acceleratePayoff(plans, extra, 'avalanche'),
     snowball: extra.isZero() ? baseline : acceleratePayoff(plans, extra, 'snowball'),
     flatRateLoanIds: loans.filter(loan => loan.calcMethod === 'FLAT_RATE').map(loan => loan.id),
+  }
+}
+
+export const lifeGoalDefaults = {
+  HOME: { maxLtvPct: '75', closingCostPct: '2', annualInflationPct: '3' },
+  AUTO: { maxLtvPct: '75', closingCostPct: '11', annualInflationPct: '0' },
+  HOME_RENOVATION: { maxLtvPct: '70', closingCostPct: '0', annualInflationPct: '0' },
+  BUSINESS: { maxLtvPct: '60', closingCostPct: '0', annualInflationPct: '0' },
+  CUSTOM: { maxLtvPct: '50', closingCostPct: '0', annualInflationPct: '0' },
+} as const
+
+export type LifeGoalPlanInput = {
+  goalType: keyof typeof lifeGoalDefaults
+  targetAmountVnd: Decimal.Value
+  currentSavedVnd: Decimal.Value
+  monthlyContributionVnd: Decimal.Value
+  saveMonths: number
+  expectedReturnPct: Decimal.Value
+  closingCostPct?: Decimal.Value
+  annualInflationPct?: Decimal.Value
+  borrow?: {
+    annualRatePct: Decimal.Value; termMonths: number; maxLtvPct?: Decimal.Value; safeDtiPct?: Decimal.Value
+    monthlyIncomeVnd?: Decimal.Value | null; monthlyExpenseVnd?: Decimal.Value | null
+    otherMonthlyDebtVnd?: Decimal.Value | null; existingLoans?: readonly PortfolioLoan[]
+  }
+  asOf?: string
+}
+
+function maxFeasibleWholeAmount(limit: Decimal, meets: (amount: Decimal) => boolean) {
+  let low = new Decimal(0)
+  let high = limit.floor()
+  while (low.lt(high)) {
+    const midpoint = low.add(high).add(1).div(2).floor()
+    if (meets(midpoint)) low = midpoint
+    else high = midpoint.sub(1)
+  }
+  return low
+}
+
+export function planTwoStageLifeGoal(input: LifeGoalPlanInput) {
+  const defaults = lifeGoalDefaults[input.goalType]
+  const amount = new Decimal(input.targetAmountVnd)
+  const saved = new Decimal(input.currentSavedVnd)
+  const contribution = new Decimal(input.monthlyContributionVnd)
+  const annualReturn = new Decimal(input.expectedReturnPct)
+  const inflationRate = new Decimal(input.annualInflationPct ?? defaults.annualInflationPct).div(100)
+  const closingRate = new Decimal(input.closingCostPct ?? defaults.closingCostPct).div(100)
+  const borrow = input.borrow
+  const term = borrow?.termMonths ?? 1
+  const ltvLimit = new Decimal(borrow ? borrow.maxLtvPct ?? defaults.maxLtvPct : 0).div(100)
+  const dtiLimit = new Decimal(borrow?.safeDtiPct ?? 35).div(100)
+  const annualLoanRate = new Decimal(borrow?.annualRatePct ?? 0)
+  const otherDebt = new Decimal(borrow?.otherMonthlyDebtVnd ?? 0)
+  const borrowerIncome = borrow?.monthlyIncomeVnd == null ? null : new Decimal(borrow.monthlyIncomeVnd)
+  const borrowerExpense = borrow?.monthlyExpenseVnd == null ? null : new Decimal(borrow.monthlyExpenseVnd)
+  const terms = [input.saveMonths, term]
+  if (terms.some(value => !Number.isInteger(value) || value < 1 || value > 600)
+    || [amount, saved, contribution, annualReturn, inflationRate, closingRate, ltvLimit, dtiLimit, annualLoanRate, otherDebt,
+      borrowerIncome, borrowerExpense].some(value => value && (!value.isFinite() || value.lt(0)))
+    || [inflationRate, closingRate, ltvLimit].some(value => value.gt(1))
+    || dtiLimit.gt('0.35') || annualReturn.gt(100) || annualLoanRate.gt(200) || amount.lt(1)) {
+    throw new RangeError('Life goal inputs are outside the supported range')
+  }
+  const stressedRate = annualLoanRate.add(2)
+  const asOf = input.asOf ?? portfolioToday()
+  const start = parseDate(asOf)
+  const monthNumber = (date: Date) => date.getUTCFullYear() * 12 + date.getUTCMonth()
+  const projectedDebt: Decimal[] = []
+  for (const loan of borrow?.existingLoans ?? []) {
+    for (const row of schedulePortfolioLoan(loan, '2', asOf).schedule) {
+      const due = row.paymentDate ? parseDate(row.paymentDate) : undefined
+      const calendarOffset = due ? monthNumber(due) - monthNumber(start) : row.month
+      const offset = due && due > addMonthsClamped(start, calendarOffset) ? calendarOffset + 1 : calendarOffset
+      const index = Math.max(0, offset - 1)
+      projectedDebt[index] = (projectedDebt[index] ?? otherDebt).add(row.paymentVnd)
+    }
+  }
+  const affordableDebt = borrowerIncome && borrowerExpense
+    ? Decimal.min(borrowerIncome.mul(dtiLimit), borrowerIncome.sub(borrowerExpense)) : null
+  const stressedMonthlyRate = stressedRate.div(1200)
+  const factor = stressedMonthlyRate.add(1).pow(term)
+  const paymentPerDong = stressedMonthlyRate.mul(factor).div(factor.sub(1))
+  const balancesByPayment = new Map<string, Decimal>()
+  function principalForPayment(payment: Decimal) {
+    const key = payment.toFixed()
+    const cached = balancesByPayment.get(key)
+    if (cached) return cached
+    let balance = new Decimal(0)
+    const rateFactor = stressedMonthlyRate.add(1)
+    // Undo one payment at a time. B + round(B × r) ≤ payment + next balance
+    // is equivalent to B × (1 + r) < payment + next balance + 0.5 for whole VND.
+    for (let index = 0; index < term; index += 1) {
+      balance = balance.add(payment).add('0.5').div(rateFactor).ceil().sub(1)
+    }
+    balancesByPayment.set(key, balance)
+    return balance
+  }
+  const peakExisting = new Map<number, Decimal>()
+  function peakFrom(months: number) {
+    let peak = peakExisting.get(months)
+    if (peak) return peak
+    peak = projectedDebt.slice(months, months + term).reduce(
+      (maximum, debt) => Decimal.max(maximum, debt), otherDebt)
+    peakExisting.set(months, peak)
+    return peak
+  }
+  const monthlyReturn = annualReturn.div(1200)
+  const growthByMonth = new Map<number, { price: Decimal; balance: Decimal; payments: Decimal }>()
+  function growth(months: number) {
+    let factors = growthByMonth.get(months)
+    if (factors) return factors
+    const balance = monthlyReturn.add(1).pow(months)
+    factors = { price: inflationRate.add(1).pow(new Decimal(months).div(12)), balance,
+      payments: monthlyReturn.isZero() ? new Decimal(months) : balance.sub(1).div(monthlyReturn) }
+    growthByMonth.set(months, factors)
+    return factors
+  }
+  function evaluate(target: Decimal, months: number, monthly: Decimal) {
+    const factors = growth(months)
+    const asset = target.mul(factors.price).toDecimalPlaces(0)
+    const closing = asset.mul(closingRate).toDecimalPlaces(0)
+    const allIn = asset.add(closing)
+    const savings = saved.mul(factors.balance).add(monthly.mul(factors.payments)).toDecimalPlaces(0)
+    const principal = Decimal.max(0, allIn.sub(savings))
+    const withinLtv = principal.lte(asset.mul(ltvLimit))
+    const startsBorrowing = borrow != null && principal.gt(0)
+    const availablePayment = affordableDebt?.sub(peakFrom(months)).floor()
+    const withinDti = principal.isZero() || (startsBorrowing && availablePayment != null && availablePayment.gt(0)
+      && principal.lte(principalForPayment(availablePayment)))
+    return { feasible: withinLtv && withinDti, withinLtv, withinDti, asset, closing, allIn, savings, principal, startsBorrowing }
+  }
+  const current = evaluate(amount, input.saveMonths, contribution)
+  let delayMonthsNeeded: number | null = current.feasible ? 0 : null
+  if (!current.feasible) {
+    for (let months = input.saveMonths + 1; months <= 600; months += 1) {
+      if (evaluate(amount, months, contribution).feasible) {
+        delayMonthsNeeded = months - input.saveMonths
+        break
+      }
+    }
+  }
+  const extraMonthlySavingNeeded = current.feasible ? new Decimal(0) : maxFeasibleWholeAmount(
+    current.allIn, extra => extra.isZero() || !evaluate(amount, input.saveMonths, contribution.add(extra.sub(1))).feasible,
+  )
+  const maxSafeTarget = maxFeasibleWholeAmount(new Decimal('9999999999999999'), target =>
+    evaluate(target, input.saveMonths, contribution).feasible)
+  // Monthly interest rounding can move the required fixed payment by at most half a dong
+  // before rounding that payment to whole VND. Increase the lower candidate if it leaves a balance.
+  const candidate = Decimal.max(1, current.principal.mul(paymentPerDong).sub('0.5').ceil())
+  const peakLoan = current.startsBorrowing
+    ? candidate.add(Number(principalForPayment(candidate).lt(current.principal))) : new Decimal(0)
+  const peakDebt = peakFrom(input.saveMonths).add(peakLoan)
+  return {
+    feasible: current.feasible, withinLtv: current.withinLtv, withinDti: current.withinDti,
+    assetPriceVnd: current.asset.toFixed(0), closingCostVnd: current.closing.toFixed(0), targetWithCostsVnd: current.allIn.toFixed(0),
+    projectedSavingsVnd: current.savings.toFixed(0), loanPrincipalVnd: current.principal.toFixed(0),
+    loanToValuePct: current.asset.isZero() ? '0.00' : current.principal.div(current.asset).mul(100).toFixed(2),
+    stressedPeakLoanPaymentVnd: peakLoan.toFixed(0),
+    stressedPeakDtiPct: current.startsBorrowing && borrowerIncome?.gt(0) && borrowerExpense != null
+      ? peakDebt.div(borrowerIncome).mul(100).toFixed(2) : null,
+    delayMonthsNeeded, extraMonthlySavingNeededVnd: extraMonthlySavingNeeded.toFixed(0),
+    maxSafeTargetVnd: maxSafeTarget.toFixed(0), stressedAnnualRatePct: borrow ? stressedRate.toFixed() : null,
   }
 }
 

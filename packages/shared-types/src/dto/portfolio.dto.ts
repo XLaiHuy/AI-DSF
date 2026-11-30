@@ -65,6 +65,34 @@ export const UserFinancialGoalsSchema = z.strictObject({ goals: z.array(UserFina
 export type UserFinancialGoalInput = z.infer<typeof UserFinancialGoalInputSchema>
 export type UserFinancialGoal = z.infer<typeof UserFinancialGoalSchema>
 
+export const LifeGoalPlanRequestSchema = z.strictObject({
+  goalType: FinancialGoalType.exclude(['EDUCATION', 'EMERGENCY']),
+  targetAmountVnd: positiveMoney,
+  currentSavedVnd: money,
+  monthlyContributionVnd: money,
+  saveMonths: SurveyTermMonthsSchema,
+  expectedReturnPct: percent,
+  closingCostPct: percent.optional(),
+  annualInflationPct: percent.optional(),
+  borrow: z.strictObject({
+    annualRatePct: annualRate,
+    termMonths: SurveyTermMonthsSchema,
+    maxLtvPct: percent.optional(),
+    monthlyIncomeVnd: money.optional(),
+    monthlyExpenseVnd: money.optional(),
+    otherMonthlyDebtVnd: money.optional(),
+  }).optional(),
+})
+export type LifeGoalPlanRequest = z.infer<typeof LifeGoalPlanRequestSchema>
+
+export const LifeGoalPlanResponseSchema = z.strictObject({
+  feasible: z.boolean(), withinLtv: z.boolean(), withinDti: z.boolean(),
+  assetPriceVnd: nonnegativeDecimal, closingCostVnd: nonnegativeDecimal, targetWithCostsVnd: nonnegativeDecimal,
+  projectedSavingsVnd: nonnegativeDecimal, loanPrincipalVnd: nonnegativeDecimal, loanToValuePct: nonnegativeDecimal,
+  stressedPeakLoanPaymentVnd: nonnegativeDecimal, stressedPeakDtiPct: nonnegativeDecimal.nullable(), stressedAnnualRatePct: nonnegativeDecimal.nullable(),
+  extraMonthlySavingNeededVnd: nonnegativeDecimal, delayMonthsNeeded: z.number().int().min(0).max(600).nullable(), maxSafeTargetVnd: nonnegativeDecimal,
+})
+
 export const DebtOptimizationRequestSchema = z.strictObject({ extraMonthlyBudgetVnd: money })
 const payoff = z.strictObject({
   months: z.number().int().min(0).max(600),

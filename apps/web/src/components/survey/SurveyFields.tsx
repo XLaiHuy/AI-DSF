@@ -1,6 +1,6 @@
 'use client'
 
-import { CalcMethod, InterestBasis, type ManualCompareRequest } from '@fincopilot/shared-types'
+import { CalcMethod, InterestBasis, type ManualCompareRequest, type ManualFromAuditResponse } from '@fincopilot/shared-types'
 import { Button, Input, Label } from '@/components/ui'
 import { MoneyInput, stripSpacedAmount } from '@/components/ui/money-input'
 
@@ -52,7 +52,9 @@ export function manualDraft(index: number, offer?: ManualOffer) {
 
 export type ManualDraft = ReturnType<typeof manualDraft>
 
-export function manualInput(item: ManualDraft): ManualOffer {
+export function manualInput(item: ManualDraft, source?: ManualFromAuditResponse): ManualOffer {
+  const exitMonth = item.earlySettlementMonth ? Number(item.earlySettlementMonth) : undefined
+  const tier = exitMonth === undefined ? undefined : source?.values.earlySettlementFeeTiers?.find(tier => tier.throughMonths >= exitMonth)
   return {
     label: item.label, principalVnd: stripSpacedAmount(item.principalVnd), annualRatePct: decimal(item.annualRatePct),
     termMonths: Number(item.termMonths), calcMethod: item.calcMethod,
@@ -63,8 +65,8 @@ export function manualInput(item: ManualDraft): ManualOffer {
     monthlyFeeVnd: stripSpacedAmount(item.monthlyFeeVnd) || undefined,
     promoMonths: item.promoMonths ? Number(item.promoMonths) : undefined,
     floatingRatePct: decimal(item.floatingRatePct) || undefined,
-    earlySettlementMonth: item.earlySettlementMonth ? Number(item.earlySettlementMonth) : undefined,
-    earlySettlementFeePct: decimal(item.earlySettlementFeePct) || undefined,
+    earlySettlementMonth: exitMonth,
+    earlySettlementFeePct: source && exitMonth === undefined ? undefined : decimal(item.earlySettlementFeePct) || tier?.ratePct || undefined,
   }
 }
 

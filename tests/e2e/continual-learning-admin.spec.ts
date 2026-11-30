@@ -44,6 +44,9 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 
         }
         if (path.endsWith('/feedback')) return route.fulfill({ json: [report] })
         if (path.endsWith('/crawl-status')) return route.fulfill({ json: { scheduled: true, nextAt: null } })
+        if (path.endsWith('/rnd/agent-summary')) return route.fulfill({ json: { availableCases: 48, lastRun: null } })
+        if (path.endsWith('/rnd/run-agent-eval')) return route.fulfill({ json: { ranAt: '2026-11-27T03:00:00Z', total: 48, passed: 47,
+          cases: [{ id: 'offline-fixture', group: 'PARSER', passed: false, label: 'Đọc tiền lóng', expected: '"500000"', actual: 'null' }] } })
         if (path.endsWith('/rnd/summary')) return route.fulfill({ json: { total: 1, active: 1, byCategory: { FALSE_POSITIVE: 1 } } })
         return route.fulfill({ json: [] })
       })
@@ -52,6 +55,10 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 
       await expect(page.getByText('20/25 cảnh báo đã xác minh')).toBeVisible()
       await expect(page.getByText(/2\/20 phản hồi báo sai/)).toBeVisible()
       await expect(page.getByRole('button', { name: 'Kiểm thử R&D' })).toBeVisible()
+      await page.getByRole('button', { name: 'Chạy kiểm thử Copilot' }).click()
+      await expect(page.getByText('47/48 ca đạt', { exact: true })).toBeVisible()
+      await page.getByText('Chi tiết từng ca', { exact: true }).click()
+      await expect(page.getByText('Mong đợi "500000"')).toBeVisible()
       const approve = page.getByRole('button', { name: 'Duyệt & Học ngay' })
       await expect(approve).toBeVisible()
       await page.screenshot({ path: info.outputPath('admin-continual-learning.png'), fullPage: true })

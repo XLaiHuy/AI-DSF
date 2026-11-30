@@ -214,6 +214,16 @@ describe('admin threat operations', () => {
         actual: 'dich vu cong', passed: true, detail: 'dvc' }]),
     })
   })
+
+  it('runs the separate agent suite offline and exposes the latest result', async () => {
+    const { memory } = mockMemory()
+    const controller = new AdminController({} as AdminService, {} as ThreatIntakeService,
+      new ThreatReviewService({} as PrismaService, memory), {} as ProductScheduler, {} as MaintenanceScheduler)
+    expect(controller.agentSummary()).toEqual({ availableCases: 48, lastRun: null })
+    const result = await controller.runAgentEval()
+    expect(result).toMatchObject({ total: 48, passed: 48 })
+    expect(controller.agentSummary().lastRun).toEqual(result)
+  })
 })
 
 describe('continual learning review', () => {

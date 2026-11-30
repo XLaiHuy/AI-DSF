@@ -1,6 +1,7 @@
 'use client'
 
-import { UserLoanAccountInputSchema, UserLoanAccountSchema, UserLoanAccountsSchema, type UserLoanAccount, type UserLoanAccountInput } from '@fincopilot/shared-types'
+import { ContractXRayResponseSchema, ManualFromAuditResponseSchema, UserLoanAccountInputSchema, UserLoanAccountSchema,
+  UserLoanAccountsSchema, type ManualFromAuditResponse, type UserLoanAccount, type UserLoanAccountInput } from '@fincopilot/shared-types'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import { Button, Card } from '@/components/ui'
@@ -13,18 +14,20 @@ const rateTypes = { FIXED: 'Cố định', FLOATING: 'Thả nổi', PROMO_THEN_F
 const methods = { REDUCING_BALANCE: 'Trả góp đều', DECLINING_PRINCIPAL: 'Gốc trả đều', FLAT_RATE: 'Lãi trên dư nợ ban đầu' }
 const categories = { UNSECURED_LOAN: 'Vay tín chấp', SECURED_LOAN: 'Vay có tài sản bảo đảm' }
 
-function LoanForm({ loan, busy, onSave, cancel }: {
-  loan?: UserLoanAccount; busy: boolean; onSave: (values: UserLoanAccountInput) => void; cancel?: () => void
+function LoanForm({ loan, source, sourceTiers, busy, onSave, cancel }: {
+  loan?: UserLoanAccount; source?: ManualFromAuditResponse; sourceTiers?: UserLoanAccount['earlySettlementFeeTiers']
+  busy: boolean; onSave: (values: UserLoanAccountInput) => void; cancel?: () => void
 }) {
   const [rateType, setRateType] = useState(loan?.rateType ?? 'FIXED')
-  const [method, setMethod] = useState(loan?.calcMethod ?? 'REDUCING_BALANCE')
-  const [tiers, setTiers] = useState(() => (loan?.earlySettlementFeeTiers ?? []).map(tier => ({ ...tier, throughMonths: String(tier.throughMonths) })))
+  const [method, setMethod] = useState(loan?.calcMethod ?? source?.values.calcMethod ?? 'REDUCING_BALANCE')
+  const [tiers, setTiers] = useState(() => (loan?.earlySettlementFeeTiers ?? sourceTiers ?? []).map(tier => ({ ...tier, throughMonths: String(tier.throughMonths) })))
   const [error, setError] = useState('')
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
     const percent = (key: string) => formText(form, key).replace(',', '.')
     const checked = UserLoanAccountInputSchema.safeParse({
+      sourceAuditId: source?.auditId ?? loan?.sourceAuditId,
       label: formText(form, 'label'), institutionName: formText(form, 'institutionName') || null,
       remainingPrincipalVnd: formMoney(form, 'principal'), remainingTermMonths: formMonths(form, 'remainingTerm'),
       annualRatePct: percent('annualRate'), rateType,
@@ -45,10 +48,11 @@ function LoanForm({ loan, busy, onSave, cancel }: {
   }
   return <Card className="p-4">
     <h3 className="mb-3 text-base font-semibold">{loan ? 'Sửa khoản vay' : 'Thêm khoản vay'}</h3>
+    {source && <p className="mb-3 text-sm text-muted-foreground">Đã nạp điều khoản từ Giám định. Nhập dư nợ, lãi suất hiện tại và số tháng còn lại theo sao kê.</p>}
     <form onSubmit={submit} noValidate>
       <fieldset disabled={busy} className="space-y-3">
         <label className={portfolioLabelStyle}>Tên khoản vay / ngân hàng
-          <input name="label" defaultValue={loan?.label} required maxLength={120} className={portfolioFieldStyle} />
+          <input name="label" defaultValue={loan?.label ?? source?.values.label} required maxLength={120} className={portfolioFieldStyle} />
         </label>
         <PortfolioMoneyField name="principal" label="Dư nợ còn lại (VNĐ)" value={loan?.remainingPrincipalVnd} required />
         <fieldset className="grid gap-2 sm:grid-cols-2">
@@ -64,7 +68,7 @@ function LoanForm({ loan, busy, onSave, cancel }: {
           <summary className="cursor-pointer text-sm font-medium">Điều khoản và phí</summary>
           <div className="mt-3 grid gap-3 sm:grid-cols-2">
             <label className={portfolioLabelStyle}>Bên cho vay
-              <input name="institutionName" defaultValue={loan?.institutionName ?? ''} maxLength={160} className={portfolioFieldStyle} />
+              <input name="institutionName" defaultValue={loan?.institutionName ?? source?.values.label ?? ''} maxLength={160} className={portfolioFieldStyle} />
             </label>
             <label className={portfolioLabelStyle}>Loại khoản vay
               <select name="category" defaultValue={loan?.loanCategory ?? 'UNSECURED_LOAN'} className={portfolioFieldStyle}>
@@ -81,22 +85,22 @@ function LoanForm({ loan, busy, onSave, cancel }: {
                 {Object.entries(methods).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
               </select>
             </label>
-            {method === 'FLAT_RATE' && <PortfolioMoneyField name="flatBase" label="Số tiền vay ban đầu (VNĐ)" value={loan?.flatInterestBaseVnd ?? ''} />}
+            {method === 'FLAT_RATE' && <PortfolioMoneyField name="flatBase" label="Số tiền vay ban đầu (VNĐ)" value={loan?.flatInterestBaseVnd ?? source?.values.principalVnd ?? ''} />}
             {rateType === 'PROMO_THEN_FLOATING' && <>
               <label className={portfolioLabelStyle}>Số tháng ưu đãi còn lại
                 <input name="promo" type="number" min={0} max={600} defaultValue={loan?.promoRemainingMonths ?? ''} required className={portfolioFieldStyle} />
               </label>
               <label className={portfolioLabelStyle}>Lãi sau ưu đãi (%/năm)
-                <input name="postPromo" inputMode="decimal" defaultValue={loan?.postPromoAnnualRatePct ?? ''} required maxLength={8} className={portfolioFieldStyle} />
+                <input name="postPromo" inputMode="decimal" defaultValue={loan?.postPromoAnnualRatePct ?? source?.values.floatingRatePct ?? ''} required maxLength={8} className={portfolioFieldStyle} />
               </label>
             </>}
             <label className={portfolioLabelStyle}>Cơ sở tính lãi
-              <select name="basis" defaultValue={loan?.interestBasis ?? 'MONTHLY_12'} className={portfolioFieldStyle}>
+              <select name="basis" defaultValue={loan?.interestBasis ?? source?.values.interestBasis ?? 'MONTHLY_12'} className={portfolioFieldStyle}>
                 <option value="MONTHLY_12">Theo tháng</option><option value="ACTUAL_365">Ngày thực tế / 365</option>
               </select>
             </label>
             <label className={portfolioLabelStyle}>Ngày giải ngân
-              <input name="disbursement" type="date" defaultValue={loan?.disbursementDate ?? ''} className={portfolioFieldStyle} />
+              <input name="disbursement" type="date" defaultValue={loan?.disbursementDate ?? source?.values.disbursementDate ?? ''} className={portfolioFieldStyle} />
             </label>
             <label className={portfolioLabelStyle}>Đã trả (tháng)
               <input name="elapsed" type="number" min={0} max={599} defaultValue={loan?.elapsedMonths} className={portfolioFieldStyle} />
@@ -106,7 +110,7 @@ function LoanForm({ loan, busy, onSave, cancel }: {
             </label>
             <PortfolioMoneyField name="monthlyFee" label="Phí mỗi tháng (VNĐ)" value={loan?.monthlyFeeVnd} />
             <label className={portfolioLabelStyle}>Phí trả trước hạn (%)
-              <input name="exitFee" inputMode="decimal" defaultValue={loan?.earlySettlementFeePct} maxLength={8} className={portfolioFieldStyle} />
+              <input name="exitFee" inputMode="decimal" defaultValue={loan?.earlySettlementFeePct ?? source?.values.earlySettlementFeePct} maxLength={8} className={portfolioFieldStyle} />
             </label>
             <PortfolioMoneyField name="minFee" label="Phí trả trước tối thiểu (VNĐ)" value={loan?.minPrepaymentFeeVnd} />
           </div>
@@ -135,10 +139,19 @@ function LoanForm({ loan, busy, onSave, cancel }: {
   </Card>
 }
 
-export function LoanPortfolioPanel({ userId }: { userId: string }) {
+export function LoanPortfolioPanel({ userId, auditId }: { userId: string; auditId?: string }) {
   const cache = useQueryClient()
   const [editing, setEditing] = useState<UserLoanAccount>()
   const [revision, setRevision] = useState(0)
+  const [importedAudit, setImportedAudit] = useState<string>()
+  const source = useQuery({ queryKey: ['portfolio', userId, 'loan-audit', auditId], enabled: Boolean(auditId && auditId !== importedAudit),
+    queryFn: async ({ signal }) => {
+      const [manual, report] = await Promise.all([
+        apiClient.get('/calculator/manual-from-audit/' + auditId, { schema: ManualFromAuditResponseSchema, signal }),
+        apiClient.get('/forensic/audits/' + auditId + '/contract-xray', { schema: ContractXRayResponseSchema, signal }),
+      ])
+      return { manual, tiers: report.terms.earlySettlementFeeTiers?.value }
+    }, retry: false })
   const queryKey = ['portfolio', userId, 'loans']
   const query = useQuery({ queryKey, queryFn: () => apiClient.get('/profile/loans', { schema: UserLoanAccountsSchema }) })
   const refresh = () => Promise.all([cache.invalidateQueries({ queryKey: ['portfolio', userId] }), cache.invalidateQueries({ queryKey: profileQuery.queryKey })])
@@ -146,7 +159,7 @@ export function LoanPortfolioPanel({ userId }: { userId: string }) {
     mutationFn: ({ edit, data }: { edit?: string; data: UserLoanAccountInput }) => edit
       ? apiClient.patch('/profile/loans/' + edit, data, { schema: UserLoanAccountSchema })
       : apiClient.post('/profile/loans', data, { schema: UserLoanAccountSchema }),
-    onSuccess: async () => { setEditing(undefined); setRevision(value => value + 1); await refresh() },
+    onSuccess: async (_, { data }) => { setImportedAudit(data.sourceAuditId ?? importedAudit); setEditing(undefined); setRevision(value => value + 1); await refresh() },
   })
   const remove = useMutation({ mutationFn: (id: string) => apiClient.delete('/profile/loans/' + id),
     onSuccess: async (_, id) => { if (editing?.id === id) setEditing(undefined); await refresh() } })
@@ -163,7 +176,12 @@ export function LoanPortfolioPanel({ userId }: { userId: string }) {
     {query.isError && <Button type="button" variant="outline" onClick={() => void query.refetch()}>Tải lại Sổ vay</Button>}
     {(save.isError || remove.isError) && <p role="alert" className="text-sm text-destructive">{requestError(save.error ?? remove.error, 'Chưa cập nhật được Sổ vay.')}</p>}
     {save.isSuccess && <p role="status" className="text-sm text-verdict-safe">Đã lưu khoản vay.</p>}
-    {query.data && (editing || loans.length < 15) && <LoanForm key={editing?.id ?? revision} loan={editing} busy={busy}
+    {auditId && source.isLoading && <p role="status" className="text-sm">Đang nạp điều khoản từ Giám định…</p>}
+    {source.isError && <p role="alert" className="text-sm text-destructive">Chưa nạp được báo cáo giám định.</p>}
+    {query.data && !source.isLoading && (editing || loans.length < 15) &&
+      <LoanForm key={editing?.id ?? (auditId && auditId !== importedAudit ? auditId : revision)} loan={editing} busy={busy}
+      source={!editing && auditId !== importedAudit ? source.data?.manual : undefined}
+      sourceTiers={!editing && auditId !== importedAudit ? source.data?.tiers : undefined}
       onSave={data => save.mutate({ edit: editing?.id, data })} cancel={editing ? () => setEditing(undefined) : undefined} />}
     {query.data && !loans.length && <p className="text-sm text-muted-foreground">Chưa có khoản vay đang theo dõi.</p>}
     {loans.map(loan => <Card key={loan.id} className="flex flex-wrap items-center justify-between gap-3 p-3">

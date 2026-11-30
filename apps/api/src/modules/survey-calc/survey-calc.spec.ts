@@ -48,6 +48,17 @@ describe('Contract comparison', () => {
     productCategory: 'UNSECURED_LOAN',
   } as const
 
+  it('loads an incomplete contract for review without supplying a zero fee or current balance', async () => {
+    const { service, prisma } = setup()
+    prisma.forensicAudit.findFirst.mockResolvedValue({
+      extractedClaimsJson: { mathBreakdown: null }, claimedEntityName: null, quotedRatePct: null,
+    })
+    const result = await service.refinanceFromAudit(sourceAuditId, borrower)
+    expect(JSON.parse(JSON.stringify(result))).not.toHaveProperty('earlySettlementFeePct')
+    expect(result.remainingPrincipalVnd).toBeUndefined()
+    expect(result.missingFields).toEqual(expect.arrayContaining(['earlySettlementFeePct', 'remainingTermMonths']))
+  })
+
   it('ranks up to three distinct licensed banks and restores a compact history record', async () => {
     const { service, prisma } = setup(['A', 'A', 'B', 'C', 'D'].map((key, index) => ({
       ...offer, id: 'offer-' + index, institutionId: key, institution: { name: key }, nominalRateMin: decimal(String(10 + index)),

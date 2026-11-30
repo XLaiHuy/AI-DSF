@@ -19,9 +19,9 @@ const qr = {
 }
 
 describe('Vietnamese legal registry', () => {
-  it('contains thirteen official, dated legal references', () => {
+  it('contains fourteen official, dated legal references', () => {
     const entries = Object.values(vnLegalRegistry)
-    expect(new Set(entries.map(({ code }) => code)).size).toBe(13)
+    expect(new Set(entries.map(({ code }) => code)).size).toBe(14)
     for (const entry of entries) {
       expect(LegalCitationItemSchema.safeParse(entry).success).toBe(true)
       expect(entry.effectiveDate).toMatch(/^\d{2}\/\d{2}\/\d{4}$/)

@@ -14,7 +14,7 @@ export default function ForensicPage() {
     <div className="forensic-workspace-shell mx-auto max-w-6xl">
       <Suspense fallback={<p className="text-sm text-muted-foreground" role="status">Đang mở giám định…</p>}>
         <ForensicRouteWorkbench uploadMaxMb={configuredLimit(process.env.UPLOAD_MAX_MB, 20)}
-          pdfMaxPages={configuredLimit(process.env.PDF_MAX_PAGES, 5)} />
+          pdfMaxPages={configuredLimit(process.env.PDF_MAX_PAGES, 25)} />
       </Suspense>
     </div>
   )

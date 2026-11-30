@@ -82,6 +82,27 @@ const server = createServer(async (request, response) => {
     response.end(JSON.stringify({ audits: [] }))
     return
   }
+  if (request.method === 'GET' && request.url === '/api/v1/admin/rnd/agent-summary') {
+    response.end(JSON.stringify({ availableCases: 48, lastRun: null }))
+    return
+  }
+  const contractId = /^\/api\/v1\/forensic\/audits\/([\da-f-]{36})\/contract-xray$/.exec(request.url ?? '')?.[1]
+  if (request.method === 'GET' && contractId) {
+    response.end(JSON.stringify({ auditId: contractId, lenderType: 'UNKNOWN', terms: {}, missingFields: [],
+      findings: [], legalCitations: [], preSignChecklist: [] }))
+    return
+  }
+  const handoffId = /^\/api\/v1\/calculator\/manual-from-audit\/([\da-f-]{36})$/.exec(request.url ?? '')?.[1]
+  if (request.method === 'GET' && handoffId) {
+    response.end(JSON.stringify({ auditId: handoffId, values: {}, missingFields: ['principalVnd', 'termMonths', 'annualRatePct'] }))
+    return
+  }
+  const refinanceId = /^\/api\/v1\/survey\/refinance\/from-audit\/([\da-f-]{36})$/.exec(request.url ?? '')?.[1]
+  if (request.method === 'GET' && refinanceId) {
+    response.end(JSON.stringify({ sourceAuditId: refinanceId, claimedEntityName: null, referenceAprPct: null, rateIsEstimate: true,
+      missingFields: ['remainingPrincipalVnd', 'remainingTermMonths', 'earlySettlementFeePct'] }))
+    return
+  }
   if (request.method === 'GET' && /^\/api\/v1\/forensic\/threads(?:\?|$)/.test(request.url ?? '')) {
     response.end(JSON.stringify({ threads: [] }))
     return

@@ -62,7 +62,7 @@ describe('audit stream route', () => {
         termMonths: null, upfrontFees: [], quotedRatePct: null, rateMethod: null, redFlagPhrases: [],
         documentTranscript: null, repaymentMethod: null, repaymentMethodEvidenceQuote: null, ratePhases: null,
         recurringMonthlyFeeVnd: null, recurringFeeEvidenceQuote: null, stressTriggerCondition: null, stressMonthlyRatePct: null,
-        stressEvidenceQuote: null, hasUncappedFloatingClause: false, uncappedFloatingQuote: null,
+        stressEvidenceQuote: null, hasUncappedFloatingClause: false, uncappedFloatingQuote: null, contractTerms: null,
       }) }
     })
     const service = new ForensicService(prisma, ai, config)

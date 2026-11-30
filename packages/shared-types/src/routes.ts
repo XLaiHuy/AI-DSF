@@ -40,6 +40,7 @@ const loanFields = { amount: positiveDecimal, term: SurveyTermMonthsSchema }
 const radarHandoff = z.strictObject({ shockDelta: decimalString, articleId: z.string().min(1) })
 const auditHandoff = z.strictObject({ ...loanFields, auditId: z.string().min(1) })
 const refinanceHandoff = z.strictObject({ auditId: z.uuid() })
+const refinanceReviewHandoff = refinanceHandoff.extend({ review: z.literal('1').optional() })
 const trustFilterHandoff = z.strictObject({ claimedEntity: z.string().trim().min(1).max(200) })
 const quickSurveyHandoff = z.strictObject(loanFields)
 const investmentPrefill = z.strictObject({
@@ -60,13 +61,14 @@ const homeQuickForensicHandoff = z.strictObject({
 })
 const surveySessionHandoff = z.strictObject({
   sessionId: z.uuid(),
-  mode: z.enum(['loan', 'invest', 'manual', 'refinance']).optional(),
+  mode: z.enum(['loan', 'invest', 'manual', 'refinance', 'goal']).optional(),
 })
 
 export type RouteHandoffParams = {
   radarToSurvey: z.infer<typeof radarHandoff>
   forensicToSurvey: z.infer<typeof auditHandoff>
-  forensicToRefinance: z.infer<typeof refinanceHandoff>
+  forensicToRefinance: z.infer<typeof refinanceReviewHandoff>
+  forensicToManual: z.infer<typeof refinanceHandoff>
   trustFilterToForensic: z.infer<typeof trustFilterHandoff>
   radarAlertToForensic: z.infer<typeof radarAlertHandoff>
   surveyHighAprToForensic: z.infer<typeof highAprHandoff>
@@ -90,7 +92,9 @@ export const handoffRoutes = {
   forensicToSurvey: (params: RouteHandoffParams['forensicToSurvey']) =>
     withQuery(ROUTES.survey, { mode: 'loan', ...auditHandoff.parse(params), from: 'forensic' }),
   forensicToRefinance: (params: RouteHandoffParams['forensicToRefinance']) =>
-    withQuery(ROUTES.survey, { mode: 'refinance', ...refinanceHandoff.parse(params), from: 'forensic' }),
+    withQuery(ROUTES.survey, { mode: 'refinance', ...refinanceReviewHandoff.parse(params), from: 'forensic' }),
+  forensicToManual: (params: RouteHandoffParams['forensicToManual']) =>
+    withQuery(ROUTES.survey, { mode: 'manual', ...refinanceHandoff.parse(params), from: 'forensic' }),
   trustFilterToForensic: (params: RouteHandoffParams['trustFilterToForensic']) =>
     withQuery(ROUTES.forensic, { ...trustFilterHandoff.parse(params), from: 'trust-filter' }),
   radarAlertToForensic: (params: RouteHandoffParams['radarAlertToForensic']) =>
@@ -112,7 +116,7 @@ export const handoffRoutes = {
 export type RouteSearchParams = Record<string, string | string[] | undefined>
 
 const surveyQuerySchema = z.object({
-  mode: z.enum(['loan', 'invest', 'manual', 'refinance']).optional().catch(undefined),
+  mode: z.enum(['loan', 'invest', 'manual', 'refinance', 'goal']).optional().catch(undefined),
   amount: nonnegativeDecimal.optional().catch(undefined),
   term: termQuery.optional().catch(undefined),
   contribution: nonnegativeDecimal.optional().catch(undefined),
@@ -120,6 +124,7 @@ const surveyQuerySchema = z.object({
   from: z.enum(['radar', 'forensic', 'profile']).optional().catch(undefined),
   articleId: z.uuid().optional().catch(undefined),
   auditId: z.uuid().optional().catch(undefined),
+  review: z.literal('1').optional().catch(undefined),
   sessionId: z.uuid().optional().catch(undefined),
 }).transform(data => ({
   ...data, amount: data.mode === 'invest' ? data.amount : positiveDecimal.safeParse(data.amount).data,

@@ -1,8 +1,8 @@
 'use client'
 
 import {
-  LoanCategory, SurveyRefinanceResponseSchema, SurveyRefinanceTermsSchema,
-  type SurveyRefinanceContract, type SurveyRefinanceRequest, type SurveyRefinanceResponse,
+  LoanCategory, SurveyRefinanceHandoffSchema, SurveyRefinanceResponseSchema, SurveyRefinanceTermsSchema,
+  type SurveyRefinanceContract, type SurveyRefinanceHandoff, type SurveyRefinanceRequest, type SurveyRefinanceResponse,
 } from '@fincopilot/shared-types'
 import { useQueryClient } from '@tanstack/react-query'
 import dynamic from 'next/dynamic'
@@ -16,22 +16,25 @@ import { auditHref, formatVnd, requestError, surveyHistoryQuery } from '@/lib/wo
 import { decimal, Field, fieldStyle, methodLabels, MoneyField } from './SurveyFields'
 
 import { refinanceDraft } from './survey-session'
+import { ContractFeeTiers, ContractMissingFields } from './ContractMissingFields'
 
 const RefinanceBreakEvenChart = dynamic(() => import('@/components/charts/RefinanceBreakEvenChart').then((module) => module.RefinanceBreakEvenChart), { ssr: false })
 const categories = { UNSECURED_LOAN: 'Vay tín chấp', SECURED_LOAN: 'Vay có tài sản bảo đảm' } as const
 const percent = (value: string) => value.replace(/(\.\d*?[1-9])0+$/u, '$1').replace(/\.0+$/u, '').replace('.', ',') + '%/năm'
 
-export function RefinanceWorkspace({ sourceAuditId, restored }: {
-  sourceAuditId?: string; restored?: SurveyRefinanceResponse
+export function RefinanceWorkspace({ sourceAuditId, restored, review }: {
+  sourceAuditId?: string; restored?: SurveyRefinanceResponse; review?: boolean
 }) {
   const [form, setForm] = useWorkspaceField('survey', 'refinanceForm')
   const [, setResults] = useWorkspaceField('survey', 'resultsByTab')
   const [loading, setLoading] = useState(Boolean(sourceAuditId && !restored))
   const [error, setError] = useState('')
   const [selected, setSelected] = useState('')
+  const [loaded, setLoaded] = useState<SurveyRefinanceHandoff>()
   const request = useRef<AbortController | null>(null)
   const queryClient = useQueryClient()
-  const source = restored?.currentContract
+  const source = restored?.currentContract ?? (loaded?.sourceAuditId === sourceAuditId ? loaded : undefined)
+  const reviewRequired = review || Boolean(loaded?.earlySettlementFeeTiers)
   const offer = restored?.offers.find((item) => item.productId === selected) ?? restored?.offers[0]
   const edit = <K extends keyof typeof form>(key: K) => (value: typeof form[K]) => setForm((previous) => ({ ...previous, [key]: value }))
 
@@ -61,7 +64,24 @@ export function RefinanceWorkspace({ sourceAuditId, restored }: {
     const controller = new AbortController()
     if (sourceAuditId && sourceAuditId !== loadedSource) {
       queueMicrotask(() => {
-        if (!controller.signal.aborted) void calculate({ sourceAuditId }, controller)
+        if (controller.signal.aborted) return
+        setLoading(true)
+        setError('')
+        apiClient.get('/survey/refinance/from-audit/' + sourceAuditId, {
+          schema: SurveyRefinanceHandoffSchema, signal: controller.signal,
+        }).then(contract => {
+          if (controller.signal.aborted) return
+          if (!review && !contract.earlySettlementFeeTiers) return calculate({ sourceAuditId }, controller)
+          setLoaded(contract)
+          const missing = new Set(contract.missingFields)
+          setForm({ ...refinanceDraft(contract),
+            principal: missing.has('remainingPrincipalVnd') ? '' : contract.remainingPrincipalVnd ?? '',
+            months: missing.has('remainingTermMonths') ? '' : contract.remainingTermMonths?.toString() ?? '',
+            rate: missing.has('annualRatePct') ? '' : contract.currentAnnualRatePct ?? '',
+            exitFee: contract.earlySettlementFeePct ?? '' })
+        }).catch(failure => {
+          if (!controller.signal.aborted) setError(requestError(failure, 'Chưa nạp được hợp đồng từ Giám định.'))
+        }).finally(() => { if (!controller.signal.aborted) setLoading(false) })
       })
     }
     return () => {
@@ -69,11 +89,15 @@ export function RefinanceWorkspace({ sourceAuditId, restored }: {
       request.current?.abort()
       request.current = null
     }
-  }, [calculate, sourceAuditId, loadedSource])
+  }, [calculate, sourceAuditId, loadedSource, review, setForm])
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (request.current) return
+    if (reviewRequired && source?.missingFields?.includes('earlySettlementFeePct') && !decimal(form.exitFee)) {
+      setError('Nhập mức phí trả trước hạn đang áp dụng. Nhập 0 nếu hợp đồng xác nhận miễn phí.')
+      return
+    }
     const checked = SurveyRefinanceTermsSchema.safeParse({
       remainingPrincipalVnd: stripSpacedAmount(form.principal), remainingTermMonths: Number(form.months),
       currentAnnualRatePct: decimal(form.rate), currentCalcMethod: form.method,
@@ -101,7 +125,11 @@ export function RefinanceWorkspace({ sourceAuditId, restored }: {
         <Link className="underline" href={auditHref(source.sourceAuditId)}>Xem báo cáo nguồn</Link>
         {source.referenceAprPct && <> · Chi phí vay quy đổi {percent(source.referenceAprPct)}</>}
       </p>
-      <p className="mt-2">Số tiền và kỳ hạn lấy từ hợp đồng. Kiểm tra dư nợ, số tháng còn lại và phí tất toán trước khi dùng kết quả.</p>
+      <p className="mt-2">{reviewRequired ? 'Nhập thông tin hiện tại theo sao kê hoặc xác nhận của bên cho vay.' :
+        'Số tiền và kỳ hạn lấy từ hợp đồng. Kiểm tra dư nợ, số tháng còn lại và phí tất toán trước khi dùng kết quả.'}</p>
+      {loaded?.earlySettlementFeeTiers && <ContractFeeTiers tiers={loaded.earlySettlementFeeTiers} />}
+      <ContractMissingFields fields={(source.missingFields ?? []).filter(field =>
+        ['remainingPrincipalVnd', 'remainingTermMonths', 'annualRatePct', 'earlySettlementFeePct', 'interestBasis', 'calcMethod'].includes(field))} />
       {source.rateIsEstimate && <p className="mt-2 font-medium">Lãi suất hoặc cách tính lãi đang được ước tính từ báo cáo. Hãy đối chiếu các mục này với hợp đồng.</p>}
     </div>}
     <Card>

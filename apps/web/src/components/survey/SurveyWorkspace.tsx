@@ -3,7 +3,7 @@
 import { formatCatalogDate, freshnessLabels } from '@/lib/catalog-provenance'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  handoffRoutes, loanUseCaseCategory, LoanUseCase, ManualCompareRequestSchema, ManualCompareResponseSchema, SurveyInvestResponseSchema, SurveyLoanResponseSchema,
+  handoffRoutes, loanUseCaseCategory, LoanUseCase, ManualCompareRequestSchema, ManualCompareResponseSchema, ManualFromAuditResponseSchema, SurveyInvestResponseSchema, SurveyLoanResponseSchema,
   SurveySessionDetailResponseSchema, SurveyTermMonthsSchema, type SurveyLoanRequest, type parseSurveyHandoff,
 } from '@fincopilot/shared-types'
 import Decimal from 'decimal.js'
@@ -16,13 +16,15 @@ import { stripSpacedAmount } from '@/components/ui/money-input'
 import { validChartAmount } from '@/components/charts/chart-math'
 import { apiClient, ApiError } from '@/lib/api-client'
 import { formatInvestmentReturn, formatRate } from '@/lib/financial-format'
-import { formatVnd, profileQuery, surveyHistoryQuery } from '@/lib/workspace-data'
+import { auditHref, formatVnd, profileQuery, surveyHistoryQuery } from '@/lib/workspace-data'
 import { decimal, Field, fieldStyle, manualDraft, manualInput, ManualOfferFields, methodLabels, MoneyField } from './SurveyFields'
 
 import { useWorkspaceField, useWorkspaceSession } from '@/components/layout/WorkspaceSessionContext'
 import { useCopilotTrigger } from '@/components/layout/AppShell'
 import { investmentLabels, refinanceDraft, type InvestmentFilter, type InvestmentNeed, type SurveyResult as Result, type SurveyTab as Tab } from './survey-session'
 import { RefinanceWorkspace } from './RefinanceWorkspace'
+import { ContractFeeTiers, ContractMissingFields } from './ContractMissingFields'
+import { LifeGoalWorkspace } from './LifeGoalWorkspace'
 
 const InvestmentGrowthChart = dynamic(() => import('@/components/charts/InvestmentGrowthChart').then(module => module.InvestmentGrowthChart), { ssr: false })
 const LoanAmortizationChart = dynamic(() => import('@/components/charts/LoanAmortizationChart').then(module => module.LoanAmortizationChart), { ssr: false })
@@ -31,6 +33,7 @@ const LoanAprDtiChart = dynamic(() => import('@/components/charts/LoanAprDtiChar
 type Handoff = ReturnType<typeof parseSurveyHandoff>
 const tabs = [
   ['loan', 'Khảo sát vay'], ['invest', 'Đầu tư / tích lũy'], ['manual', 'Tự nhập so sánh'], ['refinance', 'Đổi khoản vay / Đảo nợ'],
+  ['goal', 'Lập kế hoạch mục tiêu'],
 ] as const
 const manualPresets = [
   {
@@ -91,6 +94,7 @@ export default function SurveyWorkspace({ handoff }: { handoff: Handoff }) {
   const [investmentFilter, setInvestmentFilter] = useWorkspaceField('survey', 'investmentFilter')
   const [investmentNeed, setInvestmentNeed] = useWorkspaceField('survey', 'investmentNeed')
   const [manualOffers, setManualOffers] = useWorkspaceField('survey', 'manualOffers')
+  const [manualSource, setManualSource] = useWorkspaceField('survey', 'manualSource')
   const [dtiEdits, setDtiEdits] = useWorkspaceField('survey', 'dtiEdits')
   const [resultsByTab, setResultsByTab] = useWorkspaceField('survey', 'resultsByTab')
   const [refinanceSourceAuditId, setRefinanceSourceAuditId] = useWorkspaceField('survey', 'refinanceSourceAuditId')
@@ -101,7 +105,11 @@ export default function SurveyWorkspace({ handoff }: { handoff: Handoff }) {
   const request = useRef<AbortController | null>(null)
   const queryClient = useQueryClient()
   const profile = useQuery(profileQuery).data?.profile
-  const result = tab === 'refinance' ? undefined : resultsByTab[tab]
+  const result = tab === 'refinance' || tab === 'goal' ? undefined : resultsByTab[tab]
+  const [ignoredManualAuditId, setIgnoredManualAuditId] = useState<string>()
+  const manualAuditId = handoff.mode === 'manual' && !handoff.sessionId && handoff.auditId !== ignoredManualAuditId ? handoff.auditId : undefined
+  const [manualLoadError, setManualLoadError] = useState<string>()
+  const importingManual = Boolean(manualAuditId && manualSource?.auditId !== manualAuditId && manualLoadError !== manualAuditId)
   const setResult = useCallback((next: Result) => setResultsByTab(old => ({ ...old, [next.tab]: next })), [setResultsByTab])
   const income = dtiEdits.income ?? profile?.monthlyIncomeVnd ?? ''
   const expense = dtiEdits.expense ?? profile?.monthlyExpenseVnd ?? ''
@@ -141,6 +149,23 @@ export default function SurveyWorkspace({ handoff }: { handoff: Handoff }) {
       return { ...previous, tab }
     })
   }, [handoff, update])
+
+  useEffect(() => {
+    if (!manualAuditId || manualSource?.auditId === manualAuditId) return
+    const controller = new AbortController()
+    apiClient.get('/calculator/manual-from-audit/' + manualAuditId, {
+      schema: ManualFromAuditResponseSchema, signal: controller.signal,
+    }).then(source => {
+      if (controller.signal.aborted) return
+      const { values } = source
+      const initial = manualDraft(0, { ...values, label: values.label || 'Hợp đồng giám định',
+        termMonths: values.termMonths ?? 0, principalVnd: values.principalVnd ?? '', annualRatePct: values.annualRatePct ?? '' })
+      update('survey', previous => ({ ...previous, manualSource: source,
+        manualOffers: [{ ...initial, termMonths: values.termMonths?.toString() ?? '', disbursementDate: values.disbursementDate ?? '' }, manualDraft(1)],
+        resultsByTab: { ...previous.resultsByTab, manual: undefined } }))
+    }).catch(() => { if (!controller.signal.aborted) setManualLoadError(manualAuditId) })
+    return () => controller.abort()
+  }, [manualAuditId, manualSource?.auditId, update])
 
   useEffect(() => {
     if (!handoff.sessionId) return
@@ -222,7 +247,7 @@ export default function SurveyWorkspace({ handoff }: { handoff: Handoff }) {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (request.current || restoring || tab === 'refinance') return
+    if (request.current || restoring || tab === 'refinance' || tab === 'goal' || (tab === 'manual' && importingManual)) return
     const term = Number(tab === 'invest' ? form.invest : form.loan)
     if (tab !== 'manual' && !SurveyTermMonthsSchema.safeParse(term).success) {
       setError('Nhập kỳ hạn nguyên từ 1 đến 600 tháng.')
@@ -272,7 +297,7 @@ export default function SurveyWorkspace({ handoff }: { handoff: Handoff }) {
         }, { schema: SurveyInvestResponseSchema, signal })
         next = { tab, data, initial, term, queriedFilter: investmentFilter }
       } else {
-        const input = ManualCompareRequestSchema.safeParse({ offers: manualOffers.map(manualInput) })
+        const input = ManualCompareRequestSchema.safeParse({ offers: manualOffers.map(offer => manualInput(offer, offer.id === 0 ? manualSource : undefined)) })
         if (!input.success) {
           setError(input.error.issues[0]?.message || 'Nhập số tiền, lãi suất và kỳ hạn hợp lệ cho 2–4 gói.')
           return
@@ -301,14 +326,15 @@ export default function SurveyWorkspace({ handoff }: { handoff: Handoff }) {
     <header><h1 className="text-3xl font-bold tracking-tight sm:text-4xl">Mình cùng tìm phương án phù hợp nhé</h1></header>
     <div className="grid min-w-0 gap-6 lg:grid-cols-[minmax(0,1fr)_18rem]">
       <div className="min-w-0 space-y-4">
-        <div role="group" aria-label="Chế độ khảo sát" className="grid grid-cols-2 rounded-xl border border-border bg-card p-1 sm:grid-cols-4">
+        <div role="group" aria-label="Chế độ khảo sát" className="grid grid-cols-2 rounded-xl border border-border bg-card p-1 sm:grid-cols-5">
           {tabs.map(([id, label]) => <button type="button" key={id} aria-pressed={tab === id}
             disabled={restoring} onClick={() => changeTab(id)}
             className={`rounded-lg px-2 py-3 text-sm font-semibold ${tab === id ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted'}`}>{label}</button>)}
         </div>
         {restoring ? <p role="status" className="min-h-48 text-sm text-muted-foreground">Đang mở lại phiên khảo sát…</p>
           : tab === 'refinance' ? <RefinanceWorkspace
-            sourceAuditId={refinanceSourceAuditId} restored={resultsByTab.refinance} />
+            sourceAuditId={refinanceSourceAuditId} restored={resultsByTab.refinance} review={handoff.review === '1'} />
+          : tab === 'goal' ? <LifeGoalWorkspace />
           : <form onSubmit={submit}>
           <fieldset className="min-w-0 space-y-4">
           <legend className="sr-only">{tabs.find(([id]) => id === tab)?.[1]}</legend>
@@ -385,10 +411,17 @@ export default function SurveyWorkspace({ handoff }: { handoff: Handoff }) {
                 <Field id="survey-invest-term" label="Thời gian (tháng)" value={form.invest} onChange={(v) => set('invest', v)} term />
               </>}
               {tab === 'manual' && <>
+                {importingManual && <p className="sm:col-span-2 text-sm" role="status">Đang nạp điều khoản từ Giám định…</p>}
+                {manualAuditId && manualLoadError === manualAuditId && <p className="sm:col-span-2 text-sm text-destructive" role="alert">Chưa nạp được báo cáo giám định.</p>}
+                {manualSource && !importingManual && <div className="rounded-lg border bg-accent/60 p-3 sm:col-span-2">
+                  <Link className="text-sm font-medium underline" href={auditHref(manualSource.auditId)}>Điều khoản từ Giám định</Link>
+                  {manualSource.values.earlySettlementFeeTiers && <ContractFeeTiers tiers={manualSource.values.earlySettlementFeeTiers} />}
+                  <ContractMissingFields fields={manualSource.missingFields.filter(field => !field.startsWith('remaining'))} />
+                </div>}
                 <div className="flex flex-wrap gap-2 sm:col-span-2" role="group" aria-label="Mẫu so sánh khoản vay">
                   {manualPresets.map(preset => <Button key={preset.label} type="button" variant="outline" size="sm"
                     className="h-auto min-h-9 max-w-full justify-start whitespace-normal text-left"
-                    onClick={() => setManualOffers(preset.offers)}>{preset.label}</Button>)}
+                    onClick={() => { setIgnoredManualAuditId(handoff.auditId); setManualSource(undefined); setManualOffers(preset.offers) }}>{preset.label}</Button>)}
                 </div>
                 {manualOffers.map((item) => <ManualOfferFields key={item.id} item={item}
                   onChange={(updated) => setManualOffers((old) => old.map((offer) => offer.id === updated.id ? updated : offer))}
@@ -399,7 +432,7 @@ export default function SurveyWorkspace({ handoff }: { handoff: Handoff }) {
                   setManualOffers((old) => [...old, { ...manualDraft(id), label: slot ?? 'Gói ' + (id + 1) }])
                 }}>Thêm phương án</Button>
               </>}
-              <Button type="submit" className="sm:col-span-2" size="lg" disabled={loading}>
+              <Button type="submit" className="sm:col-span-2" size="lg" disabled={loading || (tab === 'manual' && importingManual)}>
                 {loading ? <Loader2 className="animate-spin" size={17} aria-hidden="true" /> : <Calculator size={17} aria-hidden="true" />}
                 {loading ? 'Đang tính…' : 'Tính và xem phương án'}
               </Button>
@@ -421,9 +454,13 @@ export default function SurveyWorkspace({ handoff }: { handoff: Handoff }) {
         <section className="survey-reading-guide">
           <p className="survey-guide-kicker">ĐỌC KẾT QUẢ</p>
           <h2>Cách đọc nhanh</h2>
-          <p className="survey-guide-intro">{tab === 'invest' ? 'Ba điều cần đọc trước khi chọn cách tích lũy.' : 'Ba điều cần đối chiếu trước khi chọn một phương án vay.'}</p>
+          <p className="survey-guide-intro">{tab === 'goal' ? 'Đọc lần lượt phần tích lũy và phần vay.' : tab === 'invest' ? 'Ba điều cần đọc trước khi chọn cách tích lũy.' : 'Ba điều cần đối chiếu trước khi chọn một phương án vay.'}</p>
           <ol className="survey-guide-steps">
-            {tab === 'invest' ? <>
+            {tab === 'goal' ? <>
+              <li><span aria-hidden="true">01</span><div><h3>Giá mục tiêu</h3><p>Kết quả dự tính giá sau trượt giá và cộng chi phí lúc mua.</p></div></li>
+              <li><span aria-hidden="true">02</span><div><h3>Sức trả nợ</h3><p>Phép tính dùng khoản trả đều khi lãi tăng 2 điểm phần trăm. Kỳ cuối có thể trả ít hơn. Tổng tiền trả nợ phải vừa dòng tiền và không quá 35% thu nhập.</p></div></li>
+              <li><span aria-hidden="true">03</span><div><h3>Điều chỉnh kế hoạch</h3><p>Chọn tăng mức góp, dời thời điểm mua hoặc giảm giá mục tiêu.</p></div></li>
+            </> : tab === 'invest' ? <>
               <li><span aria-hidden="true">01</span><div><h3>Lợi suất tham khảo</h3><p>Lợi suất quỹ mở có thể thay đổi. Kết quả mô phỏng không bảo đảm khoản nhận được.</p></div></li>
               <li><span aria-hidden="true">02</span><div><h3>Dòng tiền & kỳ hạn</h3><p>Đối chiếu số tiền góp đều, thời gian tích lũy và các kịch bản kết quả.</p></div></li>
               <li><span aria-hidden="true">03</span><div><h3>Nguồn & điều kiện</h3><p>Mở nguồn sản phẩm để kiểm tra mức công bố, điều kiện và phí trước khi quyết định.</p></div></li>

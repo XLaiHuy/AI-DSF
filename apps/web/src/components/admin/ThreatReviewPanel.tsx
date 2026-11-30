@@ -5,7 +5,7 @@ import { Download, ExternalLink, FlaskConical, RefreshCw, TriangleAlert } from '
 import { Fragment, useId, useRef, useState } from 'react'
 import { z } from 'zod'
 import {
-  ContinualLearningOverviewSchema,
+  AgentRndResultSchema, AgentRndSummarySchema, ContinualLearningOverviewSchema,
   ThreatAlertReviewSchema, ThreatCrawlStatsSchema, ThreatDraftSchema, ThreatFeedbackRecordSchema, ThreatIndicatorInputSchema,
   ThreatRecentAuditSchema, ThreatRndEvalResultSchema, ThreatRndSummarySchema, ThreatShadowResultSchema,
   type ThreatAlertReview, type ThreatDraft, type ThreatFeedback, type ThreatIndicatorInput, type ThreatPatch, type ThreatRndEvalResult,
@@ -29,6 +29,7 @@ export function ThreatReviewPanel({ credentials }: { credentials: AdminCredentia
   const crawl = useMutation({ mutationFn: () => client.post('/crawl-now', {}, ThreatCrawlStatsSchema), onSettled: refresh })
   return <div className="space-y-5">
     <ContinualLearning credentials={credentials} client={client} refresh={refresh} />
+    <AgentEvaluation client={client} revision={credentials.revision} />
     <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card p-4">
       <p className="text-sm"><Badge variant={schedule.data?.scheduled ? 'safe' : 'secondary'}>
         {schedule.isPending ? 'Đang đọc lịch quét' : schedule.data?.scheduled ? 'Tự động quét hằng ngày' : 'Chưa đọc được lịch quét'}
@@ -54,6 +55,41 @@ export function ThreatReviewPanel({ credentials }: { credentials: AdminCredentia
     })}
     <FeedbackDrawer credentials={credentials} client={client} refresh={refresh} />
   </div>
+}
+
+function AgentEvaluation({ client, revision }: { client: Client; revision: AdminCredentials['revision'] }) {
+  const queryKey = ['admin', revision, 'agent-rnd']
+  const cache = useQueryClient()
+  const summary = useQuery({ queryKey, queryFn: () => client.get('/rnd/agent-summary', AgentRndSummarySchema), retry: false, gcTime: 0 })
+  const run = useMutation({
+    mutationFn: () => client.post('/rnd/run-agent-eval', {}, AgentRndResultSchema),
+    onSuccess: lastRun => cache.setQueryData(queryKey, { availableCases: lastRun.total, lastRun }),
+  })
+  const result = run.data ?? summary.data?.lastRun
+  return <section className="space-y-3 rounded-xl border border-border bg-card p-4" aria-label="R&D Copilot">
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <h2 className="text-lg font-semibold">Kiểm thử Copilot và trí nhớ</h2>
+        {summary.data && <p className="text-sm text-muted-foreground">{summary.data.availableCases} ca kiểm thử ngoại tuyến</p>}
+      </div>
+      <Button size="sm" variant="outline" disabled={run.isPending} onClick={() => run.mutate()}>
+        <FlaskConical size={15} aria-hidden="true" /> {run.isPending ? 'Đang kiểm thử…' : 'Chạy kiểm thử Copilot'}
+      </Button>
+    </div>
+    {(summary.isError || run.isError) && <p className="text-sm text-destructive" role="alert">Chưa đọc được kết quả kiểm thử Copilot.</p>}
+    {result && <div className="space-y-2 text-sm">
+      <p role="status"><strong>{result.passed}/{result.total} ca đạt</strong> · {formatVietnamTime(result.ranAt)}</p>
+      <details className="rounded-lg border px-3 py-2">
+        <summary className="cursor-pointer font-medium">Chi tiết từng ca</summary>
+        <ul className="mt-2 space-y-2">
+          {[...result.cases].sort((a, b) => Number(a.passed) - Number(b.passed)).map(item => <li key={item.id} className="border-t pt-2 [overflow-wrap:anywhere]">
+            <span className={item.passed ? 'text-verdict-safe' : 'text-destructive'}>{item.passed ? 'Đạt' : 'Chưa đạt'}</span> · {item.label}
+            {!item.passed && <div><p>Mong đợi {item.expected}</p><p>Thực tế {item.actual}</p></div>}
+          </li>)}
+        </ul>
+      </details>
+    </div>}
+  </section>
 }
 
 const reviewLabel = { PENDING: 'Chờ duyệt', APPROVED: 'Đã duyệt', REJECTED: 'Đã bỏ qua' }

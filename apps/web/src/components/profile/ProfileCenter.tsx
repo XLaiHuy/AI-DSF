@@ -47,7 +47,7 @@ function PrivacySettings({ userId }: { userId: string }) {
   </div>
 }
 
-function ProfileTabs({ userId, initialTab, income }: { userId: string; initialTab?: string; income: ReactNode }) {
+function ProfileTabs({ userId, initialTab, loanAuditId, income }: { userId: string; initialTab?: string; loanAuditId?: string; income: ReactNode }) {
   const [active, setActive] = useState(() => Math.max(0, tabs.findIndex(([key]) => key === initialTab)))
   const buttons = useRef<(HTMLButtonElement | null)[]>([])
   function move(event: KeyboardEvent<HTMLButtonElement>, index: number) {
@@ -59,7 +59,7 @@ function ProfileTabs({ userId, initialTab, income }: { userId: string; initialTa
     setActive(next)
     buttons.current[next]?.focus()
   }
-  const panels = [income, <LoanPortfolioPanel key="loans" userId={userId} />, <GoalsPortfolioPanel key="goals" userId={userId} />,
+  const panels = [income, <LoanPortfolioPanel key="loans" userId={userId} auditId={loanAuditId} />, <GoalsPortfolioPanel key="goals" userId={userId} />,
     <PrivacySettings key="privacy" userId={userId} />]
   return <div className="space-y-4">
     <div className="grid grid-cols-2 gap-1 rounded-xl border border-border bg-muted p-1 sm:grid-cols-4" role="tablist" aria-label="Hồ sơ cá nhân">
@@ -75,8 +75,8 @@ function ProfileTabs({ userId, initialTab, income }: { userId: string; initialTa
   </div>
 }
 
-export function ProfileCenter({ notice, noticeVariant, returnTo, initialTab }: {
-  notice: string; noticeVariant: 'safe' | 'danger'; returnTo: string; initialTab?: string
+export function ProfileCenter({ notice, noticeVariant, returnTo, initialTab, loanAuditId }: {
+  notice: string; noticeVariant: 'safe' | 'danger'; returnTo: string; initialTab?: string; loanAuditId?: string
 }) {
   const session = useQuery(sessionQuery)
   const profile = useQuery(profileQuery)
@@ -111,7 +111,7 @@ export function ProfileCenter({ notice, noticeVariant, returnTo, initialTab }: {
         </Alert>
       )}
       {session.data && <AccountStatus session={session.data} />}
-      {user ? <ProfileTabs key={user.id + ':' + initialTab} userId={user.id} initialTab={initialTab}
+      {user ? <ProfileTabs key={user.id + ':' + initialTab} userId={user.id} initialTab={initialTab} loanAuditId={loanAuditId}
         income={<div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">{financial}{history}</div>} />
         : <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
           {session.data?.kind === 'guest' && <div className="min-w-0 xl:col-start-2 xl:row-start-1"><AccountPanel session={session.data} returnTo={returnTo} /></div>}

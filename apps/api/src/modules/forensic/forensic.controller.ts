@@ -154,6 +154,11 @@ export class ForensicController {
     return this.service.read(request.session, id)
   }
 
+  @Get('audits/:id/contract-xray')
+  contractXRay(@Req() request: FastifyRequest, @Param('id') id: string) {
+    return this.service.contractXRay(request.session, id)
+  }
+
   @Get('audits/:id/export')
   async exportAudit(
     @Req() request: FastifyRequest, @Param('id') id: string, @Res({ passthrough: true }) reply: FastifyReply,

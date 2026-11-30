@@ -2,6 +2,8 @@ import { z } from 'zod'
 import { CalcMethod, DataProvenance, DtiRiskBand, InterestBasis, InvestmentCategory, LoanCategory, LoanFormulaVerificationStatus, LoanUseCase, RateType } from '../enums'
 import { decimalString, nonnegativeDecimal, positiveDecimal } from './decimal'
 import { ProductFreshnessSchema, VerificationReceiptSchema } from './verification.dto'
+import { EarlySettlementFeeTiersSchema } from './loan-fees.dto'
+import { ContractHandoffFieldSchema } from './contract-xray.dto'
 
 const dtiOverrideSchema = z.strictObject({
   monthlyIncomeVnd: nonnegativeDecimal.max(64),
@@ -15,10 +17,7 @@ const surveyOptions = {
 }
 
 export const SurveyTermMonthsSchema = z.number().int().min(1).max(600)
-export const EarlySettlementFeeTiersSchema = z.array(z.strictObject({
-  throughMonths: SurveyTermMonthsSchema,
-  ratePct: z.string().regex(/^\d{1,2}(?:\.\d{1,4})?$|^100(?:\.0{1,4})?$/),
-})).max(12).refine(tiers => tiers.every((tier, index) => !index || tier.throughMonths > tiers[index - 1].throughMonths))
+export { EarlySettlementFeeTiersSchema } from './loan-fees.dto'
 const savedMetadata = { savedToHistory: z.boolean().optional() }
 const catalogStatus = z.enum(['AVAILABLE', 'EMPTY_CATALOG', 'NO_MATCH', 'CATALOG_UNAVAILABLE'])
 
@@ -287,8 +286,18 @@ export const SurveyRefinanceContractSchema = SurveyRefinanceTermsSchema.extend({
   claimedEntityName: z.string().nullable(),
   referenceAprPct: nonnegativeDecimal.nullable(),
   rateIsEstimate: z.boolean(),
+  missingFields: z.array(ContractHandoffFieldSchema).optional(),
 })
 export type SurveyRefinanceContract = z.infer<typeof SurveyRefinanceContractSchema>
+export const SurveyRefinanceHandoffSchema = SurveyRefinanceTermsSchema.partial().extend({
+  sourceAuditId: z.uuid(),
+  claimedEntityName: z.string().nullable(),
+  referenceAprPct: nonnegativeDecimal.nullable(),
+  rateIsEstimate: z.boolean(),
+  missingFields: z.array(ContractHandoffFieldSchema),
+  earlySettlementFeeTiers: EarlySettlementFeeTiersSchema.optional(),
+})
+export type SurveyRefinanceHandoff = z.infer<typeof SurveyRefinanceHandoffSchema>
 
 const refinanceResult = z.strictObject({
   currentMonthlyPaymentVnd: nonnegativeDecimal, currentTotalRemainingPayableVnd: nonnegativeDecimal,

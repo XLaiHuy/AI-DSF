@@ -1,4 +1,4 @@
-import { AI_TASK_SCHEMAS, type AiTaskOutput, type ForensicAuditFields } from '@fincopilot/shared-types'
+import { AI_TASK_SCHEMAS, ExtractedContractTermsSchema, type AiTaskOutput, type ForensicAuditFields } from '@fincopilot/shared-types'
 import Decimal from 'decimal.js'
 import sharp from 'sharp'
 import type { AiGatewayService } from '../ai-gateway/ai-gateway.service'
@@ -6,6 +6,7 @@ import { validateFiles } from './file-guard'
 import { findLoanQuoteAmount, findLoanTerms, type LoanTerms } from './hard-rules.engine'
 import { inspectConditionalLoan } from './conditional-loan.parser'
 import { extractPdf } from './pdf-extractor'
+import { extractContractTermsFromText, findContractLenderParty, normalizeContractText } from './contract-terms'
 import { inspectForensicInput, stripZeroWidthAndBidi } from './forensic-prompt-guard'
 import { maskForensicText } from './qr-evidence'
 import { decodeAnyQrs, findCryptoWallets, parseAnyQr } from './vietqr-parser'
@@ -60,13 +61,9 @@ export async function extractAuditEvidence(
     const [qrExtraction, pdfExtraction] = await Promise.allSettled([
       Promise.all(images.map((image) => decodeAnyQrs(image).catch(() => []))),
       (async () => {
-        const text: string[] = []
-        for (const { buffer } of pdfs) {
-          const result = await extractPdf(buffer, pdfMaxPages, maxRasterizedPages - derivedImages.length, Boolean(observe))
-          derivedImages.push(...result.images)
-          text.push(result.text)
-        }
-        return text
+        const result = await extractPdf(pdfs.map(file => file.buffer), pdfMaxPages, maxRasterizedPages - images.length, Boolean(observe))
+        derivedImages.push(...result.images)
+        return result
       })(),
     ])
     if (qrExtraction.status === 'rejected') throw qrExtraction.reason
@@ -85,8 +82,10 @@ export async function extractAuditEvidence(
     }
     const safeQrs = qrs.map((qr) => ({ ...qr, purpose: qr.purpose ? isolate(qr.purpose) : qr.purpose }))
     const qrPurposes = safeQrs.flatMap((qr) => qr.crcValid && qr.purpose ? [qr.purpose] : [])
-    const rawText = isolate([pastedQr && pastedQr.qrScheme !== 'UNKNOWN' ? undefined : fields.rawText, ...pdfText]
-      .filter(Boolean).join('\n').slice(0, 50_000))
+    const pastedText = pastedQr && pastedQr.qrScheme !== 'UNKNOWN' ? undefined : fields.rawText
+    const assembledText = [pastedText, pdfText.text]
+      .filter(Boolean).join('\n')
+    const rawText = isolate(assembledText.slice(0, 50_000))
     const aiText = maskForensicText(stripZeroWidthAndBidi(rawText))
     const allImages = [...images, ...derivedImages]
     const flatLoan = findLoanTerms(rawText)
@@ -138,6 +137,35 @@ export async function extractAuditEvidence(
     const normalizeQuote = (quote: string) => quote.normalize('NFC').replace(/\s+/g, ' ').trim()
     const normalizedText = normalizeQuote(aiText)
     const transcript = visionImages.length && safeTranscript ? normalizeQuote(safeTranscript) : ''
+    const contractSources = [pastedText, ...pdfText.documentsText].flatMap(source =>
+      source ? [inspectForensicInput(source).sanitizedText] : [])
+    const sourceTerms = contractSources.map(extractContractTermsFromText)
+    const modelTerms = facts?.contractTerms
+    if (transcript && modelTerms) {
+      const parsedTranscript = extractContractTermsFromText(safeTranscript)
+      const verified = Object.entries(parsedTranscript).filter(([key, parsed]) => {
+        const candidate = modelTerms[key as keyof typeof modelTerms]
+        if (!parsed || !candidate) return false
+        const quote = typeof candidate === 'string' ? candidate : candidate.evidenceQuote
+        const fullClause = typeof parsed === 'string' ? parsed : parsed.evidenceQuote
+        return supportsQuote(quote) && transcript.includes(normalizeQuote(quote)) && normalizeQuote(fullClause).includes(normalizeQuote(quote))
+      })
+      sourceTerms.push(ExtractedContractTermsSchema.parse(Object.fromEntries(verified)))
+    }
+    const extractedContractTerms = ExtractedContractTermsSchema.parse(Object.fromEntries(Object.keys(ExtractedContractTermsSchema.shape).flatMap(field => {
+      const candidates = sourceTerms.flatMap(terms => {
+        const term = terms[field as keyof typeof terms]
+        if (term == null) return []
+        const value = typeof term === 'string' ? normalizeQuote(term) : 'basis' in term ? [term.value, term.basis] : term.value
+        return [[JSON.stringify(value), term] as const]
+      })
+      const first = candidates[0]
+      return first && candidates.every(([value]) => value === first[0]) ? [[field, first[1]]] : []
+    })))
+    const sourceParties = contractSources.flatMap(findContractLenderParty)
+    const contractParties = new Map((sourceParties.length || !transcript ? sourceParties : findContractLenderParty(safeTranscript))
+      .map(name => [normalizeContractText(name), name]))
+    const [contractParty] = contractParties.size === 1 ? contractParties.values() : []
     const visualSchedule = facts && groundVisualSchedule(facts, (quote) => {
       const normalized = normalizeQuote(quote)
       return normalizedText.includes(normalized) || transcript.includes(normalized)
@@ -173,6 +201,8 @@ export async function extractAuditEvidence(
       loan: flatLoan ?? (facts && (facts.ratePhases?.length ?? 0) <= 1 &&
         !facts.stressEvidenceQuote && !facts.hasUncappedFloatingClause ? visualLoanTerms(facts, supportsQuote) : null),
       conditionalLoan,
+      extractedContractTerms,
+      contractParty,
       intentSignals,
       visionProvider: vision?.provider ?? null,
       visionDegraded: visionNeeded && !vision,

@@ -35,7 +35,7 @@ describe('public forensic samples', () => {
       claimedEntityName: null, visionBeneficiaryName: null, nominalAmountVnd: '50.0000000', rateMethod: 'FLAT_RATE',
       documentTranscript: null, repaymentMethod: null, repaymentMethodEvidenceQuote: null, ratePhases: null,
       recurringMonthlyFeeVnd: null, recurringFeeEvidenceQuote: null, stressTriggerCondition: null, stressMonthlyRatePct: null,
-      stressEvidenceQuote: null, hasUncappedFloatingClause: false, uncappedFloatingQuote: null,
+      stressEvidenceQuote: null, hasUncappedFloatingClause: false, uncappedFloatingQuote: null, contractTerms: null,
       nominalAmountEvidenceQuote: 'Khoản vay 50.000.000 VNĐ',
       termMonths: { value: 12, evidenceQuote: 'Kỳ hạn 12 tháng' },
       quotedRatePct: { value: '0.9', evidenceQuote: 'Lãi phẳng 0,9%/tháng' },
@@ -67,7 +67,7 @@ describe('public forensic samples', () => {
       recurringMonthlyFeeVnd: '200000', recurringFeeEvidenceQuote: 'Phí quản lý 200 000 đ/tháng',
       stressTriggerCondition: 'Trễ hạn dù 1 ngày', stressMonthlyRatePct: '2.2',
       stressEvidenceQuote: 'Nếu trễ hạn dù 1 ngày sẽ mất ưu đãi, áp dụng 2,2%/tháng cho cả 12 tháng.',
-      hasUncappedFloatingClause: false, uncappedFloatingQuote: null,
+      hasUncappedFloatingClause: false, uncappedFloatingQuote: null, contractTerms: null,
     })
     const ai = new AiGatewayService(new ConfigService())
     vi.spyOn(ai, 'classifyForensicIntent').mockResolvedValue(null)

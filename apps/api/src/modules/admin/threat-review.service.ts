@@ -8,6 +8,7 @@ import { RedisService } from '../../common/redis.service'
 import { threatTaxonomyFields } from '../forensic/threat-taxonomy'
 import { invalidateThreatTrends } from '../radar/threat-trends'
 import type { BenchmarkCase } from '../forensic/eval/benchmark-cases'
+import { agentMemoryCases, runAgentMemoryEval } from '../forensic/eval/agent-memory-eval'
 import { normalizeVietnamese } from '../forensic/data/trusted-institutions'
 import { maskForensicText } from '../forensic/qr-evidence'
 import { expandTeencode } from '../forensic/forensic-prompt-guard'
@@ -42,6 +43,8 @@ function excerptFields(draft: Partial<Omit<ThreatDraft, 'indicators'>>) {
 
 @Injectable()
 export class ThreatReviewService {
+  private lastAgentEval: Awaited<ReturnType<typeof runAgentMemoryEval>> | null = null
+
   constructor(private readonly prisma: PrismaService, private readonly memory: ThreatMemoryService,
     @Optional() private readonly redis?: RedisService) {}
 
@@ -301,6 +304,16 @@ export class ThreatReviewService {
       if (row.isActive) active += row._count
     }
     return { total, active, byCategory }
+  }
+
+  agentSummary() {
+    return { availableCases: agentMemoryCases.length, lastRun: this.lastAgentEval }
+  }
+
+  async runAgentEval() {
+    const result = await runAgentMemoryEval()
+    this.lastAgentEval = result
+    return result
   }
 
   async runEval() {

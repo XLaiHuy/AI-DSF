@@ -1,6 +1,6 @@
-import { Body, Controller, Get, Param, Post, Req, UseGuards } from '@nestjs/common'
+import { Body, Controller, Get, HttpCode, Param, Post, Req, UseGuards } from '@nestjs/common'
 import {
-  ManualCompareRequestSchema, SurveyInvestRequestSchema, SurveyLoanRequestSchema,
+  LifeGoalPlanRequestSchema, ManualCompareRequestSchema, SurveyInvestRequestSchema, SurveyLoanRequestSchema, type LifeGoalPlanRequest,
   SurveyRefinanceRequestSchema, type ManualCompareRequest, type SurveyInvestRequest, type SurveyLoanRequest, type SurveyRefinanceRequest,
 } from '@fincopilot/shared-types'
 import type { FastifyRequest } from 'fastify'
@@ -23,9 +23,20 @@ export class SurveyCalcController {
     return this.service.investment(body, request.session)
   }
 
+  @Post('survey/goal-plan')
+  @HttpCode(200)
+  goalPlan(@Body(new ZodValidationPipe(LifeGoalPlanRequestSchema)) body: LifeGoalPlanRequest, @Req() request: FastifyRequest) {
+    return this.service.goalPlan(body, request.session)
+  }
+
   @Post('calculator/manual-compare')
   compareManual(@Body(new ZodValidationPipe(ManualCompareRequestSchema)) body: ManualCompareRequest, @Req() request: FastifyRequest) {
     return this.service.manualCompare(body, request.session)
+  }
+
+  @Get('calculator/manual-from-audit/:auditId')
+  manualFromAudit(@Req() request: FastifyRequest, @Param('auditId') auditId: string) {
+    return this.service.manualFromAudit(auditId, request.session)
   }
 
   @Get('survey/refinance/from-audit/:auditId')

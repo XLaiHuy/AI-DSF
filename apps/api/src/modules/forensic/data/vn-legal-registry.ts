@@ -76,6 +76,13 @@ export const vnLegalRegistry = {
     plainMeaning: 'Hợp đồng phải nêu điều kiện trả nợ trước hạn và phí trả nợ trước hạn.',
     sourceUrl: 'https://vanban.chinhphu.vn/?docid=188917&pageid=27160', sourceLabel: government,
   },
+  compulsoryFireInsurance: {
+    code: '67/2023/NĐ-CP', title: 'Nghị định về các loại bảo hiểm bắt buộc', articleRef: 'Chương III',
+    status: 'IN_FORCE', effectiveDate: '06/09/2023',
+    replacesOrSupplements: 'Điều chỉnh bảo hiểm cháy, nổ bắt buộc cùng các loại bảo hiểm bắt buộc được quy định trong nghị định.',
+    plainMeaning: 'Đối chiếu tài sản và cơ sở thuộc diện phải mua bảo hiểm cháy, nổ bắt buộc theo quy định.',
+    sourceUrl: 'https://vanban.chinhphu.vn/?classid=1&docid=208599&orggroupid=2&pageid=27160', sourceLabel: government,
+  },
   investmentTax: {
     code: '109/2025/QH15', title: 'Luật Thuế thu nhập cá nhân', articleRef: 'Thu nhập miễn thuế và thuế chuyển nhượng chứng khoán',
     status: 'IN_FORCE', effectiveDate: '01/07/2026',

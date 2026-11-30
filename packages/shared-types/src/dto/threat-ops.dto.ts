@@ -95,4 +95,15 @@ export const ThreatRndEvalResultSchema = z.strictObject({
   })),
 })
 export type ThreatRndEvalResult = z.infer<typeof ThreatRndEvalResultSchema>
+export const AgentRndResultSchema = z.strictObject({
+  ranAt: z.iso.datetime(), total: z.number().int().nonnegative(), passed: z.number().int().nonnegative(),
+  cases: z.array(z.strictObject({
+    id: z.string(), group: z.enum(['PARSER', 'ROUTING', 'MEMORY', 'PRIVACY', 'CONTEXT', 'PREFIX']),
+    label: z.string(), passed: z.boolean(), expected: z.string(), actual: z.string(),
+  })),
+})
+export const AgentRndSummarySchema = z.strictObject({
+  availableCases: z.number().int().nonnegative(), lastRun: AgentRndResultSchema.nullable(),
+})
+export type AgentRndResult = z.infer<typeof AgentRndResultSchema>
 export type ThreatAlertReview = z.infer<typeof ThreatAlertReviewSchema>

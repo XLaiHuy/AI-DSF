@@ -309,6 +309,46 @@ function makePdf(content: string, count = 1): Buffer {
 }
 
 describe('Vision image preparation', () => {
+  it('accepts a 25-page PDF, rejects page 26 and keeps rasterizing within the caller budget', async () => {
+    const body = 'BT /F1 12 Tf 20 80 Td (Lai suat trong han 12%/nam) Tj ET'
+    const result = await pdfExtractor.extractPdf(makePdf(body, 25), 25, 0)
+    expect(result.text.match(/12%\/nam/gu)).toHaveLength(25)
+    expect(result.images).toHaveLength(0)
+    await expect(pdfExtractor.extractPdf(makePdf(body, 26), 25, 0)).rejects.toMatchObject({
+      response: { errorCode: 'ERR_PDF_PAGE_LIMIT' },
+    })
+  })
+
+  it('extracts a PDF fee beyond the legacy report text window', async () => {
+    const ai = new AiGatewayService(new ConfigService())
+    vi.spyOn(ai, 'classifyForensicIntent').mockResolvedValue(null)
+    vi.spyOn(ai, 'generateWithProvider').mockRejectedValue(new Error('offline'))
+    const prefix = 'Basel contract appendix\n'.repeat(2_500).slice(0, 50_000)
+    const latePdf = makePdf('BT /F1 12 Tf 20 80 Td (Phi tra no truoc han: 3%) Tj ET')
+    const report = await extractAuditEvidence(ai, { rawText: prefix }, [{ buffer: latePdf }], 20, 25)
+    expect(report.rawText).not.toContain('Phi tra no truoc han')
+    expect(report.extractedContractTerms.earlySettlementFeePct).toMatchObject({ value: '3' })
+    expect(latePdf.every(byte => byte === 0)).toBe(true)
+  })
+
+  it('reparses a supported OCR quote and drops a field missing from the transcript', async () => {
+    const ai = new AiGatewayService(new ConfigService())
+    vi.spyOn(ai, 'classifyForensicIntent').mockResolvedValue(null)
+    vi.spyOn(ai, 'generateWithProvider').mockResolvedValue({ provider: 'fixture', output: {
+      documentTranscript: 'Phí tất toán: 2% dư nợ gốc.\nBên vay không phải mua bảo hiểm nhân thọ.', redFlagPhrases: [], upfrontFees: [],
+      contractTerms: {
+        earlySettlementFeePct: { value: '80', evidenceQuote: 'Phí tất toán: 2% dư nợ gốc.' },
+        disbursementDate: { value: '2026-01-04', evidenceQuote: 'Ngày giải ngân: 04/01/2026' },
+        mandatoryInsuranceQuote: 'phải mua bảo hiểm nhân thọ.',
+      },
+    } } as never)
+    const buffer = await sharp({ create: { width: 80, height: 80, channels: 3, background: 'white' } }).png().toBuffer()
+    const { extractedContractTerms } = await extractAuditEvidence(ai, {}, [{ buffer }], 20, 25)
+    expect(extractedContractTerms.earlySettlementFeePct).toEqual({ value: '2', evidenceQuote: 'Phí tất toán: 2% dư nợ gốc.' })
+    expect(extractedContractTerms.disbursementDate).toBeUndefined()
+    expect(extractedContractTerms.mandatoryInsuranceQuote).toBeUndefined()
+  })
+
   it('skips short text, parsed contracts and decoded text QR without marking degraded', async () => {
     const ai = new AiGatewayService(new ConfigService())
     const classify = vi.spyOn(ai, 'classifyForensicIntent').mockResolvedValue(null)
@@ -368,8 +408,9 @@ describe('Vision image preparation', () => {
       const evidence = await extractAuditEvidence(ai, {}, files, 20, 5)
       expect(evidence.rawText).toContain('last')
       expect(evidence.visionDegraded).toBe(true)
-      const pdfs: Awaited<ReturnType<typeof extractPdf>>[] = await Promise.all(extract.mock.results.map(({ value }) => value))
-      expect(pdfs.map(({ images }) => images.length)).toEqual([5, 3, 0])
+      expect(extract).toHaveBeenCalledOnce()
+      const pdfs: Awaited<ReturnType<typeof pdfExtractor.extractPdf>> = await extract.mock.results[0].value
+      expect(pdfs.images).toHaveLength(6)
       expect(metadata).toHaveLength(8)
       expect(metadata.slice(0, 2)).toEqual(Array.from({ length: 2 }, () => expect.objectContaining({ width: 1400, height: 1167 })))
       for (const image of metadata) {
@@ -377,7 +418,7 @@ describe('Vision image preparation', () => {
         expect(image.width).toBeLessThanOrEqual(1400)
         expect(image.height).toBeLessThanOrEqual(1400)
       }
-      for (const buffer of [...sent, ...files.map(({ buffer }) => buffer), ...pdfs.flatMap(({ images }) => images)]) {
+      for (const buffer of [...sent, ...files.map(({ buffer }) => buffer), ...pdfs.images]) {
         expect(buffer.every((byte) => byte === 0)).toBe(true)
       }
     } finally {

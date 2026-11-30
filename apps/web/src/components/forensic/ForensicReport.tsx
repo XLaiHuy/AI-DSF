@@ -17,6 +17,7 @@ import { plainAuditText } from './report-copy'
 import { RevealBlock, StreamingTextReveal, useReducedMotion } from './StreamingContentReveal'
 import { FersEvidenceLedger, FersRiskScale, reportRisk } from './FersAssessment'
 import { IncidentActionKit } from './IncidentActionKit'
+import { ContractXRayCard } from './ContractXRayCard'
 import { verdictLabels } from './verdict'
 
 const verdictTone = {
@@ -425,6 +426,7 @@ export function ForensicReport({ audit, inline = false, animate = false, opening
           </p>
         </Card> },
         ...sections.map(({ key, kind, body }) => ({ key, kind, body, section: key, className: key === 'privacy' ? 'print-hidden' : undefined })),
+        { key: 'contract-xray', body: <ContractXRayCard key={audit.auditId} auditId={audit.auditId} />, className: 'print-hidden' },
       ].filter(({ body }) => Boolean(body)).map(({ key, body, className, ...attributes }, order) => (
         <RevealBlock key={key} {...attributes} order={order} animate={animated} className={className}>{body}</RevealBlock>
       ))}
