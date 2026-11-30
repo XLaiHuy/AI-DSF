@@ -241,7 +241,7 @@ export function ForensicWorkbench({ handoff, uploadMaxMb, pdfMaxPages, threadId,
     appliedHandoff.current = handoffKey
     const next = JSON.parse(handoffKey) as ForensicHandoff
     if (!next.from && !next.prefillText && !next.claimedEntity) {
-      if (cached) {
+      if (cached && !sample) {
         setRestore(cached)
         setPreAuditTurns(cached.turns)
       }
@@ -274,7 +274,7 @@ export function ForensicWorkbench({ handoff, uploadMaxMb, pdfMaxPages, threadId,
     else if (next.from === 'survey-apr' && next.amount && next.term && next.annualRatePct) {
       setDraft(`${next.label ? next.label + '\n' : ''}Kiểm tra khoản vay ${formatVnd(next.amount)}, kỳ hạn ${next.term} tháng, APR ${next.annualRatePct}%/năm.`)
     } else setDraft((next.from === 'spotlight' ? next.prompt : next.prefillText) ?? '')
-  }, [viewer, conversationSession, handoffKey, previousHandoff, setConversationSession,
+  }, [viewer, conversationSession, handoffKey, previousHandoff, sample, setConversationSession,
     setConversation, setDraft, setEntity, setPreAuditTurns, setPreviousHandoff, setSourceAlertId, update])
 
   useEffect(() => {

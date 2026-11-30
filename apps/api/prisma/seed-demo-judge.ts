@@ -55,17 +55,15 @@ async function seedDemoAudits(tx: Prisma.TransactionClient, profileId: string) {
     create: { id: qrId, auditId: qrAuditId, ...qr }, update: qr })
 
   const termMonths = 12
-  // The synthetic contract includes this monthly fee to reproduce the requested 43.2% APR.
-  const monthlyFeeVnd = '67559'
   const mathBreakdown = calculateLoanScheduleBreakdown({
     principalNominalVnd: '50000000', upfrontFeeVnd: '5000000', termMonths, repaymentMethod: 'FLAT',
-    ratePhases: [{ fromMonth: 1, toMonth: termMonths, monthlyRatePct: '0.9', evidenceQuote: rateClause, recurringFeeVnd: monthlyFeeVnd }],
+    ratePhases: [{ fromMonth: 1, toMonth: termMonths, monthlyRatePct: '0.9', evidenceQuote: rateClause }],
   })
-  if (!mathBreakdown || mathBreakdown.effectiveAprPct !== '43.2000') throw new Error('Invalid judge demo contract cash flow.')
+  if (!mathBreakdown || mathBreakdown.effectiveAprPct !== '40.2398') throw new Error('Invalid judge demo contract cash flow.')
   const contractDate = new Date('2026-11-27T03:00:00Z')
   await upsertAudit(tx, 'lai-phang', {
     profileId, claimedEntityName, inputChannels: ['TEXT'],
-    rawTextMasked: `Khoản vay 50.000.000 đồng trong 12 tháng. ${rateClause} ${feeClause} Phí quản lý 67.559 đồng/tháng. ${penaltyClause}`,
+    rawTextMasked: `Khoản vay 50.000.000 đồng trong 12 tháng. ${rateClause} ${feeClause} ${penaltyClause}`,
     extractedClaimsJson: {
       mathBreakdown, handoffPayload: { suggestedAmountVnd: mathBreakdown.principalNominalVnd, suggestedTermMonths: termMonths },
       immediateActions: ['Yêu cầu bảng dòng tiền và biểu phí.', 'So sánh với phương án vay từ tổ chức được cấp phép.'],
@@ -79,10 +77,10 @@ async function seedDemoAudits(tx: Prisma.TransactionClient, profileId: string) {
     principalNominalVnd: mathBreakdown.principalNominalVnd, principalNetVnd: mathBreakdown.principalNetVnd,
     quotedRatePct: '10.8', effectiveAprPct: mathBreakdown.effectiveAprPct,
     riskScore: 78, verdictLevel: 'HIGH_RISK', deterministicOverride: true,
-    aiExplanationText: 'Mức lãi công bố là 10,8%/năm. Phí giữ lại làm số tiền thực nhận còn 45 triệu đồng. Sau khi tính cả phí quản lý mỗi tháng, APR theo dòng tiền là 43,2%/năm.',
+    aiExplanationText: 'Mức lãi công bố là 10,8%/năm (tương đương 0,9%/tháng trên gốc ban đầu). Phí thu trước 5 triệu đồng làm số tiền thực nhận còn 45 triệu đồng, đẩy APR thực tế theo dòng tiền lên khoảng 40,24%/năm.',
     llmProvider: 'deterministic', createdAt: contractDate, sourceFilesPurgedAt: contractDate,
   }, [{ ruleCode: 'RULE_06_FLAT_RATE_AND_USURY_APR', severity: 'CRITICAL', scoreImpact: 78,
-    title: 'APR cao khi tính trên tiền thực nhận', description: 'Lãi tính trên gốc ban đầu. Cả phí thu trước và phí quản lý đều làm tăng chi phí thực.',
+    title: 'APR cao khi tính trên tiền thực nhận', description: 'Lãi tính trên gốc ban đầu và phí thu trước 5 triệu đồng làm số tiền thực nhận giảm mạnh, đẩy chi phí vay thực tế lên cao.',
     evidenceQuote: `${rateClause} ${feeClause}` }])
 }
 
@@ -111,7 +109,7 @@ export async function seedDemoJudge(prisma: PrismaClient) {
       create: { id: demoId('profile'), userId, ...profile }, update: profile, select: { id: true } })
     const loan = { label: 'Vay tiêu dùng tín chấp (Mẫu demo)', institutionName: 'Công ty Tài chính mẫu',
       loanCategory: 'UNSECURED_LOAN', remainingPrincipalVnd: '120000000', remainingTermMonths: 24, elapsedMonths: 6,
-      annualRatePct: '16.8', rateType: 'FIXED', calcMethod: 'ANNUITY', interestBasis: 'MONTHLY_12', earlySettlementFeePct: '3' }
+      annualRatePct: '16.8', rateType: 'FIXED', calcMethod: 'REDUCING_BALANCE', interestBasis: 'MONTHLY_12', earlySettlementFeePct: '3' }
     const loanId = demoId('loan')
     await tx.userLoanAccount.upsert({ where: { id: loanId, userId }, create: { id: loanId, userId, ...loan }, update: loan })
     const goal = { title: 'Mua căn hộ đầu tiên', goalType: 'HOME', targetAmountVnd: '1800000000', currentSavedVnd: '350000000',

@@ -48,7 +48,7 @@ pnpm db:seed
 pnpm dev
 ```
 
-Mở `http://localhost:3000`. API trên cổng `4000` cung cấp điểm kiểm tra `/api/v1/health`. Seed chạy lại được và tạo dữ liệu tham chiếu, tài khoản quản trị và tài khoản BGK với dữ liệu mẫu. Từ `/admin`, dùng **Quét nóng toàn bộ** để nạp tin và danh mục từ nguồn. Chỉ duyệt cảnh báo đủ bằng chứng trước khi công bố.
+Mở `http://localhost:3000`. API trên cổng `4000` cung cấp điểm kiểm tra `/api/v1/health`. Seed chạy lại được và tạo dữ liệu tham chiếu, tài khoản quản trị và tài khoản BGK với dữ liệu mẫu. Từ `/admin`, dùng **Thu thập ngay từ mọi nguồn** để nạp tin và danh mục từ nguồn. Chỉ duyệt cảnh báo đủ bằng chứng trước khi công bố.
 
 Để chạy bản build cục bộ, dùng `pnpm --filter api start` và `pnpm --filter web start` trong hai terminal. Playwright dựng lại `apps/web/.next` để trỏ sang cổng API giả lập 4400. Sau khi chạy E2E, bỏ biến `API_PORT` khỏi môi trường shell và chạy `pnpm --filter web build` trước khi mở web cục bộ.
 
@@ -186,6 +186,7 @@ Các phụ thuộc bắc cầu có giấy phép riêng, gồm `esprima` (BSD-2-C
 | Anthropic | Các định danh Claude 3.5 Haiku, Claude Haiku 4.5 và Claude Sonnet được cấu hình dự phòng cho diễn giải, luồng và ảnh. |
 | OpenRouter | Định tuyến thay thế tới các định danh OpenAI và phân loại ý định với `typesafe/jev-1.13`. |
 | OpenAI Codex | Hỗ trợ phát triển, soát xét thay đổi và kiểm chứng bản V2.3. |
+| Google Antigravity (Gemini) | Hỗ trợ kiến trúc, soát xét mã nguồn, kiểm thử và đóng gói bản nộp bài. |
 
 Định danh và thứ tự trên là cấu hình của dự án. AI Gateway chọn tuyến có khóa phù hợp; khi tuyến AI khả dụng không trả được kết quả, các luồng hỗ trợ dự phòng dùng quy tắc tất định hoặc hiển thị trạng thái suy giảm. Phép tính tiền tệ dùng mã `decimal.js`. [Cấu hình định tuyến](config/ai-routing.yaml)
 

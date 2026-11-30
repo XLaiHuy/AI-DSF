@@ -18,8 +18,8 @@ const hour = 3_600_000
 const cacheKey = radarSpotlightCacheKey
 const financeTopics = ['INTEREST_RATE', 'BANKING', 'POLICY']
 const marketTopics = ['INFLATION', 'MARKET']
-const scamHeadline = /\b(?:lua dao|chiem doat|gia mao|truy na|lua ngan hang|canh bao thu doan|tin dung den|bay lua|lua tien)\b/u
-const fictitiousContractHeadline = /(?<!\p{L})hợp\s+đồng\s+khống(?!\p{L})/iu
+const scamHeadline = /\b(?:lua dao|chiem doat|gia mao|gia danh|mao danh|truy na|canh bao thu doan|tin dung den|bay lua)\b/u
+const accentedScamHeadline = /(?<!\p{L})(?:hợp\s+đồng\s+khống|lừa\s+(?:ngân\s+hàng|tiền))(?!\p{L})/iu
 const redactionMarker = /\[(?:ĐÃ CHE|Ä\u0090Ãƒ CHE)\]/giu
 const editorialFeeds = new Set(['cafef', 'vneconomy', 'vietstock'])
 const stopWords = new Set('mot cac nhung cho cua voi nay hom trong dang theo nhat tren tu den viec vao hay khi'.split(' '))
@@ -101,7 +101,7 @@ function digest(stories: readonly Story[], now: Date, personal?: PersonalContext
     const age = (+now - published) / hour
     const recency = age <= 6 ? 25 : age <= 24 ? 18 : age <= 48 ? 10 : 5
     const scam = story.verified || story.categories.includes('FINANCIAL_FRAUD') ||
-      scamHeadline.test(normalizeVietnamese(story.title)) || fictitiousContractHeadline.test(story.title)
+      scamHeadline.test(normalizeVietnamese(story.title)) || accentedScamHeadline.test(story.title)
     const impact = scam || story.hasRateDelta ? 25 : story.categories.some(topic => financeTopics.includes(topic)) ? 20
       : story.categories.some(topic => marketTopics.includes(topic)) ? 12 : 0
     const relevant = personal && ((scam && personal.topics.includes('FINANCIAL_FRAUD')) ||

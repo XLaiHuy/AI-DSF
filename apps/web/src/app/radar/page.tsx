@@ -448,7 +448,7 @@ function RadarWorkspace() {
               <input aria-label="Nội dung cần giám định" value={quickCheck} maxLength={2000} onChange={(event) => setQuickCheck(event.target.value)} placeholder="Tên tổ chức, lời mời vay hoặc tin nhắn…" required />
               <button type="submit">Giám định <ArrowUpRight size={14} /></button>
             </form>
-            {pathname === '/' && tab === 'articles' && <ul className="desk-quick-samples" aria-label="Thử mẫu giám định">
+            {pathname === '/' && tab === 'articles' && readRadarTab(searchParams) === 'articles' && <ul className="desk-quick-samples" aria-label="Thử mẫu giám định">
               <li><Link href="/forensic?sample=loi-102">Thử mẫu: Bẫy lỗi 102 (VietQR)</Link></li>
               <li><Link href="/forensic?sample=lai-phang">Thử mẫu: Hợp đồng lãi phẳng</Link></li>
               <li><Link href="/forensic?sample=usdt-trc20">Thử mẫu: Ví USDT lừa đảo</Link></li>

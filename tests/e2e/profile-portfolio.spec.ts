@@ -31,7 +31,7 @@ test('the seeded judge can open both audits, read the portfolio and import the a
     await expect(page.getByRole('link', { name: 'Xuất báo cáo JSON' })).toBeVisible()
     if (audit.riskScore === 92) expect(audit.qrPayloads[0]?.qrScheme).toBe('VIETQR_NAPAS')
     else {
-      expect(audit.mathBreakdown?.effectiveAprPct).toBe('43.2000')
+      expect(audit.mathBreakdown?.effectiveAprPct).toBe('40.2398')
       await page.getByText('Soi kỹ điều khoản hợp đồng', { exact: true }).click()
       await expect(page.getByText('Câu hỏi cần làm rõ trước khi ký')).toBeVisible()
       await page.getByRole('link', { name: 'So sánh hợp đồng này với ngân hàng' }).click()

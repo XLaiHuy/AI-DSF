@@ -231,4 +231,30 @@ describe('Radar Spotlight', () => {
       loans: [], memories: [{ factKey: 'PREFERENCE:bank', summaryText: 'Theo dõi VPBank' }],
     }))
   })
+
+  it('distinguishes accented scam headlines from neutral "lựa" choices and detects impersonation keywords', async () => {
+    const { spotlight, db } = fixture()
+    db.marketArticle.findMany.mockResolvedValue([
+      article(1, 'Cách lựa ngân hàng vay mua nhà tốt nhất', 2, 'BANKING'),
+      article(2, 'Lựa tiền gửi kỳ hạn nào có lợi?', 3, 'INTEREST_RATE'),
+    ])
+    const neutral = await spotlight.publicDigest()
+    expect(neutral.items.map(({ title, category }) => [title, category])).toEqual([
+      ['Cách lựa ngân hàng vay mua nhà tốt nhất', 'FINANCE'],
+      ['Lựa tiền gửi kỳ hạn nào có lợi?', 'FINANCE'],
+    ])
+
+    const secondFixture = fixture()
+    secondFixture.db.marketArticle.findMany.mockResolvedValue([
+      article(1, 'Cảnh báo cuộc gọi giả danh nhân viên ngân hàng', 2, 'BANKING'),
+      article(2, 'Mạo danh tổng đài yêu cầu chuyển khoản', 3, 'POLICY'),
+      article(3, 'Ngân hàng công bố lãi suất mới', 1, 'INTEREST_RATE'),
+    ])
+    const impersonation = await secondFixture.spotlight.publicDigest()
+    expect(impersonation.items.map(({ title, category }) => [title, category])).toEqual([
+      ['Cảnh báo cuộc gọi giả danh nhân viên ngân hàng', 'SCAM'],
+      ['Mạo danh tổng đài yêu cầu chuyển khoản', 'SCAM'],
+      ['Ngân hàng công bố lãi suất mới', 'FINANCE'],
+    ])
+  })
 })
