@@ -118,20 +118,20 @@ export class ForensicService {
     @Optional() private readonly profiles?: ProfileAuthService,
   ) {}
 
-  async screenAudit(fields: ForensicAuditFields, files: readonly Upload[], session?: SessionContext, threadContext?: ConversationThreadContext) {
+  async screenAudit(fields: ForensicAuditFields, files: readonly Upload[], session?: SessionContext, threadContext?: ConversationThreadContext, signal?: AbortSignal) {
     const { conversationId, rawText } = fields
     const store = this.conversations
     const aliases = this.threatMemory?.cachedAliases()
     const copilot = this.copilotTools
     const runCopilot = session && copilot
-      ? (input: Omit<Parameters<CopilotToolsService['planAndExecute']>[0], 'session'>) => copilot.planAndExecute({ ...input, session, threadContext })
+      ? (input: Omit<Parameters<CopilotToolsService['planAndExecute']>[0], 'session'>) => copilot.planAndExecute({ ...input, session, threadContext }, signal && { signal })
       : undefined
-    if (!session || !conversationId || !store) return routeForensicConversation(fields, files.length > 0, this.ai, aliases, undefined, runCopilot, threadContext)
+    if (!session || !conversationId || !store) return routeForensicConversation(fields, files.length > 0, this.ai, aliases, undefined, runCopilot, threadContext, signal)
 
     let pending: ReturnType<ConversationSessionStore['load']> | undefined
     const load = () => (pending ??= store.load(session, conversationId)).catch(() => undefined)
     const result = await routeForensicConversation(fields, files.length > 0, this.ai, aliases,
-      async () => (await load())?.state, runCopilot, threadContext)
+      async () => (await load())?.state, runCopilot, threadContext, signal)
     if (result?.type !== 'guidance' || !rawText) return result
 
     const snapshot = await load()
@@ -284,7 +284,22 @@ export class ForensicService {
       }),
     ))
     const party = evidence.contractParty
-    const contractLenderType = classifyContractLender(party ? findInstitution(party, institutions) : null, party)
+    const headerTypes = new Set(evidence.contractLenderHeaders.flatMap(header => {
+      const type = classifyContractLender(findInstitution(header, institutions))
+      return type === 'BANK' || type === 'FINANCE_COMPANY' ? [type] : []
+    }))
+    const claimed = evidence.claimedEntityName
+    const claimedInstitution = claimed ? findInstitution(claimed, institutions) : null
+    const namedLoan = Boolean(rules.mathBreakdown || Object.values(extractedContractTerms).some(Boolean)
+      || /\b(?:bên cho vay|khoản vay|hợp đồng vay)\b/iu.test(evidence.rawText))
+    const [headerType] = headerTypes
+    const contractLenderType = evidence.contractPartyConflict ? 'UNKNOWN' : party
+      ? classifyContractLender(findInstitution(party, institutions), party)
+      : headerTypes.size === 1 ? headerType
+        : headerTypes.size > 1 ? 'UNKNOWN'
+          : rules.entityLicense?.issuer === 'NHNN' && rules.entityLicense.status === 'LICENSED'
+            ? classifyContractLender(claimedInstitution)
+            : classifyContractLender(claimedInstitution, namedLoan ? claimed ?? undefined : undefined)
     const findings = rules.findings.map((finding) => ({
       ...finding, title: redact(finding.title).slice(0, 200), description: redact(finding.description), evidenceQuote: redact(finding.evidenceQuote),
     }))
@@ -461,6 +476,7 @@ export class ForensicService {
   }
 
   private async prepareReply(session: SessionContext, id: string, input: ForensicFollowUpRequest, signal?: AbortSignal, threadContext?: ConversationThreadContext) {
+    signal?.throwIfAborted()
     const audit = await this.read(session, id)
     const aliases = this.threatMemory?.cachedAliases()
     const tool = this.copilotTools && !signal?.aborted ? followUpTool(input.question, audit, aliases) : undefined
@@ -477,6 +493,7 @@ export class ForensicService {
         return { planning }
       }
     }
+    signal?.throwIfAborted()
     const profile = classifyFollowUpIntent(input.question, audit, aliases) === 'NEW_CONTEXT' ? await this.loadFinancialProfile(session) : null
     return { reply: prepareFollowUp(audit, input, profile, aliases, threadContext) }
   }

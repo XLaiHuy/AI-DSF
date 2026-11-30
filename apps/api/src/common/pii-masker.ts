@@ -4,8 +4,12 @@ export function maskAccount(account: string): string {
 }
 
 const verificationCode = /((?:m[aã]\s+(?:x[aá]c\s+th[uự]c|g[uử]i\s+v[eề]\s+m[aá]y|b[aả]o\s+m[aậ]t))\s*(?:(?:l[aà]|c[uủ]a\s+b[aạ]n)\s*|[:=]\s*)*)(\d(?:[ .-]?\d){3,7})(?![ .-]?\d)/giu
-const bankAccount = /((?<!\p{L})(?:ACB|MB(?:\s*Bank)?|VPB(?:\s*ank)?|Sacombank|chuy[eể]n\s+(?:ti[eề]n|kho[aả]n)(?:\s+(?:v[aà]o|[đd][eế]n))?)(?:\s+(?:ACB|MB(?:\s*Bank)?|VPB(?:\s*ank)?|Sacombank))?\s*[:#]?\s*)(\d(?:[ .-]?\d){7,8})(?![ .-]?\d|\s*(?:[đ₫]|VN[DĐ]|[đd][oồ]ng|tri[eệ]u|t[ỷỉy]|ngh[iì]n|tr\b|k\b))/giu
-const landline = /(?<![\d+])(?:(?:\+84|0084)[ .-]?2|0[ .-]?2)[ .-]?[48](?:[ .-]?\d){8}(?![ .-]?\d)/g
+const bank = String.raw`VCB|Vietcombank|BIDV|CTG|VietinBank|TCB|Techcombank|MBB|MB(?:\s*Bank)?|ACB|VIB|VPB(?:\s*ank)?|TPB(?:\s*ank)?|STB|Sacombank|AGR|Agribank|HDBank|OCB|MSB|SHB|Eximbank|LPBank|SeABank|NCB`
+const currency = String.raw`\s*(?:[đ₫]|VN[DĐ]|[đd][oồ]ng|tri[eệ]u|t[ỷỉy]|ngh[iì]n|ng[aà]n|tr\b|k\b)`
+const bankAccount = new RegExp(String.raw`((?<!\p{L})(?:(?:${bank})|chuy[eể]n\s+(?:ti[eề]n|kho[aả]n)(?:\s+(?:v[aà]o|[đd][eế]n))?(?:\s+(?:${bank}))?)\s*[:#]?\s*)(\d(?:[ .-]?\d){7,8})(?![ .-]?\d|${currency})`, 'giu')
+const landline = new RegExp(String.raw`(?<![\d+])(?:(?:\+84|0084)[ .-]?2|0[ .-]?2)(?:[ .-]?\d){9}(?![ .-]?\d|${currency})`, 'giu')
+const groupedIdentity = new RegExp(String.raw`(?<!\d[ -]?)(?=\d+[ -]\d)(?:\d(?:[ -]?\d){15}|\d(?:[ -]?\d){11})(?![ .-]?\d|${currency})`, 'giu')
+const longIdentifier = new RegExp(String.raw`(?<!\d)\d{10,23}(?!\d|${currency})`, 'giu')
 
 export function maskPii(text: string, fullyRedact = false): string {
   const mask = (account: string) => fullyRedact ? '[ĐÃ CHE]' : maskAccount(account.replace(/[ .-]/g, ''))
@@ -19,6 +23,7 @@ export function maskPii(text: string, fullyRedact = false): string {
       (_match, label: string, account: string) => label + mask(account))
     .replace(bankAccount, (_match, label: string, digits: string) => label + mask(digits))
     .replace(landline, mask)
+    .replace(groupedIdentity, mask)
     .replace(/(?<![\d+])(?:\+84|0084)[ .-]?[35789](?:[ .-]?\d){8}(?!\d)/g, (match) => {
       if (fullyRedact) return '[ĐÃ CHE]'
       const digits = match.replace(/[ .-]/g, '')
@@ -28,5 +33,5 @@ export function maskPii(text: string, fullyRedact = false): string {
     })
     .replace(/(?<![\d+])0[ .-]?[35789](?:[ .-]?\d){8}(?![ .-]?\d)/g,
       mask)
-    .replace(/(?<!\d)\d{10,23}(?!\d)/g, mask)
+    .replace(longIdentifier, mask)
 }

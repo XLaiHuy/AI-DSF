@@ -135,10 +135,11 @@ export class AiGatewayService implements IAiGatewayService {
     return (await this.embedTextWithModel(text))?.vector ?? null
   }
 
-  async embedTextWithModel(text: string, model?: string): Promise<{ vector: number[]; model: string } | null> {
+  async embedTextWithModel(text: string, model?: string, parentSignal?: AbortSignal): Promise<{ vector: number[]; model: string } | null> {
     const input = text.trim().slice(0, 2_000)
     if (!input) return null
-    const signal = AbortSignal.timeout(3_500)
+    const deadline = AbortSignal.timeout(3_500)
+    const signal = parentSignal ? AbortSignal.any([parentSignal, deadline]) : deadline
     const routes: ModelRoute[] = [
       { provider: 'openai', modelId: 'text-embedding-3-small' },
       { provider: 'google', modelId: 'gemini-embedding-001' },
@@ -154,6 +155,7 @@ export class AiGatewayService implements IAiGatewayService {
         try {
           return { vector: await requestEmbedding(route, key, input, attempt), model: route.modelId }
         } catch (error) {
+          if (parentSignal?.aborted) return null
           this.recordFailure(route, error, attempt)
         }
       }
@@ -244,13 +246,15 @@ export class AiGatewayService implements IAiGatewayService {
     }
   }
 
-  async classifyConversationRoute(state: Parameters<typeof requestConversationRoute>[2]) {
+  async classifyConversationRoute(state: Parameters<typeof requestConversationRoute>[2], parentSignal?: AbortSignal) {
     try {
       if (!enabledProviders(this.env).has('openrouter')) return null
       const [route] = modelRoutes('FORENSIC_INTENT_SIGNAL', this.config.get('aiRouting'), this.env)
       const key = this.env(providerKeys.openrouter)?.trim()
+      const deadline = AbortSignal.timeout(2_500)
+      const signal = parentSignal ? AbortSignal.any([parentSignal, deadline]) : deadline
       return route?.provider === 'openrouter' && key
-        ? await requestConversationRoute(route.modelId, key, state, AbortSignal.timeout(2_500)) : null
+        ? await requestConversationRoute(route.modelId, key, state, signal) : null
     } catch {
       return null
     }
@@ -271,7 +275,7 @@ export class AiGatewayService implements IAiGatewayService {
     try {
       return await requestObject(route, key, schema, financialSafetyCore, input, signal, thinkingLevel, this.observeUsage(route, performance.now()))
     } catch (error) {
-      this.recordFailure(route, error, signal)
+      if (!parentSignal?.aborted) this.recordFailure(route, error, signal)
       return null
     }
   }

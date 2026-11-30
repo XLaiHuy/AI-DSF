@@ -7,7 +7,7 @@ import { type CopilotMessage, type CopilotThread, type Prisma } from '@prisma/cl
 import { PrismaService } from '../../common/prisma.service'
 import { stripSpoofedBoundaryTags } from '../../common/untrusted-text'
 import { compressConversationContext, type PreAuditTurn } from './context-compressor'
-import { CopilotActions, proposeCopilotAction } from './copilot-actions'
+import { CopilotActions } from './copilot-actions'
 import type { ForensicChatEvent } from './forensic-chat-stream'
 import { guidanceEligible, type ConversationThreadContext } from './forensic-conversation'
 import { ForensicService } from './forensic.service'
@@ -93,7 +93,7 @@ export class CopilotThreadService {
       if (!rows.length) throw new NotFoundException()
       const thread = await this.assertOwned(session, id, tx)
       return perform(tx, thread)
-    }, { timeout: 75_000, maxWait: 10_000 })
+    }, { timeout: 5_000, maxWait: 3_000 })
   }
 
   private async resolvePageContext(db: Prisma.TransactionClient, session: SessionContext, input?: CopilotPageContext) {
@@ -117,56 +117,82 @@ export class CopilotThreadService {
     }
   }
 
-  async chat(session: SessionContext, id: string, input: CopilotThreadChat, emit?: Emit) {
+  async chat(session: SessionContext, id: string, input: CopilotThreadChat, emit?: Emit, signal?: AbortSignal) {
+    signal?.throwIfAborted()
+    const thread = await this.assertOwned(session, id)
     const safeQuestion = masked(input.question) || 'Nội dung đã được che.'
     const memoryEligible = guidanceEligible(input.question, undefined, copilotIntent(input.question))
-    const userMemory = memoryEligible ? await this.memory.retrieve(session, input.question).catch(() => []) : []
-    const { reply, linkedAuditId } = await this.withThread(session, id, async (tx, thread) => {
-      const turns = await this.recentTurns(tx, id)
-      const pageContext = await this.resolvePageContext(tx, session, input.pageContext)
-      const context = { rollingSummary: thread.rollingSummary ?? undefined, userMemory, pageContext }
-      const history = turns.length ? turns.slice(-6) : input.history
-      const answer = thread.linkedAuditId
-        ? await this.auditReply(session, thread.linkedAuditId, { question: input.question, history }, context, emit)
-        : await this.generalReply(session, input.question, turns, context)
-      const actionCard = memoryEligible ? proposeCopilotAction(input.question) : undefined
+    signal?.throwIfAborted()
+    const [turns, pageContext, userMemory] = await Promise.all([
+      this.recentTurns(this.prisma, id, session),
+      this.resolvePageContext(this.prisma, session, input.pageContext),
+      memoryEligible ? this.memory.retrieve(session, input.question, signal).catch(() => []) : [],
+    ])
+    signal?.throwIfAborted()
+    const context = { rollingSummary: thread.rollingSummary ?? undefined, userMemory, pageContext }
+    const history = turns.length ? turns.slice(-6) : input.history
+    const { linkedAuditId } = thread
+    const answer = linkedAuditId
+      ? await this.auditReply(session, linkedAuditId, { question: input.question, history }, context, emit, signal)
+      : await this.generalReply(session, input.question, turns, context, signal)
+    signal?.throwIfAborted()
+    const reply = await this.withThread(session, id, async (tx, current) => {
+      // Replies can finish out of order. Compact the latest persisted history under the lock.
+      const latest = await this.recentTurns(tx, id)
+      const actionCard = memoryEligible ? await this.actions.propose(tx, session, input.question) : undefined
       const reply = ForensicFollowUpResponseSchema.parse({ ...answer, actionCard, threadId: id })
-      await this.saveTurn(tx, thread, turns, safeQuestion, reply, reply.meta.intent)
-      return { reply, linkedAuditId: thread.linkedAuditId }
+      signal?.throwIfAborted()
+      await this.saveTurn(tx, current, latest, safeQuestion, reply, reply.meta.intent)
+      return reply
     })
-    if (memoryEligible) await this.memory.remember(session, id, input.question).catch(() => undefined)
     if (emit) {
       const { answer, ...details } = reply
       if (!linkedAuditId) emit({ delta: answer })
       emit({ done: true, ...details })
     }
+    if (memoryEligible) await this.memory.remember(session, id, input.question, signal).catch(() => undefined)
     return reply
   }
 
-  async recordScreen(session: SessionContext, id: string, raw: string, guidance: ForensicGuidance) {
+  async recordScreen(session: SessionContext, id: string, raw: string, guidance: ForensicGuidance, signal?: AbortSignal) {
+    signal?.throwIfAborted()
     const eligible = guidanceEligible(raw, undefined, copilotIntent(raw))
     const safeQuestion = masked(raw).slice(0, 4000) || 'Nội dung đã được che.'
     await this.prisma.copilotThread.upsert({ where: { id }, create: { id, ...owner(session), title: defaultTitle }, update: {} })
-    const actionCard = eligible ? proposeCopilotAction(raw) : undefined
-    const response = { ...guidance, actionCard, threadId: id }
-    await this.withThread(session, id, async (tx, thread) => {
-      await this.saveTurn(tx, thread, await this.recentTurns(tx, id), safeQuestion, { ...response, answer: response.message }, response.intent)
+    const response = await this.withThread(session, id, async (tx, thread) => {
+      signal?.throwIfAborted()
+      const actionCard = eligible ? await this.actions.propose(tx, session, raw) : undefined
+      const response = { ...guidance, actionCard, threadId: id }
+      const turns = await this.recentTurns(tx, id)
+      signal?.throwIfAborted()
+      await this.saveTurn(tx, thread, turns, safeQuestion, { ...response, answer: response.message }, response.intent)
+      return response
     })
-    if (eligible) await this.memory.remember(session, id, raw).catch(() => undefined)
+    if (eligible) await this.memory.remember(session, id, raw, signal).catch(() => undefined)
     return response
   }
 
-  async contextForScreen(session: SessionContext, id: string, raw: string): Promise<ConversationThreadContext | undefined> {
+  async contextForScreen(session: SessionContext, id: string, raw: string, signal?: AbortSignal): Promise<ConversationThreadContext | undefined> {
+    signal?.throwIfAborted()
+    const thread = await this.assertScreenOwner(session, id)
     if (!guidanceEligible(raw, undefined, copilotIntent(raw))) return
-    const [thread, userMemory] = await Promise.all([
-      this.prisma.copilotThread.findFirst({ where: { id, ...owner(session) }, select: { rollingSummary: true } }),
-      this.memory.retrieve(session, raw).catch(() => []),
-    ])
+    const userMemory = await this.memory.retrieve(session, raw, signal).catch(() => [])
+    signal?.throwIfAborted()
     return { rollingSummary: thread?.rollingSummary ?? undefined, userMemory }
   }
 
-  private async recentTurns(tx: Prisma.TransactionClient, id: string): Promise<PreAuditTurn[]> {
-    const messages = await tx.copilotMessage.findMany({ where: { threadId: id }, orderBy, take: contextWindow })
+  async assertScreenOwner(session: SessionContext, id: string) {
+    const thread = await this.prisma.copilotThread.findUnique({ where: { id },
+      select: { userId: true, guestSessionId: true, rollingSummary: true } })
+    if (thread && (session.kind === 'user' ? thread.userId !== session.userId
+      : thread.userId !== null || thread.guestSessionId !== session.guestSessionId)) throw new NotFoundException()
+    return thread
+  }
+
+  private async recentTurns(tx: Prisma.TransactionClient, id: string, session?: SessionContext): Promise<PreAuditTurn[]> {
+    const messages = await tx.copilotMessage.findMany({
+      where: { threadId: id, ...(session && { thread: owner(session) }) }, orderBy, take: contextWindow,
+    })
     return messages.reverse().map(message => ({ role: role(message), content: message.content }))
   }
 
@@ -190,10 +216,9 @@ export class CopilotThreadService {
     } })
   }
 
-  private async auditReply(session: SessionContext, id: string, input: CopilotThreadChat, context: ConversationThreadContext, emit?: Emit) {
+  private async auditReply(session: SessionContext, id: string, input: CopilotThreadChat, context: ConversationThreadContext, emit?: Emit, signal?: AbortSignal) {
     if (!emit) return this.forensic.followUp(session, id, input, context)
-    // A closed transport stops writes. The producer still reaches a terminal frame for the transaction.
-    const events = await this.forensic.streamFollowUp(session, id, input, new AbortController().signal, context)
+    const events = await this.forensic.streamFollowUp(session, id, input, signal ?? new AbortController().signal, context)
     let answer = ''
     for await (const event of events) {
       if ('done' in event) {
@@ -207,8 +232,8 @@ export class CopilotThreadService {
     throw new Error('Copilot reply did not complete')
   }
 
-  private async generalReply(session: SessionContext, question: string, turns: readonly PreAuditTurn[], context: ConversationThreadContext) {
-    const guide = await this.forensic.screenAudit({ rawText: question, preAuditHistory: turns.slice(-6) }, [], session, context)
+  private async generalReply(session: SessionContext, question: string, turns: readonly PreAuditTurn[], context: ConversationThreadContext, signal?: AbortSignal) {
+    const guide = await this.forensic.screenAudit({ rawText: question, preAuditHistory: turns.slice(-6) }, [], session, context, signal)
     if (guide?.type === 'guidance') return ForensicFollowUpResponseSchema.parse({
       answer: guide.message, richCard: guide.richCard, richCards: guide.richCards, toolTrace: guide.toolTrace, cta: guide.cta,
       meta: { llmProvider: null, degradedMode: false,

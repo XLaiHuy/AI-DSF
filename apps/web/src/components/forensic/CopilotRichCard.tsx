@@ -51,9 +51,9 @@ function ToolTrace({ trace }: { trace: readonly CopilotToolTraceItem[] }) {
       </> : 'Xem nguồn cần đối chiếu'}
     </summary>
     <ol className="divide-y divide-border border-t border-border">
-      {trace.map(({ tool, label, summary, status, durationMs }, index) => <li key={`${tool}-${index}`} className="py-2 [overflow-wrap:anywhere]">
+      {trace.map(({ tool, label, summary, status }, index) => <li key={`${tool}-${index}`} className="py-2 [overflow-wrap:anywhere]">
         <p className="font-semibold">{label}</p>
-        <p className="text-muted-foreground">{statusLabels[status]} · {durationMs} ms</p>
+        <p className="text-muted-foreground">{statusLabels[status]}</p>
         <p>{summary}</p>
       </li>)}
     </ol>

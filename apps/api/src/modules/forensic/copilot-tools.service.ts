@@ -97,12 +97,14 @@ export class CopilotToolsService {
     const trace: CopilotToolTraceItem[] = []
     const results: Guidance[] = []
     for (const clause of clauses) {
+      options?.signal?.throwIfAborted()
       const { intent } = clause
       if (!intent || trace.length + toolCost[intent] > 3) continue
       const result = await this.execute({ ...input, rawText: clauses.length === 1 ? input.rawText : clause.text,
         ...(clauses.length > 1 && { slots: {}, profileText: input.rawText }) }, intent, trace)
       if (result) results.push(result)
     }
+    options?.signal?.throwIfAborted()
     const [first] = results
     if (!first) return undefined
     const cards = results.flatMap(result => result.richCard ? [result.richCard] : [])

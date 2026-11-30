@@ -144,16 +144,26 @@ describe('Survey API contracts', () => {
     const products = (await readProductSnapshot()).filter(product => ['bidv-first-home-promo-12', 'vcb-nha-moi-an-cu-12'].includes(product.key))
     expect(products).toHaveLength(2)
     const { service } = setup(products.map(product => ({ ...offer, ...product, id: product.key,
+      institutionId: product.institutionCode, institution: { name: product.institutionCode },
       effectiveDate: new Date(product.effectiveDate), nominalRateMin: decimal(product.nominalRateMin),
-      nominalRateMax: decimal(product.nominalRateMax), referenceRatePct: decimal(product.referenceRatePct!), rateValidUntil: null,
+      nominalRateMax: decimal(product.nominalRateMax), referenceRatePct: decimal(product.referenceRatePct!),
+      floatingMargin: product.floatingMargin == null ? null : decimal(product.floatingMargin), rateValidUntil: null,
     })))
     const input = { ...loan, principalVnd: '600000000', productCategory: loanUseCaseCategory.HOME_MORTGAGE, loanUseCase: 'HOME_MORTGAGE' } as const
     for (const termMonths of [48, 72]) {
       const { offers } = SurveyLoanResponseSchema.parse(await service.loan({ ...input, termMonths }, session))
       expect(offers).toHaveLength(2)
       expect(offers.every(item => item.referenceRatePct === '6.5' && item.schedule.length === termMonths)).toBe(true)
+      expect(offers.every(item => item.floatingMarginPct === '4.5' && item.rateAssumption?.includes('giả định'))).toBe(true)
       expect(offers.find(item => item.productId === 'vcb-nha-moi-an-cu-12')?.earlySettlementFeeTiers?.[1].throughMonths)
         .toBe(termMonths <= 60 ? 48 : 60)
+      const comparison = SurveyRefinanceResponseSchema.parse(await service.refinance({
+        productCategory: 'SECURED_LOAN', remainingPrincipalVnd: input.principalVnd, remainingTermMonths: termMonths,
+        currentAnnualRatePct: '13', currentCalcMethod: 'REDUCING_BALANCE', currentMonthlyFeeVnd: '0', earlySettlementFeePct: '0',
+      }, session))
+      expect(comparison.offers.map(item => item.newLaterRate)).toEqual([
+        { afterMonths: 12, annualRatePct: '11' }, { afterMonths: 12, annualRatePct: '11' },
+      ])
     }
   })
 

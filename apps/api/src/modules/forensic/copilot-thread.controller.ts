@@ -15,8 +15,12 @@ import { UserMemoryService } from './user-memory.service'
 const uuid = new ZodValidationPipe(z.uuid())
 
 export function streamCopilotThread(threads: CopilotThreadService, session: SessionContext, id: string, body: CopilotThreadChat, reply: FastifyReply) {
+  if (reply.raw.destroyed) return
   const stream = new PassThrough()
-  reply.raw.once('close', () => stream.destroy())
+  const controller = new AbortController()
+  const close = () => { controller.abort(); stream.destroy() }
+  reply.raw.once('close', close)
+  stream.on('error', close)
   reply.header('Content-Type', 'text/event-stream; charset=utf-8')
     .header('Cache-Control', 'no-cache, no-transform')
     .header('Connection', 'keep-alive')
@@ -25,9 +29,12 @@ export function streamCopilotThread(threads: CopilotThreadService, session: Sess
   const emit = (value: unknown) => {
     if (!reply.raw.destroyed && !stream.destroyed) stream.write(`data: ${JSON.stringify(value)}\n\n`)
   }
-  void threads.chat(session, id, body, emit).catch(() => {
-    emit({ error: 'Chưa thể hoàn tất câu trả lời. Vui lòng thử lại.' })
-  }).finally(() => stream.end())
+  void threads.chat(session, id, body, emit, controller.signal).catch(() => {
+    if (!controller.signal.aborted) emit({ error: 'Chưa thể hoàn tất câu trả lời. Vui lòng thử lại.' })
+  }).finally(() => {
+    reply.raw.off('close', close)
+    stream.end()
+  })
 }
 
 @Controller('forensic')

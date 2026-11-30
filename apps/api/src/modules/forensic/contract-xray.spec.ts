@@ -54,6 +54,23 @@ describe('Contract X-Ray with evidence', () => {
     expect(extractContractTermsFromText('Phí trả nợ trước hạn:\nNăm thứ 1: 3%\nNăm thứ 3: 2%').earlySettlementFeeTiers).toBeUndefined()
   })
 
+  it('reads inline fees and the words identifying a required personal policy', () => {
+    const text = 'Phí trả nợ trước hạn: Năm 1: 3%, Năm 2: 2%, Năm 3 trở đi: 0%'
+    expect(extractContractTermsFromText(text).earlySettlementFeeTiers).toEqual({
+      evidenceQuote: text,
+      value: [{ throughMonths: 12, ratePct: '3' }, { throughMonths: 24, ratePct: '2' }, { throughMonths: 600, ratePct: '0' }],
+    })
+    for (const clause of ['phải mua gói bảo hiểm nhân thọ', 'bắt buộc mua thêm bảo hiểm khoản vay']) {
+      expect(build('BANK', clause).findings).toMatchObject([{ kind: 'INSURANCE_BUNDLING' }])
+    }
+  })
+
+  it('recognizes a named individual and an identified corporate or app lender outside the registry', () => {
+    expect(classifyContractLender(null, 'Ông Nguyễn Văn A')).toBe('CIVIL_LENDER')
+    expect(classifyContractLender(null, 'Công ty TNHH Cho vay Mẫu')).toBe('UNLICENSED')
+    expect(classifyContractLender(null, 'App Vay Mẫu')).toBe('UNLICENSED')
+  })
+
   it('keeps neighboring promotional rate tables and estimates out of the fee result', () => {
     const subject = 'Lãi suất ưu đãi:\nNăm thứ 1: 8%\nTừ năm 2 trở đi: 12%'
     expect(extractContractTermsFromText('Phí tất toán: 2%.\n' + subject)).toMatchObject({

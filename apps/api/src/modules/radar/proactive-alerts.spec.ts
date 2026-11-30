@@ -57,4 +57,16 @@ describe('Proactive alerts', () => {
     await expect(service.list(user)).resolves.toMatchObject({ items: [{ kind: 'PROMO_ENDING' }] })
     expect(prisma.userMemory.findMany).not.toHaveBeenCalled()
   })
+
+  it.each(['ngân hàng', 'vay', 'tài chính'])('does not match a loan lender named %s to unrelated news', async institutionName => {
+    const { service, prisma, portfolio } = fixture()
+    const [loan] = await portfolio.getLoans()
+    portfolio.getLoans.mockResolvedValue([{ ...loan, institutionName }])
+    prisma.articleImpactAnalysis.findMany.mockResolvedValue([{
+      articleId, suggestedRateDelta: new Prisma.Decimal('20'),
+      article: { title: 'Tin ngân hàng và tài chính: lãi vay mới' }, extractedFactsJson: [],
+    }])
+    prisma.financialProfile.findUnique.mockResolvedValue({ memoryEnabled: false })
+    await expect(service.list(user)).resolves.toMatchObject({ items: [{ kind: 'PROMO_ENDING' }] })
+  })
 })

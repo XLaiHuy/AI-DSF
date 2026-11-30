@@ -105,7 +105,9 @@ const copilotActionState = {
   executedAt: z.iso.datetime().optional(),
 }
 export const CopilotActionCardSchema = z.discriminatedUnion('kind', [
-  z.strictObject({ kind: z.literal('UPDATE_PROFILE'), values: FinancialHealthRequestSchema.partial(), ...copilotActionState }),
+  z.strictObject({ kind: z.literal('UPDATE_PROFILE'), values: FinancialHealthRequestSchema.partial().extend({
+    otherMonthlyDebtVnd: FinancialHealthRequestSchema.shape.existingDebtPaymentVnd.optional(),
+  }), ...copilotActionState }),
   z.strictObject({ kind: z.literal('ADD_LOAN_ACCOUNT'), values: UserLoanAccountInputSchema, ...copilotActionState }),
   z.strictObject({ kind: z.literal('ADD_FINANCIAL_GOAL'), values: UserFinancialGoalInputSchema, ...copilotActionState }),
 ])

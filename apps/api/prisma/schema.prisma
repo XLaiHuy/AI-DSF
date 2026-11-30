@@ -346,6 +346,8 @@ model FinancialProduct {
   updatedAt              DateTime             @default(now()) @map("updated_at") @db.Timestamptz(6)
   institution            FinancialInstitution @relation(fields: [institutionId], references: [id], onDelete: NoAction, onUpdate: NoAction)
 
+  rateProposals           LoanRateCrawlProposal[]
+
   @@map("financial_products")
 }
 
@@ -364,6 +366,7 @@ model LoanRateCrawlProposal {
   id                  String                 @id @default(uuid()) @db.Uuid
   fingerprint         String                 @unique @db.Char(64)
   institutionCode     String                 @map("institution_code") @db.VarChar(24)
+  targetProductId     String?                @map("target_product_id") @db.Uuid
   status              LoanRateProposalStatus @default(PENDING_REVIEW)
   evidenceQuote       String                 @map("evidence_quote") @db.Text
   rateRange           Json                   @map("rate_range") @db.JsonB
@@ -378,7 +381,10 @@ model LoanRateCrawlProposal {
   createdAt           DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt           DateTime               @updatedAt @map("updated_at") @db.Timestamptz(6)
 
+  targetProduct       FinancialProduct?      @relation(fields: [targetProductId], references: [id], onDelete: Restrict)
+
   @@index([status, createdAt])
+  @@index([targetProductId])
   @@map("loan_rate_crawl_proposals")
 }
 

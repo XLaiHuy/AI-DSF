@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto'
 import { CopilotThreadChatSchema, type SessionContext } from '@fincopilot/shared-types'
 import type { Prisma } from '@prisma/client'
 import type { PrismaService } from '../../../common/prisma.service'
@@ -6,6 +5,8 @@ import { promptOptions } from '../../ai-gateway/ai-provider'
 import type { AiGatewayService } from '../../ai-gateway/ai-gateway.service'
 import { financialSafetyCore } from '../../ai-gateway/financial-safety-core'
 import { compressConversationContext, type PreAuditTurn } from '../context-compressor'
+import { extractContractTermsFromText } from '../contract-terms'
+import { classifyContractLender } from '../contract-xray.engine'
 import { proposeCopilotAction } from '../copilot-actions'
 import { copilotAmounts, copilotBankCodes, copilotIntent, copilotRefinanceRates, copilotTerm, segmentClausesByIntent } from '../copilot-input'
 import { findInstitution } from '../data/trusted-institutions'
@@ -67,6 +68,8 @@ const pii = [
   ['stk-mb', 'STK MB 78294651', '78294651'], ['stk-acb', 'ACB 795131642', '795131642'],
   ['cmnd', 'CMND 785419632', '785419632'], ['ha-noi', 'Gọi 024 37845961', '024'],
   ['hcm', 'Gọi 028 36845961', '028'], ['implicit-otp', 'mã gửi về máy là 537241', '537241'],
+  ['stk-bidv', 'BIDV 81624635', '81624635'], ['stk-tcb', 'TCB 73264189', '73264189'],
+  ['da-nang', 'Liên hệ 0236 3845572', '3845572'],
 ]
 const blocks = [
   ['hypothetical', 'Giả sử lương lên 45tr, cập nhật hồ sơ'],
@@ -91,6 +94,10 @@ export const agentMemoryCases: readonly EvalCase[] = [
     id: 'amount-' + (index + 1), group: 'PARSER', label: token, expected,
     check: () => copilotAmounts('Tôi muốn vay ' + token + ' trong 24 tháng', 'LOAN', {}).amount,
   })),
+  { id: 'amount-measurement', group: 'PARSER', label: 'Diện tích 50m2 không phải số tiền', expected: '2000000000',
+    check: () => copilotAmounts('Muốn vay mua căn hộ 50m2 giá 2 tỷ', 'LOAN', {}).amount },
+  { id: 'amount-decimal-slang', group: 'PARSER', label: '2,5 củ', expected: '2500000',
+    check: () => copilotAmounts('Vay 2,5 củ trong 12 tháng', 'LOAN', {}).amount },
   { id: 'rate-int', group: 'PARSER', label: '8 chấm', expected: '8', check: () => copilotRefinanceRates('Lãi hiện tại 8 chấm').rate },
   { id: 'rate-decimal', group: 'PARSER', label: '11 chấm 5', expected: '11.5', check: () => copilotRefinanceRates('Lãi hiện tại 11 chấm 5').rate },
   { id: 'rate-monthly', group: 'PARSER', label: 'Lãi tháng và phí một lần', expected: { rate: '18', exitFee: '2' },
@@ -99,6 +106,8 @@ export const agentMemoryCases: readonly EvalCase[] = [
   { id: 'term-ambiguous', group: 'PARSER', label: 'Hai kỳ hạn khác nhau', expected: null, check: () => copilotTerm('12 tháng hoặc 18 tháng') ?? null },
   { id: 'exclude-vpb', group: 'ROUTING', label: 'Loại VPBank ở cả hai mệnh đề', expected: { includeBanks: [], excludeBanks: ['VPB'] },
     check: () => copilotBankCodes('không muốn vay VPBank, trừ VPBank ra') },
+  { id: 'exclude-list', group: 'ROUTING', label: 'Không vay ACB, VPBank', expected: { includeBanks: [], excludeBanks: ['ACB', 'VPB'] },
+    check: () => copilotBankCodes('không vay ACB, VPBank') },
   { id: 'include-acb', group: 'ROUTING', label: 'Chỉ chọn ACB khi loại VPBank', expected: { includeBanks: ['ACB'], excludeBanks: ['VPB'] },
     check: () => copilotBankCodes('Vay ở ACB; bỏ qua VPBank') },
   ...['FE Credit', 'Home Credit'].map((name, index): EvalCase => ({
@@ -123,6 +132,9 @@ export const agentMemoryCases: readonly EvalCase[] = [
   { id: 'income-is-live', group: 'MEMORY', label: 'Lương đọc từ hồ sơ hiện tại', expected: 0, check: () => extractUserMemories('Mục tiêu mua nhà bằng lương 45 triệu').length },
   { id: 'debt-is-live', group: 'MEMORY', label: 'Giữ mục tiêu trả nợ và bỏ số dư hiện tại', expected: ['Mục tiêu trả nợ'],
     check: () => extractUserMemories('Mục tiêu trả nợ, dư nợ còn lại 50 triệu').map(item => item.summaryText) },
+  { id: 'negative-preference', group: 'MEMORY', label: 'Nhớ rõ lựa chọn không thích lãi thả nổi',
+    expected: [['PREFERENCE', 'Không thích lãi thả nổi']],
+    check: () => extractUserMemories('Không thích lãi thả nổi').map(item => [item.category, item.summaryText]) },
   { id: 'memory-recall', group: 'MEMORY', label: 'Đọc lại mục tiêu đúng tài khoản', expected: [['Mục tiêu của tôi là mua nhà'], []],
     check: async () => {
       const { service } = memoryFixture()
@@ -180,6 +192,11 @@ export const agentMemoryCases: readonly EvalCase[] = [
   { id: 'rolling-budget', group: 'CONTEXT', label: 'Giữ ngân sách gọn và đầu cuối đúng vai', expected: [true, 'assistant', 'Đợt 14: xem khoản 20 triệu.'],
     check: () => { const result = compactAcrossTurns(); const last = result.recentTurns.at(-1)
       return [result.compressedTokens <= 400, last?.role, last?.content] } },
+  { id: 'contract-inline-fees', group: 'PARSER', label: 'Ba bậc phí trả nợ trước hạn trên một dòng',
+    expected: [{ throughMonths: 12, ratePct: '3' }, { throughMonths: 24, ratePct: '2' }, { throughMonths: 600, ratePct: '0' }],
+    check: () => extractContractTermsFromText('Phí trả nợ trước hạn: Năm 1: 3%, Năm 2: 2%, Năm 3 trở đi: 0%').earlySettlementFeeTiers?.value },
+  { id: 'contract-civil-lender', group: 'PARSER', label: 'Bên cho vay có tên và xưng hô cá nhân', expected: 'CIVIL_LENDER',
+    check: () => classifyContractLender(null, 'Ông Nguyễn Văn A') },
   { id: 'prefix-invariance', group: 'PREFIX', label: 'Cùng byte hệ thống cho nội dung thay đổi ở hai phiên và bốn nhà cung cấp',
     expected: true, check: () => (['openai', 'google', 'anthropic', 'openrouter'] as const).every(provider => {
       const route = { provider, modelId: 'offline-fixture' }
@@ -189,10 +206,13 @@ export const agentMemoryCases: readonly EvalCase[] = [
           JSON.stringify(messages).includes(text) && !financialSafetyCore.includes(text)
       })
     }) },
-  // This exact UTF-8 prefix measures 4,198 o200k_base and 7,636 cl100k_base tokens.
-  { id: 'prefix-token-floor', group: 'PREFIX', label: 'Tiền tố hệ thống đã đo vượt 1.100 token',
-    expected: 'fd939f7311b3382e4bf1e6f146ded26f7b52d8dadaac05f823ee49e6a715c6c1',
-    check: () => createHash('sha256').update(financialSafetyCore, 'utf8').digest('hex') },
+  { id: 'prefix-token-floor', group: 'PREFIX', label: 'Tiền tố hệ thống có ít nhất 1.024 token (o200k_base)',
+    expected: true, check: async () => {
+      const [{ Tiktoken }, { default: o200kBase }] = await Promise.all([
+        import('js-tiktoken/lite'), import('js-tiktoken/ranks/o200k_base'),
+      ])
+      return new Tiktoken(o200kBase).encode(financialSafetyCore).length >= 1_024
+    } },
 ]
 
 export async function runAgentMemoryEval() {

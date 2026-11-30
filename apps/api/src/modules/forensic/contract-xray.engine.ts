@@ -18,12 +18,12 @@ export const storedContractSchema = z.object({
 
 export function classifyContractLender(institution: ReturnType<typeof findInstitution>, lenderParty?: string): ContractXRayResponse['lenderType'] {
   const source = normalizeContractText(lenderParty ?? '')
-  if (/^ca nhan\b/u.test(source)) return 'CIVIL_LENDER'
+  if (/^(?:ong|ba|anh|chi|ca nhan)\b/u.test(source)) return 'CIVIL_LENDER'
   if (/^don vi khong co giay phep cho vay\b/u.test(source)) return 'UNLICENSED'
   if (institution?.issuer === 'NHNN' && institution.status === 'LICENSED') {
     if (institution.institutionType === 'BANK' || institution.institutionType === 'FINANCE_COMPANY') return institution.institutionType
-    return 'UNKNOWN'
   }
+  if (/^(?:cong ty|cty|doanh nghiep|tap doan|app|ung dung|nen tang)\s+\S/u.test(source)) return 'UNLICENSED'
   return 'UNKNOWN'
 }
 

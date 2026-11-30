@@ -17,7 +17,7 @@ export function hasTiedPersonalInsurance(plain: string) {
   for (const product of plain.matchAll(new RegExp(tiedPersonalInsurance.source, 'gu'))) {
     const before = plain.slice(0, product.index)
     const after = plain.slice(product.index + product[0].length)
-    if (/(?<!khong )\b(?:phai|bat buoc|yeu cau)\s+(?:mua|tham gia|dong phi)\s+(?:san pham\s+)?$/u.test(before)
+    if (/(?<!khong )\b(?:phai|bat buoc|yeu cau)\s+(?:mua|tham gia|dong phi)\s+(?:(?:them|kem|goi|hop dong|san pham|\d+)\s+){0,3}$/u.test(before)
       || /^\s*(?:la\s+)?(?:bat buoc|dieu kien giai ngan)\b/u.test(after)) return true
   }
   return false
@@ -37,6 +37,11 @@ export function findContractLenderParty(text: string) {
     return name ? [name.replace(/[.!]$/u, '')] : []
   })
   return parties
+}
+
+export function findContractLenderHeaders(text: string) {
+  return text.split(/\r?\n/u).map(line => line.trim()).filter(Boolean).slice(0, 12)
+    .filter(line => line.length <= 160 && /^(?:ngân hàng|công ty tài chính)\s+[^:]+$/iu.test(line))
 }
 
 function evidence<T>(parts: readonly string[], read: (plain: string) => T | undefined): Evidence<T> | undefined {
@@ -96,11 +101,14 @@ function feeTiers(text: string) {
   const match = feeHeading.exec(fold(normalized))
   if (!match) return
   const window = normalized.slice(match.index, match.index + maximumQuote).trim()
-  const headingEnd = window.search(/[\r\n;]/u)
-  if (headingEnd < 0 || /\d\s*%/u.test(window.slice(0, headingEnd))) return
-  const following = window.slice(headingEnd + 1)
-  const nextSection = fold(following).search(/(?:^|[\n;])\s*(?:dieu\s+\d+|lai(?:\s+suat)?|bao hiem|phi (?!tat toan|tra no truoc han)|ngay tra)/u)
-  const source = (nextSection < 0 ? window : window.slice(0, headingEnd + 1 + nextSection)).trim()
+  const afterHeading = fold(window).slice(match[0].length)
+  const inline = /^\s*[:=]\s*(?=(?:tu |trong )?(?:nam\b|thang\b|\d{1,3}\s+(?:nam|thang)\b))/u.exec(afterHeading)
+  const lineEnd = window.search(/[\r\n;]/u)
+  if (!inline && (lineEnd < 0 || /\d\s*%/u.test(window.slice(0, lineEnd)))) return
+  const rowsStart = inline ? match[0].length + inline[0].length : lineEnd + 1
+  const following = window.slice(rowsStart)
+  const nextSection = fold(following).search(/(?:^|[\n;,])\s*(?:dieu\s+\d+|lai(?:\s+suat)?|bao hiem|phi (?!tat toan|tra no truoc han)|ngay tra)/u)
+  const source = (nextSection < 0 ? window : window.slice(0, rowsStart + nextSection)).trim()
   const tierPattern = /(?:\b(?:trong\s+)?(\d{1,3})\s*(nam|thang)\s+dau\b|\b(?:tu\s+)?(nam|thang)\s*(?:thu\s*)?(\d{1,3})(?:\s*(?:[-–—]|den(?: het)?)\s*(?:(?:nam|thang)\s*(?:thu\s*)?)?(\d{1,3})|\s*(tro di|ve sau))?)(?:\s*[:=|–—-]\s*|\s+(?:phi\s+)?(?:la|bang|ap dung)\s+|\s+)(?:(\d{1,3}(?:[.,]\d{1,4})?)\s*%|mien phi)/gu
   const folded = fold(source)
   const matches = [...folded.matchAll(tierPattern)]

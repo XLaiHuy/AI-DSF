@@ -33,7 +33,8 @@ describe('public forensic samples', () => {
     vi.spyOn(ai, 'classifyForensicIntent').mockResolvedValue(null)
     const vision = vi.spyOn(ai, 'generateWithProvider').mockResolvedValue({ provider: 'fixture', output: {
       claimedEntityName: null, visionBeneficiaryName: null, nominalAmountVnd: '50.0000000', rateMethod: 'FLAT_RATE',
-      documentTranscript: null, repaymentMethod: null, repaymentMethodEvidenceQuote: null, ratePhases: null,
+      documentTranscript: 'Khoản vay 50.000.000 VNĐ\nKỳ hạn 12 tháng\nLãi phẳng 0,9%/tháng\nPhí thu trước 5.000.000 VNĐ',
+      repaymentMethod: null, repaymentMethodEvidenceQuote: null, ratePhases: null,
       recurringMonthlyFeeVnd: null, recurringFeeEvidenceQuote: null, stressTriggerCondition: null, stressMonthlyRatePct: null,
       stressEvidenceQuote: null, hasUncappedFloatingClause: false, uncappedFloatingQuote: null, contractTerms: null,
       nominalAmountEvidenceQuote: 'Khoản vay 50.000.000 VNĐ',

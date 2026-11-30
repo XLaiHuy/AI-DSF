@@ -11,6 +11,7 @@ import { formatVnd, profileQuery, requestError, sessionQuery } from '@/lib/works
 const labels: Record<keyof Extract<Action, { kind: 'UPDATE_PROFILE' }>['values'], string> = {
   monthlyIncomeVnd: 'Thu nhập thực nhận', monthlyExpenseVnd: 'Chi phí sinh hoạt',
   existingDebtPaymentVnd: 'Trả nợ mỗi tháng', liquidSavingsVnd: 'Quỹ dự phòng',
+  otherMonthlyDebtVnd: 'Trả nợ khác ngoài Sổ vay',
 }
 
 function summary(action: Action): [string, string][] {

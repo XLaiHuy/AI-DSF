@@ -14,6 +14,7 @@ const units = { YEAR: '/năm', MONTH: '/tháng', UNKNOWN: ' (chưa rõ kỳ tín
 const methods = { REDUCING_BALANCE: 'Trả góp đều', DECLINING_PRINCIPAL: 'Gốc trả đều', FLAT_RATE: 'Lãi trên dư nợ ban đầu' }
 const extractedFile = z.object({ proposals: z.array(LoanRateProposalInputSchema).min(1).max(1000) })
 const endpoint = '/loan-rate-proposals'
+type ReviewDecision = { id: string; decision: 'REJECTED' } | { id: string; decision: 'APPROVED'; targetProductId: string }
 
 export function LoanRateProposalQueue({ credentials }: { credentials: AdminCredentials }) {
   const client = adminClient(credentials)
@@ -23,8 +24,10 @@ export function LoanRateProposalQueue({ credentials }: { credentials: AdminCrede
   const refresh = () => cache.invalidateQueries({ queryKey: stem })
   const query = useQuery({ queryKey: [...stem, status], retry: false,
     queryFn: () => client.get(`${endpoint}?status=${status}`, LoanRateProposalListSchema) })
-  const review = useMutation({ mutationFn: ({ id, decision }: { id: string; decision: 'APPROVED' | 'REJECTED' }) =>
-    client.patch(`${endpoint}/${id}`, { status: decision }, LoanRateProposalSchema), onSuccess: refresh })
+  const review = useMutation({ mutationFn: (review: ReviewDecision) =>
+    client.patch(`${endpoint}/${review.id}`, {
+      status: review.decision, ...(review.decision === 'APPROVED' && { targetProductId: review.targetProductId }),
+    }, LoanRateProposalSchema), onSuccess: refresh })
   const upload = useMutation({ mutationFn: async (file: File) => {
     if (file.size > 2_000_000) throw new Error('Tệp vượt quá 2 MB.')
     const parsed = extractedFile.parse(JSON.parse(await file.text()))
@@ -75,10 +78,27 @@ export function LoanRateProposalQueue({ credentials }: { credentials: AdminCrede
         {item.detectedInterestBasis && <p>{item.detectedInterestBasis === 'ACTUAL_365' ? 'Tính lãi theo ngày thực tế/365' : 'Tính lãi theo tháng/12'}</p>}
         {[...item.diffSummaryJson, ...item.feeMentionsJson].map((note, index) => <p key={index} className="break-words text-muted-foreground">{note}</p>)}
       </details>
-      {item.status === 'PENDING_REVIEW' && <div className="flex flex-wrap gap-2">
-        <Button type="button" size="sm" disabled={review.isPending || Boolean(item.anomalyFlagsJson.length)} onClick={() => review.mutate({ id: item.id, decision: 'APPROVED' })}>Duyệt bằng chứng</Button>
-        <Button type="button" size="sm" variant="outline" disabled={review.isPending} onClick={() => review.mutate({ id: item.id, decision: 'REJECTED' })}>Loại đề xuất</Button>
-      </div>}
+      {item.status !== 'REJECTED' && !item.targetProductId && <form className="min-w-0 space-y-2" onSubmit={event => {
+        event.preventDefault()
+        const targetProductId = new FormData(event.currentTarget).get('target')
+        if (typeof targetProductId === 'string' && targetProductId) {
+          review.mutate({ id: item.id, decision: 'APPROVED', targetProductId })
+        }
+      }}>
+        {!item.anomalyFlagsJson.length && (item.targetProducts?.length ? <label className="grid min-w-0 gap-1">
+          Gói vay áp dụng
+          <select name="target" className={`${adminField} w-full min-w-0 max-w-full`} required disabled={review.isPending}
+            defaultValue={item.suggestedTargetProductId ?? ''}>
+            <option value="" disabled>Chọn gói vay</option>
+            {item.targetProducts.map(product => <option key={product.id} value={product.id}>{product.productName}</option>)}
+          </select>
+        </label> : <p className="text-muted-foreground">Bên cho vay chưa có gói đang hoạt động để áp dụng.</p>)}
+        <div className="flex flex-wrap gap-2">
+          <Button type="submit" size="sm" disabled={review.isPending || Boolean(item.anomalyFlagsJson.length) || !item.targetProducts?.length}>Duyệt và cập nhật gói vay</Button>
+          {item.status === 'PENDING_REVIEW' && <Button type="button" size="sm" variant="outline" disabled={review.isPending}
+            onClick={() => review.mutate({ id: item.id, decision: 'REJECTED' })}>Loại đề xuất</Button>}
+        </div>
+      </form>}
     </article>)}
   </section>
 }

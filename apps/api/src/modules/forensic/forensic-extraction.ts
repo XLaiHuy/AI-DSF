@@ -6,7 +6,7 @@ import { validateFiles } from './file-guard'
 import { findLoanQuoteAmount, findLoanTerms, type LoanTerms } from './hard-rules.engine'
 import { inspectConditionalLoan } from './conditional-loan.parser'
 import { extractPdf } from './pdf-extractor'
-import { extractContractTermsFromText, findContractLenderParty, normalizeContractText } from './contract-terms'
+import { extractContractTermsFromText, findContractLenderHeaders, findContractLenderParty, normalizeContractText } from './contract-terms'
 import { inspectForensicInput, stripZeroWidthAndBidi } from './forensic-prompt-guard'
 import { maskForensicText } from './qr-evidence'
 import { decodeAnyQrs, findCryptoWallets, parseAnyQr } from './vietqr-parser'
@@ -115,7 +115,13 @@ export async function extractAuditEvidence(
       vision: vision?.output ?? null, visionProvider: vision?.provider ?? null, visionNeeded,
       imageCount: visionImages.length, pdfRasterCount: derivedImages.length, decodedQrCount: decodedQrs.length,
     })
-    const supportsQuote = (quote: string) => isolate(quote) === quote && (visionImages.length > 0 || aiText.includes(quote))
+    const normalizeQuote = (quote: string) => quote.normalize('NFC').replace(/\s+/g, ' ').trim()
+    const normalizedText = normalizeQuote(aiText)
+    const transcript = visionImages.length && safeTranscript ? normalizeQuote(safeTranscript) : ''
+    const supportsQuote = (quote: string) => {
+      const normalized = normalizeQuote(quote)
+      return Boolean(normalized && isolate(quote) === quote && (normalizedText.includes(normalized) || transcript.includes(normalized)))
+    }
     const facts = vision?.output && { ...vision.output, ratePhases: vision.output.ratePhases?.slice(0, 30) ?? null }
     const beneficiary = facts?.visionBeneficiaryName
     const beneficiaryName = namedBeneficiary(rawText) ?? (beneficiary && supportsQuote(beneficiary.evidenceQuote) &&
@@ -134,9 +140,6 @@ export async function extractAuditEvidence(
     // Second-pass claims must match text, QR evidence, or a quote already transcribed from the image.
     const visionQuotes = [facts?.nominalAmountEvidenceQuote, facts?.termMonths?.evidenceQuote, facts?.quotedRatePct?.evidenceQuote]
       .filter((quote): quote is string => Boolean(quote && supportsQuote(quote)))
-    const normalizeQuote = (quote: string) => quote.normalize('NFC').replace(/\s+/g, ' ').trim()
-    const normalizedText = normalizeQuote(aiText)
-    const transcript = visionImages.length && safeTranscript ? normalizeQuote(safeTranscript) : ''
     const contractSources = [pastedText, ...pdfText.documentsText].flatMap(source =>
       source ? [inspectForensicInput(source).sanitizedText] : [])
     const sourceTerms = contractSources.map(extractContractTermsFromText)
@@ -166,10 +169,7 @@ export async function extractAuditEvidence(
     const contractParties = new Map((sourceParties.length || !transcript ? sourceParties : findContractLenderParty(safeTranscript))
       .map(name => [normalizeContractText(name), name]))
     const [contractParty] = contractParties.size === 1 ? contractParties.values() : []
-    const visualSchedule = facts && groundVisualSchedule(facts, (quote) => {
-      const normalized = normalizeQuote(quote)
-      return normalizedText.includes(normalized) || transcript.includes(normalized)
-    })
+    const visualSchedule = facts && groundVisualSchedule(facts, supportsQuote)
     const conditionalLoan = textLoan.spec ? textLoan : {
       spec: visualSchedule ? visualSchedule.spec : null,
       conditionalQuote: textLoan.conditionalQuote ?? (visualSchedule ? visualSchedule.conditionalQuote : undefined),
@@ -203,6 +203,8 @@ export async function extractAuditEvidence(
       conditionalLoan,
       extractedContractTerms,
       contractParty,
+      contractPartyConflict: contractParties.size > 1,
+      contractLenderHeaders: [...contractSources, ...(transcript ? [safeTranscript] : [])].flatMap(findContractLenderHeaders),
       intentSignals,
       visionProvider: vision?.provider ?? null,
       visionDegraded: visionNeeded && !vision,
@@ -248,26 +250,19 @@ function groundVisualSchedule(facts: Vision, supportsQuote: (quote: string) => b
 function visualLoanTerms(facts: Vision, supportsQuote: (quote: string) => boolean): LoanTerms | null {
   const rate = facts.quotedRatePct
   const term = facts.termMonths
-  if (facts.rateMethod !== 'FLAT_RATE' || !rate || !term ||
-    !supportsQuote(rate.evidenceQuote) || !supportsQuote(term.evidenceQuote) ||
-    !/tháng|month/i.test(rate.evidenceQuote) || !/^\d{1,3}(?:\.\d{1,4})?$/.test(rate.value)) return null
-  const quote = facts.nominalAmountEvidenceQuote
-  const principal = quote && supportsQuote(quote) ? findLoanQuoteAmount(quote, 'principal') : null
-  const nominalVnd = principal ?? facts.nominalAmountVnd
-  if (!nominalVnd || !/^\d{1,16}(?:\.\d{1,2})?$/.test(nominalVnd)) return null
+  const principalQuote = facts.nominalAmountEvidenceQuote
+  if (facts.rateMethod !== 'FLAT_RATE' || !rate || !term || !principalQuote) return null
+  const quotes = [principalQuote, term.evidenceQuote, rate.evidenceQuote]
+  if (!quotes.every(supportsQuote)) return null
+  const terms = findLoanTerms(quotes.join('\n'))
+  if (!terms) return null
 
   let upfrontFeeVnd = new Decimal(0)
-  for (const { amountVnd, evidenceQuote } of facts.upfrontFees) {
+  for (const { evidenceQuote } of facts.upfrontFees) {
     if (!supportsQuote(evidenceQuote)) continue
-    const fee = findLoanQuoteAmount(evidenceQuote, 'fee') ?? amountVnd
-    if (!/^\d{1,16}(?:\.\d{1,2})?$/.test(fee)) return null
+    const fee = findLoanQuoteAmount(evidenceQuote, 'fee')
+    if (!fee) return null
     upfrontFeeVnd = upfrontFeeVnd.plus(fee)
   }
-  return {
-    principalNominalVnd: nominalVnd,
-    upfrontFeeVnd: upfrontFeeVnd.toFixed(),
-    flatMonthlyRatePct: rate.value,
-    termMonths: term.value,
-    evidenceQuote: rate.evidenceQuote,
-  }
+  return { ...terms, upfrontFeeVnd: upfrontFeeVnd.toFixed() }
 }

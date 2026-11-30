@@ -73,14 +73,15 @@ async function parseAuditUpload(request: FastifyRequest, body: unknown) {
 export class ForensicController {
   constructor(private readonly service: ForensicService, @Optional() private readonly threads?: CopilotThreadService) {}
 
-  private async screen(session: SessionContext, fields: ForensicAuditFields, files: readonly { buffer: Buffer }[]) {
+  private async screen(session: SessionContext, fields: ForensicAuditFields, files: readonly { buffer: Buffer }[], signal?: AbortSignal) {
     const { conversationId, rawText, rawQrString, claimedEntityName, sourceAlertId } = fields
     if (!this.threads || !conversationId || !rawText || files.length || rawQrString || claimedEntityName || sourceAlertId) {
-      return this.service.screenAudit(fields, files, session)
+      if (conversationId) await this.threads?.assertScreenOwner(session, conversationId)
+      return this.service.screenAudit(fields, files, session, undefined, signal)
     }
-    const context = await this.threads.contextForScreen(session, conversationId, rawText)
-    const result = await this.service.screenAudit(fields, files, session, context)
-    return result?.type === 'guidance' ? this.threads.recordScreen(session, conversationId, rawText, result) : result
+    const context = await this.threads.contextForScreen(session, conversationId, rawText, signal)
+    const result = await this.service.screenAudit(fields, files, session, context, signal)
+    return result?.type === 'guidance' ? this.threads.recordScreen(session, conversationId, rawText, result, signal) : result
   }
 
   @Post(['audit', 'audits'])
@@ -102,13 +103,16 @@ export class ForensicController {
       for (const { buffer } of files) buffer.fill(0)
     }
     const stream = new PassThrough()
+    const controller = new AbortController()
+    const close = () => { controller.abort(); purge() }
+    stream.on('error', close)
     const emit = (event: ForensicAuditStreamEvent) => {
       if (!reply.raw.destroyed && !stream.destroyed) stream.write(`data: ${JSON.stringify(event)}\n\n`)
     }
     try {
       validateAuditInput(fields, files)
       if (reply.raw.destroyed) return
-      reply.raw.once('close', purge)
+      reply.raw.once('close', close)
       reply.code(200)
         .header('Content-Type', 'text/event-stream; charset=utf-8')
         .header('Cache-Control', 'no-cache, no-transform')
@@ -116,7 +120,8 @@ export class ForensicController {
         .header('X-Accel-Buffering', 'no')
         .send(stream)
       try {
-        const refusal = await this.screen(request.session, fields, files)
+        const refusal = await this.screen(request.session, fields, files, controller.signal)
+        controller.signal.throwIfAborted()
         if (refusal) emit(refusal)
         else {
           const audit = await this.service.audit(request.session, fields, files, (stage) => emit({ type: 'stage', stage }))
@@ -133,7 +138,7 @@ export class ForensicController {
       }
     } finally {
       purge()
-      reply.raw.off('close', purge)
+      reply.raw.off('close', close)
       stream.end()
     }
   }

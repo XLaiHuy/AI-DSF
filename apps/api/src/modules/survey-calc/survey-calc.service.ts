@@ -79,9 +79,9 @@ function disbursement(principal: Prisma.Decimal, fee: Prisma.Decimal) {
 }
 
 function catalogFloatingRate(product: FinancialProduct) {
-  if (product.referenceRatePct == null) return product.nominalRateMax
-  if (product.floatingMargin != null) return product.referenceRatePct.add(product.floatingMargin)
-  return D.max(product.referenceRatePct, product.nominalRateMax)
+  if (product.referenceRatePct != null && product.floatingMargin != null) return product.referenceRatePct.add(product.floatingMargin)
+  if (product.rateType === 'PROMO_THEN_FLOATING') return product.nominalRateMax.gt(product.nominalRateMin) ? product.nominalRateMax : null
+  return D.max(product.referenceRatePct ?? product.nominalRateMax, product.nominalRateMax)
 }
 
 function offerSettlementTiers(product: FinancialProduct, termMonths: number) {
@@ -296,7 +296,8 @@ export class SurveyCalcService {
       const calcMethod = loanMethods.find((method) => method === product.calcMethod)
       if (!calcMethod) return []
       const source = offerSource(product)
-      const initialCatalogRate = source.rateType === 'FLOATING' ? catalogFloatingRate(product) : product.nominalRateMin
+      const floating = catalogFloatingRate(product)
+      const initialCatalogRate = source.rateType === 'FLOATING' ? floating ?? product.nominalRateMin : product.nominalRateMin
       const initialRate = initialCatalogRate.add(shock)
       if (initialRate.lt(0) || initialRate.gt(200)) {
         rateOutOfRange = true
@@ -305,23 +306,16 @@ export class SurveyCalcService {
       let rateAssumption = product.rateNote ?? undefined
       let laterRate
       if (source.rateType === 'FLOATING' || source.rateType === 'PROMO_THEN_FLOATING') {
-        const hasCatalogPostPromoRate = product.referenceRatePct != null || product.nominalRateMax.gt(product.nominalRateMin)
-        const postPromoRateMissing = source.rateType === 'PROMO_THEN_FLOATING' && product.promoMonths != null
-          && product.promoMonths < input.termMonths && !hasCatalogPostPromoRate
-        if (postPromoRateMissing) return []
-        const hasLaterRate = source.rateType === 'PROMO_THEN_FLOATING' && product.promoMonths != null
-          && product.promoMonths < input.termMonths && hasCatalogPostPromoRate
-        if (hasLaterRate && product.promoMonths != null) {
-          const rate = catalogFloatingRate(product).add(shock)
+        const promo = product.promoMonths
+        if (source.rateType === 'PROMO_THEN_FLOATING' && (!promo || (promo < input.termMonths && !floating))) return []
+        if (source.rateType === 'PROMO_THEN_FLOATING' && promo && promo < input.termMonths && floating) {
+          const rate = floating.add(shock)
           if (rate.lt(0) || rate.gt(200)) {
             rateOutOfRange = true
             return []
           }
-          laterRate = { afterMonths: product.promoMonths, annualRatePct: rate }
-          const afterPromo = product.referenceRatePct != null && product.floatingMargin == null
-            ? `Kịch bản sau ưu đãi dùng ${catalogFloatingRate(product).toFixed()}%/năm, mức cao hơn giữa lãi công bố và lãi tham chiếu. Cần hỏi ngân hàng về biên độ theo hợp đồng.`
-            : 'Kịch bản dùng mức lãi công bố hoặc ước tính trong danh mục sau ưu đãi. Mức áp dụng tùy hợp đồng.'
-          rateAssumption = [rateAssumption, afterPromo].filter(Boolean).join(' ')
+          laterRate = { afterMonths: promo, annualRatePct: rate }
+          rateAssumption = [rateAssumption, 'Mức lãi áp dụng sau ưu đãi tùy hợp đồng.'].filter(Boolean).join(' ')
         } else if (!product.referenceRatePct && source.rateType === 'FLOATING') {
           rateAssumption = [rateAssumption, 'Mô phỏng giữ mức lãi công bố vì danh mục chưa có lãi tham chiếu cho các kỳ tiếp theo.'].filter(Boolean).join(' ')
         }
@@ -624,11 +618,10 @@ export class SurveyCalcService {
       const calcMethod = refinanceMethods.find((method) => method === product.calcMethod)
       if (!calcMethod || product.rateType === 'VARIABLE_NAV') return []
       const promo = product.rateType === 'PROMO_THEN_FLOATING' ? product.promoMonths : null
-      const hasCatalogPostPromoRate = (product.referenceRatePct != null && product.floatingMargin != null)
-        || product.nominalRateMax.gt(product.nominalRateMin)
-      if (promo && promo < term && !hasCatalogPostPromoRate) return []
-      const initialRate = product.rateType === 'FIXED' || promo ? product.nominalRateMin : product.nominalRateMax
-      const newLaterRate = promo && promo < term ? { afterMonths: promo, annualRatePct: catalogFloatingRate(product).toFixed() } : undefined
+      const floating = catalogFloatingRate(product)
+      if (product.rateType === 'PROMO_THEN_FLOATING' && (!promo || (promo < term && !floating))) return []
+      const initialRate = product.rateType === 'FLOATING' ? floating ?? product.nominalRateMin : product.nominalRateMin
+      const newLaterRate = promo && promo < term && floating ? { afterMonths: promo, annualRatePct: floating.toFixed() } : undefined
       const newAnnualRatePct = initialRate.toFixed()
       const { verificationReceipt, ...result } = simulateRefinanceBreakEven({
         ...currentContract, newAnnualRatePct, newCalcMethod: calcMethod, newLaterRate,
@@ -637,7 +630,7 @@ export class SurveyCalcService {
         newMonthlyFeeVnd: product.monthlyFeeVnd?.toFixed(),
       }, { verify: true })
       return [{ institutionId: product.institutionId, offer: {
-        ...offerSource(product), newAnnualRatePct, calcMethod, newTermMonths: term, newLaterRate, result,
+        ...offerSource(product), newAnnualRatePct, calcMethod, newTermMonths: term, newLaterRate, result, rateAssumption: product.rateNote ?? undefined,
         verificationReceipt: requireVerification(verificationReceipt!),
       } }]
     }).sort((a, b) => new D(b.offer.result.netSavingsVnd).cmp(a.offer.result.netSavingsVnd))

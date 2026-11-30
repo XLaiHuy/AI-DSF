@@ -349,6 +349,21 @@ describe('Vision image preparation', () => {
     expect(extractedContractTerms.mandatoryInsuranceQuote).toBeUndefined()
   })
 
+  it('rejects an OCR loan quote absent from both supplied text and a rasterized PDF transcript', async () => {
+    const ai = new AiGatewayService(new ConfigService())
+    vi.spyOn(ai, 'classifyForensicIntent').mockResolvedValue(null)
+    const vision = vi.spyOn(ai, 'generateWithProvider').mockResolvedValue({ provider: 'fixture', output: {
+      documentTranscript: 'Kỳ hạn 12 tháng\nLãi phẳng 0,9%/tháng',
+      rateMethod: 'FLAT_RATE', nominalAmountVnd: '50000000', nominalAmountEvidenceQuote: 'Khoản vay 50.000.000 VNĐ',
+      termMonths: { value: 12, evidenceQuote: 'Kỳ hạn 12 tháng' },
+      quotedRatePct: { value: '0.9', evidenceQuote: 'Lãi phẳng 0,9%/tháng' },
+      upfrontFees: [], redFlagPhrases: [],
+    } } as never)
+    const evidence = await extractAuditEvidence(ai, {}, [{ buffer: makePdf('1 0 0 rg 10 20 90 60 re f') }], 20, 25)
+    expect(vision).toHaveBeenCalledWith('FORENSIC_VISION_EXTRACT', expect.anything(), expect.objectContaining({ images: [expect.any(Buffer)] }))
+    expect(evidence.loan).toBeNull()
+  })
+
   it('skips short text, parsed contracts and decoded text QR without marking degraded', async () => {
     const ai = new AiGatewayService(new ConfigService())
     const classify = vi.spyOn(ai, 'classifyForensicIntent').mockResolvedValue(null)

@@ -1,5 +1,7 @@
 import { Worker } from 'node:worker_threads'
-import { BadRequestException, ConflictException, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common'
+import { existsSync } from 'node:fs'
+import { join } from 'node:path'
+import { BadRequestException, ConflictException, Injectable, NotFoundException, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common'
 import { Prisma, type UserFinancialGoal as GoalRow, type UserLoanAccount as LoanRow } from '@prisma/client'
 import { portfolioDebtTotals, simulateDebtPayoffStrategies, simulatePortfolioStress } from '@fincopilot/financial-math'
 import {
@@ -68,12 +70,17 @@ function validLoan(input: unknown) {
   return validated.data
 }
 
-async function lockLoans(db: Prisma.TransactionClient, userId: string) {
+export async function lockLoans(db: Prisma.TransactionClient, userId: string) {
   await db.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(hashtextextended(${'portfolio-loans:' + userId}, 0))`
 }
+const maxGoals = 30
+const optimizerWorkerLimit = 4
+const optimizerTimeoutMs = 10_000
 
 @Injectable()
 export class PortfolioService {
+  private optimizerWorkers = 0
+
   constructor(private readonly prisma: PrismaService) {}
 
   async getLoans(userId: string, db: Prisma.TransactionClient = this.prisma) {
@@ -144,7 +151,7 @@ export class PortfolioService {
 
   async listGoals(session: SessionContext) {
     const goals = await this.prisma.userFinancialGoal.findMany({ where: { userId: requirePortfolioUser(session) },
-      orderBy: [{ createdAt: 'desc' }, { id: 'asc' }] })
+      orderBy: [{ createdAt: 'desc' }, { id: 'asc' }], take: maxGoals })
     return { goals: goals.map(serializeGoal) }
   }
 
@@ -154,9 +161,14 @@ export class PortfolioService {
     return serializeGoal(goal)
   }
 
-  async createGoal(session: SessionContext, input: UserFinancialGoalInput, db: Prisma.TransactionClient = this.prisma) {
+  async createGoal(session: SessionContext, input: UserFinancialGoalInput, db?: Prisma.TransactionClient) {
     const userId = requirePortfolioUser(session)
-    return serializeGoal(await db.userFinancialGoal.create({ data: { ...input, title: maskPii(input.title, true), userId } }))
+    const create = async (tx: Prisma.TransactionClient) => {
+      await tx.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(hashtextextended(${'portfolio-goals:' + userId}, 0))`
+      if (await tx.userFinancialGoal.count({ where: { userId } }) >= maxGoals) throw new ConflictException('Sổ mục tiêu đã có tối đa 30 mục.')
+      return serializeGoal(await tx.userFinancialGoal.create({ data: { ...input, title: maskPii(input.title, true), userId } }))
+    }
+    return db ? create(db) : this.prisma.$transaction(create)
   }
 
   async updateGoal(session: SessionContext, id: string, patch: Partial<UserFinancialGoalInput>) {
@@ -179,13 +191,26 @@ export class PortfolioService {
     const projectionWork = loans.reduce((total, loan) => total + loan.remainingTermMonths ** 2, 0)
     if (projectionWork <= 250_000 || /^0+(?:\.0+)?$/.test(extraMonthlyBudgetVnd)) return simulateDebtPayoffStrategies(loans, extraMonthlyBudgetVnd)
 
-    return new Promise<ReturnType<typeof simulateDebtPayoffStrategies>>((resolve, reject) => {
+    if (this.optimizerWorkers >= optimizerWorkerLimit) throw new ServiceUnavailableException('Đang có nhiều lượt tính toán. Vui lòng thử lại.')
+    this.optimizerWorkers += 1
+    let worker: Worker | undefined
+    let timeout: ReturnType<typeof setTimeout> | undefined
+    try {
       const workerData: PortfolioOptimization = { loans, extraMonthlyBudgetVnd }
-      const worker = new Worker(require.resolve('./portfolio-optimizer.worker'), { workerData, env: {} })
-      worker.once('message', resolve)
-      worker.once('error', reject)
-      worker.once('exit', code => reject(new Error(`Portfolio optimization worker exited before completion (${code}).`)))
-    })
+      const compiled = join(__dirname, 'portfolio-optimizer.worker.js')
+      const workerPath = existsSync(compiled) ? compiled : join(__dirname, 'portfolio-optimizer.worker.ts')
+      const running = worker = new Worker(workerPath, { workerData })
+      return await new Promise<ReturnType<typeof simulateDebtPayoffStrategies>>((resolve, reject) => {
+        timeout = setTimeout(() => reject(new ServiceUnavailableException('Tính toán vượt quá thời gian cho phép.')), optimizerTimeoutMs)
+        running.once('message', resolve)
+        running.once('error', reject)
+        running.once('exit', code => reject(new Error(`Portfolio optimization worker exited before completion (${code}).`)))
+      })
+    } finally {
+      clearTimeout(timeout)
+      if (worker) await worker.terminate().catch(() => undefined)
+      this.optimizerWorkers -= 1
+    }
   }
 
   async stress(session: SessionContext, shocks: { rateShockPct: string; incomeDropPct: string }) {

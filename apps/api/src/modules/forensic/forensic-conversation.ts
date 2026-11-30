@@ -227,7 +227,9 @@ export async function routeForensicConversation(
   loadSession?: () => Promise<ConversationSessionState | undefined>,
   runCopilot?: (input: Omit<CopilotInput, 'session'>) => Promise<Guidance | undefined>,
   threadContext?: ConversationThreadContext,
+  signal?: AbortSignal,
 ) {
+  signal?.throwIfAborted()
   const { rawText, rawQrString, sourceAlertId, claimedEntityName, preAuditHistory = [] } = fields
   if (hasFiles || rawQrString || !rawText) return null
 
@@ -315,7 +317,9 @@ export async function routeForensicConversation(
   }
   const canAudit = !hasCapital && !education && !generalEducation
   try {
-    const signals = await ai.classifyConversationRoute?.(payload)
+    signal?.throwIfAborted()
+    const signals = await ai.classifyConversationRoute?.(payload, signal)
+    signal?.throwIfAborted()
     if (signals) {
       if (canAudit && signals.isAuditableCaseProb >= 0.72) return null
       if (signals.isEmergencyLossProb >= 0.75 && !hasCapital) return guidance(emergencyRecovery)
@@ -324,7 +328,7 @@ export async function routeForensicConversation(
 
     const guide = await ai.generateStructured('FORENSIC_CONVERSATION_GUIDE', AI_TASK_SCHEMAS.FORENSIC_CONVERSATION_GUIDE,
       ai.classifyConversationRoute || session || threadContext ? { ...payload, ...(signals && { classification: signals }) }
-        : { current_turn: payload.current_turn, history })
+        : { current_turn: payload.current_turn, history }, ...(signal ? [{ signal }] as const : [] as const))
     if (guide.route === 'OFF_TOPIC') return onUnavailable()
     if (guide.route === 'FULL_AUDIT') return canAudit ? null : onUnavailable()
     if (guide.route === 'EMERGENCY_SCAM_RECOVERY') return hasCapital || education ? onUnavailable() : guidance(emergencyRecovery)

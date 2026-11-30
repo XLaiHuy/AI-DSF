@@ -22,18 +22,29 @@ const namedBanks = [
 export function copilotBankCodes(raw: string) {
   const includeBanks = new Set<string>()
   const excludeBanks = new Set<string>()
-  for (const clause of raw.split(/[,;.!?\n]|\b(?:nhưng|nhung|còn|con)\s+/iu)) {
-    const plain = normalizeVietnamese(clause)
-    for (const [code, name] of namedBanks) {
-      for (const match of plain.matchAll(new RegExp(name.source, 'g'))) {
+  for (const group of raw.split(/[;!?\n]|\.(?!\d)|\s+(?:nhưng|nhung|còn|con)\s+/iu)) {
+    let excludingList: boolean = false
+    for (const clause of group.split(/,(?!\d)/u)) {
+      const plain = normalizeVietnamese(clause)
+      const names = namedBanks.flatMap(([code, name]) =>
+        [...plain.matchAll(new RegExp(name.source, 'gu'))].map(match => ({ code, match }))).sort((a, b) => a.match.index - b.match.index)
+      const remaining = namedBanks.reduce((value, [, name]) => value.replace(new RegExp(name.source, 'gu'), ' '), plain)
+      const continued: boolean = excludingList && names.length > 0 && !remaining.replace(/\b(?:ngan hang|va|hoac)\b/gu, ' ').trim()
+      let excluded = false
+      for (const { code, match } of names) {
         const prefix = plain.slice(0, match.index)
-        const exclude = /\b(?:ngoai tru|loai tru|bo qua|tru|khong (?:muon |can |chon |tinh )?(?:vay|gui|lay|o|tai)?)\s*(?:[\w ]{0,24})$/.test(prefix)
+        const exclude: boolean = continued || /\b(?:ngoai tru|loai tru|bo qua|tru|khong (?:muon |can |chon |tinh )?(?:vay|gui|lay|o|tai)?)\s*(?:[\w ]{0,24})$/.test(prefix)
         if (exclude) excludeBanks.add(code)
         else includeBanks.add(code)
+        excluded = exclude
       }
+      excludingList = excluded
     }
   }
-  return { includeBanks: [...includeBanks].filter(code => !excludeBanks.has(code)), excludeBanks: [...excludeBanks] }
+  return {
+    includeBanks: namedBanks.map(([code]) => code).filter(code => includeBanks.has(code) && !excludeBanks.has(code)),
+    excludeBanks: [...excludeBanks],
+  }
 }
 
 export function isPlanningIntent(intent?: CopilotIntent): intent is Exclude<CopilotIntent, 'PROFILE'> {

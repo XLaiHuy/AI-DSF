@@ -13,7 +13,7 @@ import homecredit from './homecredit.mjs'
 const parsers = { VCB: vcb, BIDV: bidv, TCB: tcb, VPB: vpbank, VIB: vib, TPB: tpbank, ACB: acb, AGR: agribank, FEC: fecredit, HMC: homecredit }
 const fallback = makeBankParser()
 
-export function parseLoanRateEvidence(text, source) {
+export function parseLoanRateEvidence(text, source, tables) {
   const parser = Object.hasOwn(parsers, source.institutionCode) ? parsers[source.institutionCode] : fallback
-  return parser(text, source)
+  return parser(text, source, tables)
 }

@@ -317,6 +317,7 @@ export const SurveyRefinanceResponseSchema = z.strictObject({
     ...offerSource, sourceLabel: z.string(), rateType: RateType, calcMethod: loanCalcMethod.exclude(['FLAT_RATE']),
     newAnnualRatePct: nonnegativeDecimal, newTermMonths: SurveyTermMonthsSchema,
     newLaterRate: z.strictObject({ afterMonths: SurveyTermMonthsSchema, annualRatePct: nonnegativeDecimal }).optional(),
+    rateAssumption: z.string().optional(),
     result: refinanceResult,
   })).max(3),
   bestOptionSummary: z.string(),

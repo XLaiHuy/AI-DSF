@@ -23,6 +23,6 @@ export class LoanRateProposalController {
   @Patch(':id')
   review(@Param('id', new ZodValidationPipe(z.uuid())) id: string,
     @Body(new ZodValidationPipe(LoanRateProposalDecisionSchema)) input: z.infer<typeof LoanRateProposalDecisionSchema>) {
-    return this.proposals.review(id, input.status)
+    return this.proposals.review(id, input.status, input.status === 'APPROVED' ? input.targetProductId : undefined)
   }
 }

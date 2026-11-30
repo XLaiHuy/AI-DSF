@@ -1,4 +1,5 @@
 import Decimal from 'decimal.js'
+export { loanRateRequiresAnomalyReview } from './loan-rate-policy.cjs'
 
 Decimal.set({ precision: 40, rounding: Decimal.ROUND_HALF_UP })
 export type InterestBasis = 'MONTHLY_12' | 'ACTUAL_365'
@@ -49,14 +50,6 @@ export function resolvePrepaymentFeeVnd(principalVnd: Decimal.Value, ratePct: De
   const principal = new Decimal(principalVnd)
   if (principal.lte(0)) return '0'
   return money(Decimal.max(minFeeVnd, principal.mul(ratePct).div(100)))
-}
-
-export function loanRateRequiresAnomalyReview(institutionType: string, ratePct: Decimal.Value, period: 'YEAR' | 'MONTH' = 'YEAR',
-  referenceRatePct?: Decimal.Value | null, floatingMarginPct?: Decimal.Value | null) {
-  const cap = institutionType === 'BANK' ? 45 : institutionType === 'FINANCE_COMPANY' ? 65 : null
-  if (cap === null) return false
-  const annualRate = new Decimal(ratePct).mul(period === 'MONTH' ? 12 : 1)
-  return annualRate.gt(cap) || (referenceRatePct != null && new Decimal(referenceRatePct).plus(floatingMarginPct ?? 0).gt(cap))
 }
 
 export function annualizeLoanRatePct(ratePct: Decimal.Value, period: 'YEAR' | 'MONTH') {

@@ -222,7 +222,8 @@ function RefinanceOffer({ offer, contract }: {
       <h3 className="text-lg font-semibold">{offer.productName}</h3>
       <p className="mt-1 text-muted-foreground">{offer.sourceLabel} · Dữ liệu lưu ngày <time dateTime={offer.effectiveDate}>{offer.effectiveDate.split('-').reverse().join('/')}</time></p>
       <a href={offer.sourceUrl} target="_blank" rel="noreferrer" className="font-medium underline">Xem nguồn niêm yết</a>
-      {offer.newLaterRate && <p className="mt-1">Sau {offer.newLaterRate.afterMonths} tháng, mô phỏng dùng mức {percent(offer.newLaterRate.annualRatePct)} công bố trong danh mục.</p>}
+      {offer.newLaterRate && <p className="mt-1">Sau {offer.newLaterRate.afterMonths} tháng, mô phỏng dùng mức {percent(offer.newLaterRate.annualRatePct)}.</p>}
+      {offer.rateAssumption && <p className="mt-1 text-muted-foreground">{offer.rateAssumption}</p>}
       {offer.rateType === 'FLOATING' && <p className="mt-1">Mô phỏng dùng mức thả nổi cao nhất trong khoảng lãi suất niêm yết.</p>}
       {value.settlementNote && <p className="mt-1 text-muted-foreground">{value.settlementNote}</p>}
     </div>

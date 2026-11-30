@@ -3,7 +3,7 @@ import { Injectable, NotFoundException, Optional, ServiceUnavailableException } 
 import { CopilotActionCardSchema, loanUseCaseCategory, type CopilotActionCard, type SessionContext } from '@fincopilot/shared-types'
 import type { Prisma } from '@prisma/client'
 import { catalogInstitutions } from '../../common/catalog-institutions'
-import { PortfolioService } from '../profile-auth/portfolio.service'
+import { lockLoans, PortfolioService } from '../profile-auth/portfolio.service'
 import { ProfileAuthService } from '../profile-auth/profile-auth.service'
 import { copilotAmounts, copilotBankCodes, copilotGoalAmounts, copilotLoanGoal, copilotLoanUseCase,
   copilotProfileAmounts, copilotRefinanceRates, copilotTerm } from './copilot-input'
@@ -58,13 +58,32 @@ export function proposeCopilotAction(raw: string): CopilotActionCard | undefined
 export class CopilotActions {
   constructor(private readonly profiles: ProfileAuthService, @Optional() private readonly portfolio?: PortfolioService) {}
 
+  async propose(tx: Prisma.TransactionClient, session: SessionContext, raw: string) {
+    const action = proposeCopilotAction(raw)
+    return action?.kind === 'UPDATE_PROFILE' ? { ...action, values: await this.profileValues(tx, session, action.values) } : action
+  }
+
+  private async profileValues(tx: Prisma.TransactionClient, session: SessionContext,
+    { existingDebtPaymentVnd, otherMonthlyDebtVnd, ...values }: Extract<CopilotActionCard, { kind: 'UPDATE_PROFILE' }>['values'],
+    confirming = false) {
+    const debt = otherMonthlyDebtVnd !== undefined ? otherMonthlyDebtVnd : existingDebtPaymentVnd
+    if (debt === undefined) return values
+    if (session.kind === 'user') {
+      if (confirming) await lockLoans(tx, session.userId)
+      if (await tx.userLoanAccount.count({ where: { userId: session.userId } })) return { ...values, otherMonthlyDebtVnd: debt }
+    }
+    return { ...values, existingDebtPaymentVnd: debt }
+  }
+
   async execute(tx: Prisma.TransactionClient, session: SessionContext, threadId: string, confirmationToken: string) {
     const message = await tx.copilotMessage.findFirst({ where: { threadId, role: 'assistant',
       actionCardJson: { path: ['confirmationToken'], equals: confirmationToken } }, select: { id: true, actionCardJson: true } })
     const action = CopilotActionCardSchema.safeParse(message?.actionCardJson)
     if (!message || !action.success) throw new NotFoundException()
     if (action.data.executedAt) return { executedAt: action.data.executedAt }
-    if (action.data.kind === 'UPDATE_PROFILE') await this.profiles.updateProfile(session, action.data.values, tx)
+    if (action.data.kind === 'UPDATE_PROFILE') {
+      await this.profiles.updateProfile(session, await this.profileValues(tx, session, action.data.values, true), tx)
+    }
     else {
       if (!this.portfolio) throw new ServiceUnavailableException()
       if (action.data.kind === 'ADD_LOAN_ACCOUNT') await this.portfolio.createLoan(session, action.data.values, tx)

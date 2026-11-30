@@ -42,6 +42,24 @@ describe('Universal QR risk context', () => {
 })
 
 describe('Forensic audit lookups', () => {
+  it.each([
+    [{ rawText: 'NGÂN HÀNG TMCP Á CHÂU\nHỢP ĐỒNG VAY\nLãi suất trong hạn: 22%/năm' }, 'BANK'],
+    [{ rawText: 'Hợp đồng vay. Lãi suất trong hạn: 22%/năm', claimedEntityName: 'FE Credit' }, 'FINANCE_COMPANY'],
+    [{ rawText: 'Hợp đồng vay\nBên cho vay: Ông Nguyễn Văn A\nLãi suất trong hạn: 22%/năm' }, 'CIVIL_LENDER'],
+  ])('stores the grounded lender classification for contract X-ray', async (fields, contractLenderType) => {
+    const prisma = new PrismaService()
+    vi.spyOn(prisma.financialInstitution, 'findMany').mockResolvedValue([])
+    vi.spyOn(prisma.threatIndicator, 'findMany').mockResolvedValue([])
+    vi.spyOn(prisma.financialProfile, 'findFirst').mockResolvedValue(null)
+    const create = vi.spyOn(prisma.forensicAudit, 'create').mockResolvedValue({} as Awaited<ReturnType<typeof prisma.forensicAudit.create>>)
+    const config = new ConfigService()
+    const ai = new AiGatewayService(config)
+    vi.spyOn(ai, 'generateWithProvider').mockRejectedValue(new Error('offline'))
+    vi.spyOn(ai, 'classifyForensicIntent').mockResolvedValue(null)
+    await new ForensicService(prisma, ai, config).audit(session, fields, [])
+    expect(create.mock.calls[0][0].data.extractedClaimsJson).toMatchObject({ contractLenderType })
+  })
+
   it('reuses the institution catalog for five minutes and bounds both verified indicator queries', async () => {
     const prisma = new PrismaService()
     const institutions = vi.spyOn(prisma.financialInstitution, 'findMany').mockResolvedValue([])

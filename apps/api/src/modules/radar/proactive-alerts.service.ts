@@ -25,6 +25,7 @@ function bankCodes(text: string) {
 
 function mentionsInstitution(text: string, name?: string | null) {
   const institution = normalizeVietnamese(name ?? '')
+  if (/^(?:(?:ngan hang|tai chinh|vay|cho vay|cong ty|to chuc|tin dung|online|truc tuyen|app)\s*)*$/u.test(institution)) return false
   if (institution.length >= 3 && (' ' + normalizeVietnamese(text) + ' ').includes(' ' + institution + ' ')) return true
   const codes = bankCodes(text)
   return [...bankCodes(name ?? '')].some(code => codes.has(code))

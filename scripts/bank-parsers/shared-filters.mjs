@@ -1,4 +1,4 @@
-import { loanRateRequiresAnomalyReview } from '../../packages/financial-math/src/index.ts'
+import { loanRateRequiresAnomalyReview } from '../../packages/financial-math/src/loan-rate-policy.cjs'
 
 const percentage = /(?<![\d.,])(\d{1,3}(?:[.,]\d{1,4})?)\s*%/gu
 const interestCue = /lãi\s*(?:suất|vay|cho vay)|interest\s+rate|annual\s+rate/giu
@@ -62,21 +62,60 @@ function compareRates(left, right) {
   return key(left).localeCompare(key(right))
 }
 
-export function makeBankParser({ extraCue } = {}) {
-  return (text, source) => {
+function* tableEvidence(tables, { rateColumn, feeColumn, vertical }) {
+  if (!rateColumn) return
+  for (const table of tables) {
+    const headingIndex = table.findIndex(row => row.some(cell => rateColumn.test(cell)))
+    if (headingIndex < 0) continue
+    const headings = table[headingIndex]
+    const columns = headings.flatMap((label, index) => rateColumn.test(label) ? [index] : [])
+    for (const row of table.slice(headingIndex + 1)) {
+      for (const column of columns) {
+        const label = headings[column]
+        const value = row[column] ?? ''
+        const unit = /\/\s*năm|hằng năm|hàng năm|mỗi năm/iu.test(label) ? 'YEAR'
+          : /\/\s*tháng|hằng tháng|hàng tháng|mỗi tháng/iu.test(label) ? 'MONTH' : 'UNKNOWN'
+        const feeCells = feeColumn ? headings.flatMap((heading, index) =>
+          feeColumn.test(heading) && row[index] ? [`${heading}: ${row[index]}`.slice(0, 180)] : []) : []
+        if (value) yield { label, value, unit, feeCells, quote: `${headings.join('\t')}\n${row.join('\t')}` }
+      }
+    }
+    if (vertical) {
+      for (const row of table) {
+        if (row.length !== 2 || !rateColumn.test(row[0]) || !/\d/.test(row[1])) continue
+        yield { label: row[0], value: row[1], unit: 'UNKNOWN', feeCells: [], quote: row.join('\t') }
+      }
+    }
+  }
+}
+
+export function makeBankParser({ extraCue, rateColumn, feeColumn, vertical = false, promo, floating } = {}) {
+  return (text, source, tables = []) => {
     const lines = text.normalize('NFC').slice(0, 200_000).split(/\r?\n+/u).map(line => line.trim()).filter(Boolean)
     const proposals = []
     const seen = new Set()
+    const passages = []
+    for (const { label, value, unit, feeCells, quote } of tableEvidence(tables, { rateColumn, feeColumn, vertical })) {
+      const rate = /%/.test(label) && /^(?:từ\s+)?\d{1,3}(?:[.,]\d{1,4})?(?:\s*(?:đến|[-–])\s*\d{1,3}(?:[.,]\d{1,4})?)?$/iu.test(value)
+        ? `${value}%` : value
+      passages.push({ passage: `Lãi suất ${rate}`, details: `${label} ${value}`, unit, feeCells, quote })
+    }
     for (const [index, line] of lines.entries()) {
       if (!line.includes('%')) continue
       const priorLine = lines[index - 1]
       const passage = priorLine && priorLine.length < 90 && /lãi suất|interest rate/iu.test(priorLine) && /^(?:từ\s+)?\d[\d.,]*\s*%/iu.test(line)
         ? `${priorLine}\n${line}` : line
-      const methods = scheduleMethods.filter(([, cue]) => cue.test(passage))
+      passages.push({ passage, details: passage, unit: 'UNKNOWN', feeCells: [], quote: null })
+    }
+    for (const { passage, details, unit, feeCells, quote } of passages) {
+      const methods = scheduleMethods.filter(([, cue]) => cue.test(details))
       const detectedCalcMethod = methods.length === 1 ? methods[0][0] : null
-      const detectedInterestBasis = dayCount.test(passage) ? 'ACTUAL_365' : monthlyBasis.test(passage) ? 'MONTHLY_12' : null
-      const feeMentionsJson = [...passage.matchAll(fees)].map(item => item[0].trim()).slice(0, 12)
-      for (const { values, unit: rateUnit, start, end } of readRateRange(passage, extraCue)) {
+      const detectedInterestBasis = dayCount.test(details) ? 'ACTUAL_365' : monthlyBasis.test(details) ? 'MONTHLY_12' : null
+      const feeMentionsJson = [...new Set([...feeCells, ...Array.from(details.matchAll(fees), item => item[0].trim())])].slice(0, 12)
+      const diffSummaryJson = floating?.test(details) ? ['Bằng chứng về lãi suất thả nổi.']
+        : promo?.test(details) ? ['Bằng chứng về lãi suất ưu đãi.'] : []
+      for (const { values, unit: explicitUnit, start, end } of readRateRange(passage, extraCue)) {
+        const rateUnit = explicitUnit === 'UNKNOWN' ? unit : explicitUnit
         const ordered = [...values].sort(compareRates)
         const rateRange = { minPct: ordered[0], maxPct: ordered.at(-1) }
         const anomalyFlagsJson = []
@@ -84,12 +123,13 @@ export function makeBankParser({ extraCue } = {}) {
         if (loanRateRequiresAnomalyReview(source.institutionType ?? 'BANK', rateRange.maxPct, rateUnit === 'MONTH' ? 'MONTH' : 'YEAR')) {
           anomalyFlagsJson.push('ANOMALY_REVIEW_REQUIRED')
         }
-        const evidenceQuote = passage.length <= 800 ? passage : passage.slice(Math.max(0, start - 60), end + 120).slice(0, 800)
+        const evidenceQuote = quote ?? (passage.length <= 800 ? passage : passage.slice(Math.max(0, start - 60), end + 120))
+        if (evidenceQuote.length > 800) continue
         const key = JSON.stringify([evidenceQuote, rateRange, rateUnit])
         if (seen.has(key)) continue
         seen.add(key)
         proposals.push({ institutionCode: source.institutionCode, sourceUrl: source.sourceUrl, evidenceQuote, rateRange, rateUnit,
-          detectedCalcMethod, detectedInterestBasis, feeMentionsJson, diffSummaryJson: [], anomalyFlagsJson })
+          detectedCalcMethod, detectedInterestBasis, feeMentionsJson, diffSummaryJson, anomalyFlagsJson })
         if (proposals.length === 30) return proposals
       }
     }

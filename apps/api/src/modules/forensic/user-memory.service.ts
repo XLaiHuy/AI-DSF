@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { maskForensicText } from './qr-evidence'
-import { modalityGate } from './vn-colloquial-money'
+import { modalityGate, splitModalityClauses } from './vn-colloquial-money'
 import { AiGatewayService } from '../ai-gateway/ai-gateway.service'
 import { estimateVietnameseTokens } from './context-compressor'
 import { normalizeVietnamese } from './data/trusted-institutions'
@@ -36,19 +36,20 @@ const memoryKinds: readonly [UserMemoryCategory, RegExp][] = [
 ]
 
 export function extractUserMemories(raw: string) {
-  const { canWrite } = modalityGate(raw)
-  if (!canWrite || /[?？]/u.test(raw)) return []
-  const facts = maskForensicText(stripSpoofedBoundaryTags(raw), true)
+  const { isHypothetical, isThirdParty } = modalityGate(raw)
+  if (isHypothetical || isThirdParty || /[?？]/u.test(raw)) return []
+  const safe = maskForensicText(stripSpoofedBoundaryTags(raw), true)
     // Long, unlabeled identifiers must not enter long-term memory either.
     .replace(/\p{Nd}(?:[ .-]?\p{Nd}){3,}/gu, '[ĐÃ CHE]')
-    .split(/[;\n]+|,(?!\d)|[.!?](?!\d)/u)
-    .flatMap(clause => {
+  const facts = splitModalityClauses(safe).flatMap(clause => {
       const summaryText = clause.trim().replace(/\s+/gu, ' ')
       if (!summaryText || estimateVietnameseTokens(summaryText) > 120) return []
       const plain = normalizeVietnamese(summaryText)
-      if (liveProfileFact.test(plain)) return []
-      const category = memoryKinds.find(([, match]) => match.test(plain))?.[0]
       const topic = memoryTopics.find(([, match]) => match.test(plain))?.[0]
+      if (liveProfileFact.test(plain) || !topic) return []
+      const gate = modalityGate(summaryText)
+      if (!gate.canWrite) return []
+      const category = memoryKinds.find(([, match]) => match.test(plain))?.[0] ?? (gate.isNegativePreference && topic === 'bank' ? 'CONSTRAINT' : undefined)
       return category && topic ? [{ category, factKey: `${category}:${topic}`, summaryText }] : []
     })
   return Array.from(new Map(facts.map(fact => [fact.factKey, fact])).values()).slice(0, 5)
@@ -61,14 +62,16 @@ function features(value: string) {
 type MemoryCandidate = { id: string; summaryText: string; embeddingJson: Prisma.JsonValue; embeddingModel: string | null }
 type QueryEmbedding = Awaited<ReturnType<AiGatewayService['embedTextWithModel']>>
 
-export function rankUserMemories(raw: string, rows: readonly MemoryCandidate[], query: QueryEmbedding) {
+export function rankUserMemories(raw: string, rows: readonly MemoryCandidate[], query: QueryEmbedding | QueryEmbedding[]) {
   const terms = features(raw)
+  const embeddings = new Map((Array.isArray(query) ? query : [query]).flatMap(item => item ? [[item.model, item.vector] as const] : []))
   let budget = 250
   return rows.map(row => {
     const tokens = features(row.summaryText)
     const lexical = terms.size && tokens.size ? [...tokens].filter(word => terms.has(word)).length / Math.sqrt(terms.size * tokens.size) : 0
-    const vector = query && row.embeddingModel === query.model ? readThreatEmbedding(row.embeddingJson) : null
-    const cosine = query && vector ? embeddingCosine(vector, query.vector) : 0
+    const queryVector = row.embeddingModel ? embeddings.get(row.embeddingModel) : undefined
+    const vector = queryVector ? readThreatEmbedding(row.embeddingJson) : null
+    const cosine = queryVector && vector ? embeddingCosine(vector, queryVector) : 0
     return { id: row.id, summaryText: row.summaryText, score: lexical + (cosine >= 0.45 ? cosine : 0) }
   }).filter(row => row.score > 0).sort((a, b) => b.score - a.score).filter(row => {
     const tokens = estimateVietnameseTokens(row.summaryText + '\n')
@@ -121,14 +124,15 @@ export class UserMemoryService {
     return { enabled: memoryEnabled }
   }
 
-  async remember(session: SessionContext, sourceThreadId: string, raw: string) {
-    if (session.kind !== 'user') return
+  async remember(session: SessionContext, sourceThreadId: string, raw: string, signal?: AbortSignal) {
+    if (session.kind !== 'user' || signal?.aborted) return
     const id = session.userId
     const facts = extractUserMemories(raw)
     if (!facts.length || !await this.enabled(id)) return
-    const embeddings = await Promise.all(facts.map(fact => this.ai.embedTextWithModel(fact.summaryText).catch(() => null)))
+    const embeddings = await Promise.all(facts.map(fact => this.ai.embedTextWithModel(fact.summaryText, undefined, signal).catch(() => null)))
+    if (signal?.aborted) return
     await this.withLock(id, async tx => {
-      if (!await this.enabled(id, tx)) return
+      if (!await this.enabled(id, tx) || signal?.aborted) return
       const lastUsedAt = new Date()
       for (const [index, fact] of facts.entries()) {
         const data = { ...fact, sourceThreadId, lastUsedAt, embeddingJson: embeddings[index]?.vector ?? Prisma.DbNull,
@@ -141,17 +145,20 @@ export class UserMemoryService {
     })
   }
 
-  async retrieve(session: SessionContext, raw: string) {
+  async retrieve(session: SessionContext, raw: string, signal?: AbortSignal) {
+    signal?.throwIfAborted()
     if (session.kind !== 'user' || !await this.enabled(session.userId)) return []
     const id = session.userId
     const rows = await this.prisma.userMemory.findMany({ where: { userId: id }, take: maxMemories,
       orderBy: [{ lastUsedAt: 'desc' }, { id: 'asc' }] })
     if (!rows.length) return []
     const safe = maskForensicText(stripSpoofedBoundaryTags(raw), true)
-    const query = rows.some(row => row.embeddingModel) ? await this.ai.embedTextWithModel(safe).catch(() => null) : null
+    const models = new Set(rows.flatMap(row => row.embeddingModel ? [row.embeddingModel] : []))
+    const queries = await Promise.all([...models].map(model => this.ai.embedTextWithModel(safe, model, signal).catch(() => null)))
+    signal?.throwIfAborted()
     return this.withLock(id, async tx => {
       if (!await this.enabled(id, tx)) return []
-      const hits = rankUserMemories(safe, rows, query)
+      const hits = rankUserMemories(safe, rows, queries)
       if (!hits.length) return []
       const current = await tx.userMemory.findMany({ where: { userId: id, id: { in: hits.map(hit => hit.id) } },
         select: { id: true, summaryText: true } })

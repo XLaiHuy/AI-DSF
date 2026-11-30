@@ -31,14 +31,14 @@ function sourceAllowed(input, base) {
 }
 
 function evidence(text, page, source) {
-  const candidates = parseLoanRateEvidence(text, { ...source, sourceUrl: page.url })
+  const candidates = parseLoanRateEvidence(text, { ...source, sourceUrl: page.url }, page.tables)
   const url = new URL(page.url)
   const existing = products.find(product => product.institutionCode === source.institutionCode &&
     sourceAllowed(product.sourceUrl, url) && new URL(product.sourceUrl).pathname === url.pathname)
-  return candidates.map(proposal => ({ ...proposal, diffSummaryJson: existing ? [
+  return candidates.map(proposal => ({ ...proposal, diffSummaryJson: [...proposal.diffSummaryJson, ...(existing ? [
     `Danh mục hiện có ${existing.nominalRateMin}–${existing.nominalRateMax}%/năm.`,
     `Bằng chứng mới ${proposal.rateRange.minPct}–${proposal.rateRange.maxPct}%${proposal.rateUnit === 'YEAR' ? '/năm' : proposal.rateUnit === 'MONTH' ? '/tháng' : ', chưa rõ kỳ tính'}.`,
-  ] : ['Chưa ghép được trích dẫn với một gói trong danh mục.'] }))
+  ] : ['Chưa ghép được trích dẫn với một gói trong danh mục.'])] }))
 }
 async function openPage(page, url) {
   let response
@@ -50,7 +50,10 @@ async function openPage(page, url) {
   const status = response?.status() ?? null
   if (!response || status >= 400) throw new Error(`HTTP ${status ?? 'NO_RESPONSE'}`)
   if (!sourceAllowed(page.url(), new URL(url))) throw new Error('Redirect outside the configured source')
-  return { url: page.url(), status, title: await page.title(), text: await page.locator('body').innerText({ timeout: 5_000 }) }
+  const tables = await page.locator('table:visible').evaluateAll(elements => elements.slice(0, 40).map(table =>
+    Array.from(table.rows).slice(0, 70).map(row => Array.from(row.cells).slice(0, 16).map(cell =>
+      cell.innerText.trim().normalize('NFC').slice(0, 800)))))
+  return { url: page.url(), status, title: await page.title(), text: await page.locator('body').innerText({ timeout: 5_000 }), tables }
 }
 async function discoverLinks(page, baseUrl) {
   const base = new URL(baseUrl)

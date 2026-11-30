@@ -219,9 +219,9 @@ describe('admin threat operations', () => {
     const { memory } = mockMemory()
     const controller = new AdminController({} as AdminService, {} as ThreatIntakeService,
       new ThreatReviewService({} as PrismaService, memory), {} as ProductScheduler, {} as MaintenanceScheduler)
-    expect(controller.agentSummary()).toEqual({ availableCases: 48, lastRun: null })
+    expect(controller.agentSummary()).toEqual({ availableCases: 57, lastRun: null })
     const result = await controller.runAgentEval()
-    expect(result).toMatchObject({ total: 48, passed: 48 })
+    expect(result).toMatchObject({ total: 57, passed: 57 })
     expect(controller.agentSummary().lastRun).toEqual(result)
   })
 })
