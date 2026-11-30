@@ -44,9 +44,11 @@ it.runIf(process.env.RUN_LOAN_RATE_INTEGRATION === '1')('applies a proposal in P
       status: 'PENDING_REVIEW', targetProductId: null, reviewedAt: null,
     })
     expect(await redis.getJson(homeMarketCacheKey)).toEqual({ prior: true })
+    await prisma.financialProduct.update({ where: { id: productId }, data: { rateValidUntil: new Date('2020-12-31') } })
+    await expect(service.review(before.id, 'APPROVED', productId)).rejects.toMatchObject({ status: 400 })
     await prisma.financialProduct.update({ where: { id: productId }, data: { rateType: 'PROMO_THEN_FLOATING', promoMonths: 12 } })
     await expect(service.review(before.id, 'APPROVED', productId)).rejects.toMatchObject({ status: 400 })
-    await prisma.financialProduct.update({ where: { id: productId }, data: { rateType: 'FIXED', promoMonths: null } })
+    await prisma.financialProduct.update({ where: { id: productId }, data: { rateType: 'FIXED', promoMonths: null, rateValidUntil: null } })
 
     await service.review(before.id, 'APPROVED', productId)
     const [product, proposal] = await prisma.$transaction([

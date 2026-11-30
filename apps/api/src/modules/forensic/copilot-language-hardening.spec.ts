@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { maskPii } from '../../common/pii-masker'
 import { proposeCopilotAction } from './copilot-actions'
-import { copilotAmounts, copilotBankCodes, segmentClausesByIntent } from './copilot-input'
+import { copilotAmounts, copilotBankCodes, copilotRefinanceRates, segmentClausesByIntent } from './copilot-input'
 import { extractUserMemories } from './user-memory.service'
 import { normalizeColloquialMoney } from './vn-colloquial-money'
 
@@ -43,6 +43,16 @@ describe('Vietnamese financial language and privacy', () => {
       .toEqual(['SAVINGS', 'RADAR'])
   })
 
+  it('attaches the current rate and exit fee to the same refinance request', () => {
+    const clauses = segmentClausesByIntent('Tái cấp vốn dư nợ 500 triệu 24 tháng, lãi suất hiện tại là 12%/năm, phí tất toán 2%')
+    expect(clauses.map(item => item.intent)).toEqual(['REFINANCE'])
+    expect(copilotRefinanceRates(clauses[0].text)).toMatchObject({ rate: '12', exitFee: '2' })
+  })
+
+  it('does not propose an existing loan with a denied principal', () => {
+    expect(proposeCopilotAction('Ghi vào sổ vay, đang trả góp 24 tháng, lãi suất hiện tại 10%/năm, phí tất toán 2%, không vay 100 triệu')).toBeUndefined()
+  })
+
   it.each(['VCB', 'BIDV', 'CTG', 'TCB', 'MBB', 'ACB', 'VIB', 'VPB', 'TPB', 'Sacombank', 'Agribank',
     'HDBank', 'OCB', 'MSB', 'SHB', 'Eximbank', 'LPBank', 'SeABank'])('masks an eight-digit account following %s', bank => {
     expect(maskPii(bank + ' 78294651', true)).toBe(bank + ' [ĐÃ CHE]')
@@ -64,6 +74,9 @@ describe('Vietnamese financial language and privacy', () => {
     ['Điện thoại: (+84) 912 345 678', '(+84) 912 345 678'],
     ['Điện thoại: (024) 1234 5678', '(024) 1234 5678'],
     ['CCCD ０１２３４５６７８９０１', '０１２３４５６７８９０１'],
+    ['TK: 1234567', '1234567'],
+    ['STK=1234567', '1234567'],
+    ['Số tài khoản: 1234567', '1234567'],
   ])('masks personal data in %s', (message, identifier) => {
     expect(maskPii(message)).not.toContain(identifier)
     expect(maskPii(message, true)).toContain('[ĐÃ CHE]')

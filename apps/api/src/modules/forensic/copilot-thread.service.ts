@@ -29,6 +29,11 @@ function owner(session: SessionContext) {
   return session.kind === 'user' ? { userId: session.userId } : { guestSessionId: session.guestSessionId, userId: null }
 }
 
+function threadOwner(session: SessionContext): Prisma.CopilotThreadWhereInput {
+  const owned = owner(session)
+  return { ...owned, OR: [{ linkedAuditId: null }, { linkedAudit: owned }] }
+}
+
 function summary(thread: CopilotThread) {
   return CopilotThreadSummarySchema.parse({ id: thread.id, title: thread.title, linkedAuditId: thread.linkedAuditId,
     lastMessageAt: thread.lastMessageAt.toISOString() })
@@ -40,7 +45,7 @@ export class CopilotThreadService {
     private readonly memory: UserMemoryService, private readonly actions: CopilotActions) {}
 
   async list(session: SessionContext, linkedAuditId?: string) {
-    const threads = await this.prisma.copilotThread.findMany({ where: { ...owner(session), linkedAuditId }, take: threadListLimit,
+    const threads = await this.prisma.copilotThread.findMany({ where: { ...threadOwner(session), linkedAuditId }, take: threadListLimit,
       orderBy: [{ lastMessageAt: 'desc' }, { id: 'desc' }] })
     return { threads: threads.map(summary) }
   }
@@ -61,7 +66,11 @@ export class CopilotThreadService {
       if (!rows.length) throw new NotFoundException()
       const thread = await tx.copilotThread.findUnique({ where: { linkedAuditId: auditId } })
       const ownership = { userId, guestSessionId }
-      if (!thread) return tx.copilotThread.create({ data: { ...ownership, title: 'Trao đổi về kết quả giám định', linkedAuditId: auditId } })
+      if (!thread) {
+        // A waiting serializable sign-in must retry with a snapshot that includes the new thread.
+        if (guestSessionId) await tx.$executeRaw`UPDATE forensic_audits SET guest_session_id = guest_session_id WHERE id = ${auditId}::uuid`
+        return tx.copilotThread.create({ data: { ...ownership, title: 'Trao đổi về kết quả giám định', linkedAuditId: auditId } })
+      }
       if (thread.userId === userId && thread.guestSessionId === guestSessionId) return thread
       // A link written during an older sign-in race follows the verified audit owner.
       return tx.copilotThread.update({ where: { id: thread.id }, data: ownership })
@@ -69,14 +78,14 @@ export class CopilotThreadService {
   }
 
   async assertOwned(session: SessionContext, id: string, db: Prisma.TransactionClient = this.prisma) {
-    const thread = await db.copilotThread.findFirst({ where: { id, ...owner(session) } })
+    const thread = await db.copilotThread.findFirst({ where: { id, ...threadOwner(session) } })
     if (!thread) throw new NotFoundException()
     return thread
   }
 
   async detail(session: SessionContext, id: string) {
     const thread = await this.assertOwned(session, id)
-    const messages = await this.prisma.copilotMessage.findMany({ where: { threadId: id, thread: owner(session) }, orderBy, take: 200 })
+    const messages = await this.prisma.copilotMessage.findMany({ where: { threadId: id, thread: threadOwner(session) }, orderBy, take: 200 })
     return CopilotThreadDetailSchema.parse({ ...summary(thread), messages: messages.reverse().map(message => ({
       id: message.id, role: role(message), content: message.content, intent: message.intent, auditId: message.auditId,
       createdAt: message.createdAt.toISOString(), richCards: message.richCardsJson ?? undefined,
@@ -85,6 +94,8 @@ export class CopilotThreadService {
   }
 
   async remove(session: SessionContext, id: string) {
+    await this.assertOwned(session, id)
+    await this.forensic.deleteConversation(session, id)
     await this.withThread(session, id, async tx => { await tx.copilotThread.delete({ where: { id } }) })
   }
 
@@ -92,10 +103,14 @@ export class CopilotThreadService {
     return this.withThread(session, id, tx => this.actions.execute(tx, session, id, token))
   }
 
-  private withThread<T>(session: SessionContext, id: string, perform: (tx: Prisma.TransactionClient, thread: CopilotThread) => Promise<T>) {
+  private withThread<T>(session: SessionContext, id: string,
+    perform: (tx: Prisma.TransactionClient, thread: CopilotThread) => Promise<T>, createIfMissing = false) {
     const userId = session.kind === 'user' ? session.userId : null
     const guestId = session.kind === 'guest' ? session.guestSessionId : null
     return this.prisma.$transaction(async tx => {
+      if (createIfMissing) await tx.copilotThread.upsert({
+        where: { id }, create: { id, ...owner(session), title: defaultTitle }, update: {},
+      })
       // The lock follows the thread across replicas and across guest-to-user transfer.
       const rows = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM copilot_threads WHERE id = ${id}::uuid
         AND (user_id = ${userId}::uuid OR (user_id IS NULL AND guest_session_id = ${guestId}::uuid)) FOR UPDATE`
@@ -165,16 +180,16 @@ export class CopilotThreadService {
     signal?.throwIfAborted()
     const eligible = guidanceEligible(raw, undefined, copilotIntent(raw))
     const safeQuestion = masked(raw).slice(0, 4000) || 'Nội dung đã được che.'
-    await this.prisma.copilotThread.upsert({ where: { id }, create: { id, ...owner(session), title: defaultTitle }, update: {} })
     const response = await this.withThread(session, id, async (tx, thread) => {
       signal?.throwIfAborted()
+      if (await this.forensic.conversationClosed(session, id)) throw new NotFoundException()
       const actionCard = eligible ? await this.actions.propose(tx, session, raw) : undefined
       const response = { ...guidance, actionCard, threadId: id }
       const turns = await this.recentTurns(tx, id)
       signal?.throwIfAborted()
       await this.saveTurn(tx, thread, turns, safeQuestion, { ...response, answer: response.message }, response.intent)
       return response
-    })
+    }, true)
     if (eligible) await this.memory.remember(session, id, raw, signal).catch(() => undefined)
     return response
   }
@@ -190,15 +205,17 @@ export class CopilotThreadService {
 
   async assertScreenOwner(session: SessionContext, id: string) {
     const thread = await this.prisma.copilotThread.findUnique({ where: { id },
-      select: { userId: true, guestSessionId: true, rollingSummary: true } })
-    if (thread && (session.kind === 'user' ? thread.userId !== session.userId
-      : thread.userId !== null || thread.guestSessionId !== session.guestSessionId)) throw new NotFoundException()
+      select: { userId: true, guestSessionId: true, rollingSummary: true, linkedAudit: { select: { userId: true, guestSessionId: true } } } })
+    const owns = (row: { userId: string | null; guestSessionId: string | null }) => session.kind === 'user' ? row.userId === session.userId
+      : row.userId === null && row.guestSessionId === session.guestSessionId
+    if (thread && (!owns(thread) || (thread.linkedAudit && !owns(thread.linkedAudit)))) throw new NotFoundException()
+    if (await this.forensic.conversationClosed(session, id)) throw new NotFoundException()
     return thread
   }
 
   private async recentTurns(tx: Prisma.TransactionClient, id: string, session?: SessionContext): Promise<PreAuditTurn[]> {
     const messages = await tx.copilotMessage.findMany({
-      where: { threadId: id, ...(session && { thread: owner(session) }) }, orderBy, take: contextWindow,
+      where: { threadId: id, ...(session && { thread: threadOwner(session) }) }, orderBy, take: contextWindow,
     })
     return messages.reverse().map(message => ({ role: role(message), content: message.content }))
   }

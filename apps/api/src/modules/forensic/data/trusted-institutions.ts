@@ -159,9 +159,17 @@ const fallbackInstitutions = [
 const names = new Map(fallbackInstitutions.flatMap((entry) =>
   entry.aliases.map((alias) => [institutionKey(alias), entry] as const)))
 
+function registeredAlias(key: string) {
+  return names.get(key) ?? names.get(key.replace(/^(nganhang|vidientu|chungkhoan)/, ''))
+}
+
+export function registeredInstitutionName(name: string) {
+  return registeredAlias(institutionKey(name))?.aliases[0]
+}
+
 export function findInstitution(name: string, catalog: readonly CatalogInstitution[]) {
   const key = institutionKey(name)
-  const fallback = names.get(key) ?? names.get(key.replace(/^(nganhang|vidientu|chungkhoan)/, ''))
+  const fallback = registeredAlias(key)
   const exact = catalog.find((entry) => [entry.code, entry.name].some((value) => institutionKey(value) === key))
   const resolved = exact ?? (fallback && catalog.find((entry) =>
     [entry.code, entry.name].some((value) => names.get(institutionKey(value)) === fallback)

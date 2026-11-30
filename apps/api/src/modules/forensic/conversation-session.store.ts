@@ -57,4 +57,10 @@ export class ConversationSessionStore {
       throw new ServiceUnavailableException()
     })
   }
+
+  async isClosed(owner: SessionContext, id: string) {
+    return this.redis.isSessionClosed(sessionKey(owner, id)).catch(() => {
+      throw new ServiceUnavailableException()
+    })
+  }
 }

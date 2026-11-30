@@ -4,6 +4,7 @@ import sharp from 'sharp'
 import type { AiGatewayService } from '../ai-gateway/ai-gateway.service'
 import { validateFiles } from './file-guard'
 import { findLoanQuoteAmount, findLoanTerms, type LoanTerms } from './hard-rules.engine'
+import { registeredInstitutionName } from './data/trusted-institutions'
 import { inspectConditionalLoan } from './conditional-loan.parser'
 import { extractPdf } from './pdf-extractor'
 import { extractContractTermsFromText, findContractLenderHeaders, findContractLenderParty, normalizeContractText } from './contract-terms'
@@ -166,7 +167,7 @@ export async function extractAuditEvidence(
       return first && candidates.every(([value]) => value === first[0]) ? [[field, first[1]]] : []
     })))
     const contractParties = new Map([...contractSources.flatMap(findContractLenderParty), ...(transcript ? findContractLenderParty(safeTranscript) : [])]
-      .map(name => [normalizeContractText(name), name]))
+      .map(name => [registeredInstitutionName(name) ?? normalizeContractText(name), name]))
     const [contractParty] = contractParties.size === 1 ? contractParties.values() : []
     const visualSchedule = facts && groundVisualSchedule(facts, supportsQuote)
     const conditionalLoan = textLoan.spec ? textLoan : {

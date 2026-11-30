@@ -187,6 +187,7 @@ export class ForensicController {
   }
 
   @Post('audits/:id/chat')
+  @RateLimit('forensic')
   @HttpCode(200)
   async chat(
     @Req() request: FastifyRequest,
@@ -199,6 +200,7 @@ export class ForensicController {
   }
 
   @Post('audits/:id/chat/stream')
+  @RateLimit('forensic')
   @HttpCode(200)
   async chatStream(
     @Req() request: FastifyRequest,

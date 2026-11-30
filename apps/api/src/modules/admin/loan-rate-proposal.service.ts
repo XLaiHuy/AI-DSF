@@ -15,7 +15,7 @@ type Target = { id: string; productName: string; sourceUrl: string }
 const activeLoans = { isActive: true, productCategory: { in: [...LoanCategory.options] },
   rateType: { not: 'PROMO_THEN_FLOATING' } } satisfies Prisma.FinancialProductWhereInput
 const targetProjection = { id: true, productName: true, sourceUrl: true } as const
-const partialRateEvidence = /\b(?:tien gui|tiet kiem|qua han|lai phat|lai suat (?:co so|tham chieu|uu dai)|sau (?:thoi gian )?uu dai|lai(?: suat)? tha noi|bien do|\d+ thang dau|co dinh (?:den |trong )?\d+ thang)\b/u
+const partialRateEvidence = /\b(?:tien gui|tiet kiem|qua han|lai phat|lai suat (?:co so|tham chieu|uu dai)|sau (?:thoi gian )?uu dai|lai(?: suat)? tha noi|bien do|(?:thang|nam) dau|co dinh (?:den |trong )?\d+ (?:thang|nam)|tu (?:thang|nam) \d+ (?:dieu chinh|ap dung))\b/u
 
 function needsRateContext(proposal: Pick<LoanRateProposalInput, 'evidenceQuote' | 'diffSummaryJson'>) {
   return partialRateEvidence.test(normalizeVietnamese(proposal.evidenceQuote))
@@ -93,8 +93,11 @@ export class LoanRateProposalService {
       flags.add('ANOMALY_REVIEW_REQUIRED')
     }
     const evidenceQuote = maskPii(proposal.evidenceQuote, true)
-    const fingerprint = createHash('sha256').update(JSON.stringify([institution.code, source.href, evidenceQuote, rateRange, proposal.rateUnit])).digest('hex')
-    return { ...proposal, observedAt: proposal.observedAt ? observedDate(proposal.observedAt) : null,
+    const observedAt = proposal.observedAt ? observedDate(proposal.observedAt) : null
+    const fingerprint = createHash('sha256').update(JSON.stringify([institution.code, source.href, evidenceQuote, rateRange, proposal.rateUnit,
+      ...(observedAt ? [observedAt.toISOString()] : []),
+    ])).digest('hex')
+    return { ...proposal, observedAt,
       fingerprint, sourceUrl: source.href, evidenceQuote, rateRange, anomalyFlagsJson: [...flags],
       feeMentionsJson: proposal.feeMentionsJson.map(note => maskPii(note, true)),
       diffSummaryJson: proposal.diffSummaryJson.map(note => maskPii(note, true)) }
@@ -131,6 +134,7 @@ export class LoanRateProposalService {
         const observed = new Date(catalogRateDate(observedAt))
         const applied = await tx.financialProduct.updateMany({ where: {
           ...targetWhere, id: targetId, effectiveDate: { lte: observed },
+          OR: [{ rateValidUntil: null }, { rateValidUntil: { gte: observed } }],
           rateProposals: { none: { status: 'APPROVED', OR: [
             { observedAt: { gt: observedAt } }, { observedAt, id: { gt: prior.id } },
             { observedAt: null, createdAt: { gte: observedAt } },

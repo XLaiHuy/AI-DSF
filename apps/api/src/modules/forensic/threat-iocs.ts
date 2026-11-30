@@ -1,4 +1,5 @@
 import { normalizeVietnamese } from './data/trusted-institutions'
+import { labeledBankAccountNumbers } from '../../common/pii-masker'
 import { indicatorPhoneTokens, indicatorTextHosts, indicatorUrlHost, normalizeIndicatorPhone } from './hard-rules.engine'
 import type { extractAuditEvidence } from './forensic-extraction'
 
@@ -6,7 +7,6 @@ export type HardIocType = 'PHONE' | 'BANK_ACCOUNT' | 'DOMAIN' | 'CRYPTO_WALLET'
 export type ThreatIoc = { indicatorType: HardIocType; indicatorText: string }
 type ParsedQr = Awaited<ReturnType<typeof extractAuditEvidence>>['qrPayloads'][number]
 const wallet = /(?<![a-z0-9])(?:0x[a-f0-9]{40}|T[1-9A-HJ-NP-Za-km-z]{33}|[13][1-9A-HJ-NP-Za-km-z]{25,34}|bc1[ac-hj-np-z02-9]{11,71})(?![a-z0-9])/gi
-const account = /(?:stk|tk|số\s+tài\s+khoản|tài\s+khoản|account)\s*(?:số\s+)?[:=]?\s*(\d(?:[ .-]?\d){6,31})(?!\d)/giu
 
 export function canonicalIoc(type: string, value: string): string | undefined {
   const text = value.trim()
@@ -37,7 +37,7 @@ export function extractThreatIocs(text: string, qrs: readonly ParsedQr[] = []): 
     if (indicatorText) iocs.set(`${indicatorType}:${indicatorText}`, { indicatorType, indicatorText })
   }
   for (const phone of indicatorPhoneTokens(text)) add('PHONE', phone)
-  for (const [, number] of text.matchAll(account)) add('BANK_ACCOUNT', number)
+  for (const number of labeledBankAccountNumbers(text)) add('BANK_ACCOUNT', number)
   for (const host of indicatorTextHosts(text)) {
     if (!/\.(?:apk|pdf|png|jpg|jpeg|docx|zip)$/i.test(host)) add('DOMAIN', host)
   }

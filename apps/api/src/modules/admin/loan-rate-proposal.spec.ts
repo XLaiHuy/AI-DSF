@@ -41,7 +41,8 @@ describe('Loan rate proposal approval', () => {
     await expect(service.review(id, 'APPROVED', productId)).resolves.toMatchObject({ status: 'APPROVED', targetProductId: productId })
     expect(prisma.$transaction).toHaveBeenCalledOnce()
     expect(financialProduct.updateMany).toHaveBeenCalledWith({
-      where: expect.objectContaining({ id: productId, isActive: true, institution: expect.objectContaining({ code: 'BIDV' }) }),
+      where: expect.objectContaining({ id: productId, isActive: true, institution: expect.objectContaining({ code: 'BIDV' }),
+        OR: [{ rateValidUntil: null }, { rateValidUntil: { gte: new Date('2026-11-27') } }] }),
       data: expect.objectContaining({ nominalRateMin: '8.4', nominalRateMax: '9.6', sourceUrl: current.sourceUrl,
         effectiveDate: new Date('2026-11-27'), calcMethod: 'DECLINING_PRINCIPAL', interestBasis: 'ACTUAL_365' }),
     })
@@ -71,11 +72,24 @@ describe('Loan rate proposal approval', () => {
     expect(financialProduct.updateMany).not.toHaveBeenCalled()
   })
 
-  it.each(['Lãi suất tiền gửi tiết kiệm 5%/năm', 'Lãi suất ưu đãi 5%/năm trong 3 tháng đầu', 'Lãi suất tham chiếu cho vay 5%/năm'])
+  it.each(['Lãi suất tiền gửi tiết kiệm 5%/năm', 'Lãi suất ưu đãi 5%/năm trong 3 tháng đầu', 'Lãi suất tham chiếu cho vay 5%/năm',
+    'Lãi suất 6%/năm trong 2 năm đầu', 'Lãi suất 6%/năm trong hai năm đầu',
+    'Lãi suất 6%/năm, từ tháng 13 điều chỉnh theo quy định'])
     ('blocks a partial or non-loan interest rate even when submitted without flags: %s', async evidenceQuote => {
       const { service, proposal, financialProduct } = fixture()
       proposal.findUnique.mockResolvedValue({ ...current, evidenceQuote })
       await expect(service.review(id, 'APPROVED', productId)).rejects.toMatchObject({ status: 400 })
       expect(financialProduct.updateMany).not.toHaveBeenCalled()
     })
+
+  it('keeps a new observation of previously seen evidence distinct from a repeated import', async () => {
+    const { service, proposal } = fixture()
+    const evidence = { institutionCode: current.institutionCode, sourceUrl: current.sourceUrl, evidenceQuote: 'Lãi suất 8%/năm',
+      rateUnit: 'YEAR' as const, rateRange: { minPct: '8', maxPct: '8' }, feeMentionsJson: [], diffSummaryJson: [], anomalyFlagsJson: [] }
+    const first = { ...evidence, observedAt: '2026-11-27T00:00:00Z' }
+    await service.submit([first, { ...evidence, observedAt: '2026-11-29T00:00:00Z' }, first])
+    const [earlier, later, duplicate] = proposal.createMany.mock.calls[0][0].data
+    expect(later.fingerprint).not.toBe(earlier.fingerprint)
+    expect(duplicate.fingerprint).toBe(earlier.fingerprint)
+  })
 })

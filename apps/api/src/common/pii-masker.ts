@@ -11,6 +11,11 @@ const landline = new RegExp(String.raw`(?<![\d+])(?:(?:\+84|0084)[ .-]?2|0[ .-]?
 const bracketedLandline = new RegExp(String.raw`\((02\d{1,2})\)([ .-]?\d(?:[ .-]?\d){6,7})(?![ .-]?\d|${currency})`, 'giu')
 const groupedIdentity = new RegExp(String.raw`(?<!\d[ -]?)(?=\d+[ -]\d)(?:\d(?:[ -]?\d){15}|\d(?:[ -]?\d){11})(?![ .-]?\d|${currency})`, 'giu')
 const longIdentifier = new RegExp(String.raw`(?<!\d)\d{10,23}(?!\d|${currency})`, 'giu')
+const labeledBankAccount = /((?<!\p{L})(?:STK|TK|số\s+tài\s+khoản|tài\s+khoản(?:\s+ngân\s+hàng)?|account)\s*(?:số\s+)?[:=#]?\s*)(\d(?:[ .-]?\d){6,31})(?![ .-]?\d)/giu
+
+export function labeledBankAccountNumbers(text: string) {
+  return Array.from(text.matchAll(labeledBankAccount), match => match[2])
+}
 
 export function maskPii(text: string, fullyRedact = false): string {
   const mask = (account: string) => fullyRedact ? '[ĐÃ CHE]' : maskAccount(account.replace(/[ .-]/g, ''))
@@ -19,7 +24,8 @@ export function maskPii(text: string, fullyRedact = false): string {
     .replace(/([\p{L}\p{N}._%+'-]+)@([\p{L}\p{N}.-]+\.[\p{L}]{2,})/gu,
       (_match, local: string, domain: string) => fullyRedact ? '[ĐÃ CHE]' : Array.from(local)[0] + '***@' + domain)
     .replace(verificationCode, (_match, label: string) => label + (fullyRedact ? '[ĐÃ CHE]' : '***'))
-    .replace(/((?:CCCD|CMND|căn\s+cước(?:\s+công\s+dân)?|STK|số\s+tài\s+khoản|tài\s+khoản(?:\s+ngân\s+hàng)?)\s*[:#]?\s*)(\d(?:[ .-]?\d){7,22})(?!\d)/giu,
+    .replace(labeledBankAccount, (_match, label: string, digits: string) => label + mask(digits))
+    .replace(/((?:CCCD|CMND|căn\s+cước(?:\s+công\s+dân)?)\s*[:#]?\s*)(\d(?:[ .-]?\d){7,22})(?!\d)/giu,
       (_match, label: string, digits: string) => label + mask(digits))
     .replace(/((?:STK|số\s+tài\s+khoản|tài\s+khoản)\s*[:#]?\s*)([a-z]{1,8}\d{5,24})(?![\da-z])/giu,
       (_match, label: string, account: string) => label + mask(account))

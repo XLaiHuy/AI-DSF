@@ -379,6 +379,18 @@ describe('Vision image preparation', () => {
     expect(evidence.contractParty).toBeUndefined()
   })
 
+  it('treats registered aliases in pasted text and OCR as the same lender', async () => {
+    const ai = new AiGatewayService(new ConfigService())
+    vi.spyOn(ai, 'classifyForensicIntent').mockResolvedValue(null)
+    vi.spyOn(ai, 'generateWithProvider').mockResolvedValue({ provider: 'fixture', output: {
+      documentTranscript: 'Bên cho vay: Ngân hàng TMCP Đầu tư và Phát triển Việt Nam', redFlagPhrases: [], upfrontFees: [],
+    } } as never)
+    const file = makePdf('1 0 0 rg 10 20 90 60 re f')
+    const evidence = await extractAuditEvidence(ai, { rawText: 'Bên cho vay: BIDV' }, [{ buffer: file }], 20, 25)
+    expect(evidence.contractPartyConflict).toBe(false)
+    expect(evidence.contractParty).toBeDefined()
+  })
+
   it('skips short text, parsed contracts and decoded text QR without marking degraded', async () => {
     const ai = new AiGatewayService(new ConfigService())
     const classify = vi.spyOn(ai, 'classifyForensicIntent').mockResolvedValue(null)

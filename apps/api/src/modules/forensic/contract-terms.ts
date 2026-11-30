@@ -6,7 +6,7 @@ type Evidence<T> = { value: T; evidenceQuote: string }
 const fold = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/đ/g, 'd')
 const maximumQuote = 1200
 const feeHeading = /\bphi\s+(?:tat toan(?: truoc han)?|tra no truoc han)\b/u
-const unsupportedFeeBasis = /\b(?:goc ban dau|khoan vay ban dau|so tien vay ban dau|tong (?:so tien|du no))\b/u
+const unsupportedFeeBasis = /\b(?:goc ban dau|khoan vay ban dau|so tien vay ban dau|(?:so tien|goc) giai ngan|tong (?:so tien|du no))\b/u
 const annualUnit = /^(?:\s*\/\s*|\s*(?:moi |mot |theo ))nam\b/u
 const monthlyUnit = /^(?:\s*\/\s*|\s*(?:moi |mot |theo ))thang\b/u
 const percent = /(\d{1,3}(?:[.,]\d{1,4})?)\s*%/gu
@@ -19,14 +19,14 @@ export function hasTiedPersonalInsurance(plain: string) {
     const before = plain.slice(0, product.index)
     const after = plain.slice(product.index + product[0].length)
     const obligation = /\b(?:phai|can phai|bat buoc(?:\s+phai)?|yeu cau(?:\s+phai)?)\s+(?:mua|tham gia|dong phi)\s+(?:(?:them|kem|goi|hop dong|san pham|\d+)\s+){0,3}$/u.exec(before)
-    if ((obligation && !/\bkhong\s+(?:nhat thiet\s+)?$/u.test(before.slice(0, obligation.index)))
+    if ((obligation && !/\bkhong\s+(?:(?:nhat thiet|co nghia vu|can thiet)\s+)?$/u.test(before.slice(0, obligation.index)))
       || /^\s*(?:la\s+)?(?:bat buoc|dieu kien giai ngan)\b/u.test(after)) return true
   }
   return false
 }
 
 function clauses(text: string) {
-  return text.normalize('NFC').split(/(?<!\r)\r?\n+(?![ \t]*\d)|(?<=[;!?])\s*|(?<=\.)\s+(?=\p{Lu})|,\s+(?=(?:ngày giải ngân|ngày trả nợ|lãi suất|phí tất toán|phí trả nợ))/iu).flatMap(part => {
+  return text.normalize('NFC').split(/(?<!\r)\r?\n+(?![ \t]*\d{1,4}[./-]\d{1,2}[./-]\d{1,4}\b)|(?<=[;!?])\s*|(?<=\.)\s+(?=\p{Lu})|,\s+(?=(?:ngày giải ngân|ngày trả nợ|lãi suất|phí tất toán|phí trả nợ))/iu).flatMap(part => {
     const clean = part.trim()
     if (!clean || clean.length <= maximumQuote) return clean ? [clean] : []
     return Array.from({ length: Math.ceil(clean.length / 900) }, (_, index) => clean.slice(index * 900, index * 900 + maximumQuote))
@@ -34,7 +34,7 @@ function clauses(text: string) {
 }
 
 export function findContractLenderParty(text: string) {
-  const parties = clauses(text).flatMap(part => {
+  const parties = text.split(/\r?\n/u).flatMap(clauses).flatMap(part => {
     const name = /^bên cho (?:vay|mượn)(?:\s*\([^)]{1,32}\))?\s*(?::\s*|là\s+)([^,;]{1,200})/iu.exec(part)?.[1].trim()
     return name ? [name.replace(/[.!]$/u, '')] : []
   })
@@ -117,6 +117,10 @@ function feeTiers(text: string) {
   const matches = [...folded.matchAll(tierPattern)]
   let expected = 1
   if (matches.length < 2) return
+  if (matches.some((item, index) => {
+    const suffix = folded.slice(item.index + item[0].length, matches[index + 1]?.index)
+    return annualUnit.test(suffix) || monthlyUnit.test(suffix)
+  })) return
   const tiers = matches.map(item => {
     const isYear = (item[2] ?? item[3]) === 'nam'
     const low = item[1] ? 1 : Number(item[4])

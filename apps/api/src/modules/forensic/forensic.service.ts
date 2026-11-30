@@ -157,6 +157,10 @@ export class ForensicService {
     await this.conversations?.remove(session, id)
   }
 
+  async conversationClosed(session: SessionContext, id: string) {
+    return await this.conversations?.isClosed(session, id) ?? false
+  }
+
   private async loadInstitutions() {
     const cached = this.institutionCache
     if (cached && cached.expiresAt > Date.now()) return cached.rows

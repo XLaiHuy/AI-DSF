@@ -15,18 +15,19 @@ export function proposeCopilotAction(raw: string): CopilotActionCard | undefined
   const inspection = inspectForensicInput(raw)
   const gate = modalityGate(raw)
   if (!gate.canWrite || inspection.refuseDirect || inspection.hasIndirectInjection || inspection.strippedControlSpans) return
-  const plain = normalizeVietnamese(raw)
+  const actionText = splitModalityClauses(raw).filter(clause => !modalityGate(clause).isNegated).join(', ')
+  const plain = normalizeVietnamese(actionText)
   const token = () => ({ confirmationToken: randomBytes(32).toString('base64url') })
   if (/\b(?:luu|ghi lai|them|ghi vao)\b.{0,60}\b(?:so vay|khoan vay|khoan no)\b/.test(plain)) {
     if (!gate.canRecordExistingDebt) return
-    const { amount, term } = copilotAmounts(raw.replace(/(?:^|(?<=\s))đang\s+nợ(?=\s)/giu, 'dư nợ còn lại'), 'REFINANCE', {})
-    const { rate, exitFee } = copilotRefinanceRates(raw)
-    const purpose = copilotLoanUseCase(raw)
-    const { includeBanks } = copilotBankCodes(raw)
+    const { amount, term } = copilotAmounts(actionText.replace(/(?:^|(?<=\s))đang\s+nợ(?=\s)/giu, 'dư nợ còn lại'), 'REFINANCE', {})
+    const { rate, exitFee } = copilotRefinanceRates(actionText)
+    const purpose = copilotLoanUseCase(actionText)
+    const { includeBanks } = copilotBankCodes(actionText)
     const bank = includeBanks.length === 1 ? catalogInstitutions.find(item => item.code === includeBanks[0]) : undefined
     return CopilotActionCardSchema.safeParse({
       kind: 'ADD_LOAN_ACCOUNT', ...token(), values: {
-        label: copilotLoanGoal(raw) ?? 'Khoản vay đang trả', institutionName: bank?.name,
+        label: copilotLoanGoal(actionText) ?? 'Khoản vay đang trả', institutionName: bank?.name,
         loanCategory: purpose ? loanUseCaseCategory[purpose] : /\bthe chap\b/.test(plain) ? 'SECURED_LOAN' : 'UNSECURED_LOAN',
         remainingPrincipalVnd: amount, remainingTermMonths: term, annualRatePct: rate, rateType: 'FIXED',
         calcMethod: /\blai phang\b/.test(plain) ? 'FLAT_RATE' : /\bgoc (?:tra )?deu\b/.test(plain) ? 'DECLINING_PRINCIPAL' : 'REDUCING_BALANCE',
@@ -35,20 +36,20 @@ export function proposeCopilotAction(raw: string): CopilotActionCard | undefined
     }).data
   }
   if (/\b(?:luu|ghi lai|them|ghi vao)\b.{0,60}\b(?:muc tieu|so muc tieu)\b/.test(plain)) {
-    const { target, initial, ambiguous } = copilotGoalAmounts(raw)
+    const { target, initial, ambiguous } = copilotGoalAmounts(actionText)
     if (!target || ambiguous) return
-    const purpose = copilotLoanUseCase(raw)
+    const purpose = copilotLoanUseCase(actionText)
     const goalType = purpose === 'HOME_MORTGAGE' ? 'HOME' : purpose === 'AUTO_LOAN' ? 'AUTO'
       : purpose === 'HOME_RENOVATION' ? 'HOME_RENOVATION' : purpose === 'BUSINESS_WORKING_CAPITAL' ? 'BUSINESS'
         : purpose === 'EDUCATION_STUDY' ? 'EDUCATION' : /\bquy du phong\b/.test(plain) ? 'EMERGENCY' : 'CUSTOM'
     const goalTitles = { HOME: 'Mua nhà', AUTO: 'Mua xe', HOME_RENOVATION: 'Sửa nhà', BUSINESS: 'Vốn kinh doanh',
       EDUCATION: 'Chi phí học tập', EMERGENCY: 'Quỹ dự phòng', CUSTOM: 'Mục tiêu tích lũy' }
     return CopilotActionCardSchema.safeParse({ kind: 'ADD_FINANCIAL_GOAL', ...token(), values: {
-      title: goalTitles[goalType], goalType, targetAmountVnd: target, currentSavedVnd: initial, targetMonths: copilotTerm(raw),
+      title: goalTitles[goalType], goalType, targetAmountVnd: target, currentSavedVnd: initial, targetMonths: copilotTerm(actionText),
     } }).data
   }
   if (gate.isProspective || !/\b(?:luu|cap nhat|ghi lai)\b.{0,60}\bho so\b/.test(plain)) return
-  const profile = copilotProfileAmounts(splitModalityClauses(raw).filter(clause => !modalityGate(clause).isNegated).join(', '))
+  const profile = copilotProfileAmounts(actionText)
   const values = Object.fromEntries(Object.entries(profile).filter(([, value]) => value != null))
   if (!Object.keys(values).length) return
   return CopilotActionCardSchema.parse({ kind: 'UPDATE_PROFILE', values, ...token() })

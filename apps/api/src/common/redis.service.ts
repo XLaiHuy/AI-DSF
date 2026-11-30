@@ -141,6 +141,10 @@ export class RedisService implements OnModuleDestroy {
     return true
   }
 
+  async isSessionClosed(key: string) {
+    return Boolean(await this.get(key + ':closed'))
+  }
+
   async closeSession(key: string, ttl: number) {
     const closed = key + ':closed'
     if (this.client) {

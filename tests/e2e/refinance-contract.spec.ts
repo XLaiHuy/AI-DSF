@@ -41,3 +41,19 @@ for (const width of [1280, 390, 360, 320]) {
     expect(errors).toEqual([])
   })
 }
+
+test('Khoản vay có đổi lãi yêu cầu nhập lãi hiện tại và thời gian ưu đãi còn lại', async ({ page }) => {
+  const auditId = '33333333-3333-4333-8333-333333333333'
+  await page.setViewportSize({ width: 360, height: 844 })
+  await page.route(`**/survey/refinance/from-audit/${auditId}`, route => route.fulfill({ json: {
+    sourceAuditId: auditId, claimedEntityName: 'Ngân hàng mẫu', referenceAprPct: '14', rateIsEstimate: true,
+    requiresCurrentTerms: true, remainingPrincipalVnd: '30000000', remainingTermMonths: 12,
+    currentAnnualRatePct: '6', currentCalcMethod: 'REDUCING_BALANCE', earlySettlementFeePct: '1',
+    currentLaterRate: { afterMonths: 2, annualRatePct: '24' }, missingFields: ['remainingPrincipalVnd', 'remainingTermMonths'],
+  } }))
+  await page.goto('/survey?mode=refinance&auditId=' + auditId)
+  await expect(page.getByText('Đã nạp hợp đồng từ Giám định')).toBeVisible()
+  await expect(page.getByLabel('Lãi suất hiện tại (%/năm)')).toHaveValue('')
+  await expect(page.getByText(/hợp đồng ghi.*24%/i)).toBeVisible()
+  await expect(page.getByText(/mức phí.*đang áp dụng/i)).toHaveCount(0)
+})

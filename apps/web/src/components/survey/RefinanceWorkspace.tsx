@@ -75,10 +75,12 @@ export function RefinanceWorkspace({ sourceAuditId, restored, review }: {
           setLoaded(contract)
           const missing = new Set(contract.missingFields)
           setForm({ ...refinanceDraft(contract),
-            principal: missing.has('remainingPrincipalVnd') ? '' : contract.remainingPrincipalVnd ?? '',
-            months: missing.has('remainingTermMonths') ? '' : contract.remainingTermMonths?.toString() ?? '',
-            rate: missing.has('annualRatePct') ? '' : contract.currentAnnualRatePct ?? '',
-            exitFee: contract.earlySettlementFeePct ?? '' })
+            principal: contract.requiresCurrentTerms || missing.has('remainingPrincipalVnd') ? '' : contract.remainingPrincipalVnd ?? '',
+            months: contract.requiresCurrentTerms || missing.has('remainingTermMonths') ? '' : contract.remainingTermMonths?.toString() ?? '',
+            rate: contract.requiresCurrentTerms || missing.has('annualRatePct') ? '' : contract.currentAnnualRatePct ?? '',
+            exitFee: contract.requiresCurrentTerms ? '' : contract.earlySettlementFeePct ?? '',
+            ...(contract.requiresCurrentTerms && { promoMonths: '', postPromoRate: '' }),
+          })
         }).catch(failure => {
           if (!controller.signal.aborted) setError(requestError(failure, 'Chưa nạp được hợp đồng từ Giám định.'))
         }).finally(() => { if (!controller.signal.aborted) setLoading(false) })
@@ -127,7 +129,10 @@ export function RefinanceWorkspace({ sourceAuditId, restored, review }: {
       </p>
       <p className="mt-2">{reviewRequired ? 'Nhập thông tin hiện tại theo sao kê hoặc xác nhận của bên cho vay.' :
         'Số tiền và kỳ hạn lấy từ hợp đồng. Kiểm tra dư nợ, số tháng còn lại và phí tất toán trước khi dùng kết quả.'}</p>
-      {loaded?.currentLaterRate && <p className="mt-2">Cập nhật số tháng còn hưởng ưu đãi theo sao kê. Bỏ mốc đổi lãi nếu ưu đãi đã kết thúc.</p>}
+      {loaded?.currentLaterRate && <p className="mt-2">
+        Hợp đồng ghi ưu đãi {loaded.currentLaterRate.afterMonths} tháng, sau đó {percent(loaded.currentLaterRate.annualRatePct)}.
+        Nhập mốc đổi lãi nếu ưu đãi còn hiệu lực.
+      </p>}
       {loaded?.earlySettlementFeeTiers && <ContractFeeTiers tiers={loaded.earlySettlementFeeTiers} />}
       <ContractMissingFields fields={(source.missingFields ?? []).filter(field =>
         ['remainingPrincipalVnd', 'remainingTermMonths', 'annualRatePct', 'earlySettlementFeePct', 'interestBasis', 'calcMethod'].includes(field))} />
