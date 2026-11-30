@@ -103,7 +103,7 @@ export async function* requestTextStream(route: ModelRoute, key: string, system:
   const result = streamText({
     model: adapters[route.provider](key, route.modelId),
     ...promptOptions(route, system, input),
-    maxRetries: 0, maxOutputTokens: 256, abortSignal: signal,
+    maxRetries: 0, maxOutputTokens: 512, abortSignal: signal,
     providerOptions: thinkingOptions(route, thinkingLevel),
     onFinish: ({ totalUsage }) => observeUsage?.(summarizeUsage(totalUsage)),
     // The gateway handles provider failures without logging untrusted output or request details.

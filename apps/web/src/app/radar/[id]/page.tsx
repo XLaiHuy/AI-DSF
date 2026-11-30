@@ -45,10 +45,16 @@ export default function RadarArticlePage() {
   const { id } = useParams<{ id: string }>()
   const search = useSearchParams()
   const isAlert = search.get('kind') === 'alert'
-  const [result, setResult] = useState<{ key: string; analysis: Analysis } | null>(null)
-  const [analysisError, setAnalysisError] = useState('')
-  const [analyzing, setAnalyzing] = useState(false)
+  const [analysisState, setAnalysisState] = useState<{
+    key: string
+    activeMode: 'GENERAL' | 'PERSONALIZED' | null
+    results: Partial<Record<'GENERAL' | 'PERSONALIZED', Analysis>>
+    unavailableMode: 'GENERAL' | 'PERSONALIZED' | null
+    error: string
+  }>({ key: '', activeMode: null, results: {}, unavailableMode: null, error: '' })
+  const [analyzingMode, setAnalyzingMode] = useState<'GENERAL' | 'PERSONALIZED' | null>(null)
   const activeAnalysis = useRef(false)
+  const analyzing = analyzingMode !== null
   const article = useQuery({ ...radarArticleQuery(id), enabled: !isAlert })
   const alert = useQuery({ queryKey: ['radar-alert', id], queryFn: () => apiClient.get<AlertDetail>(`/radar/alerts/${encodeURIComponent(id)}`), enabled: isAlert })
   const session = useQuery(sessionQuery)
@@ -61,7 +67,10 @@ export default function RadarArticlePage() {
   const modeLoading = Boolean(userId && (profile.isPending || (loans.fetchStatus === 'fetching' && loans.isPending)))
   const canPersonalize = Boolean(userId && (profile.data?.profile || loans.data?.loans.length))
   const key = `${id}:${userId ?? 'guest'}`
-  const analysis = result?.key === key ? result.analysis : null
+  const scopedState = analysisState.key === key ? analysisState : null
+  const analysis = scopedState?.activeMode ? scopedState.results[scopedState.activeMode] ?? null : null
+  const analysisError = scopedState?.error ?? ''
+  const unavailableMode = scopedState?.unavailableMode ?? null
   const saved = useSyncExternalStore(subscribeReading, () => getSavedArticles().some(item => item.id === id), unsaved)
   const openCopilot = useCopilotTrigger()
   useEffect(() => {
@@ -72,13 +81,37 @@ export default function RadarArticlePage() {
   async function analyze(mode: 'GENERAL' | 'PERSONALIZED') {
     if (activeAnalysis.current) return
     activeAnalysis.current = true
-    setAnalyzing(true)
-    setAnalysisError('')
-    try { setResult({ key, analysis: await apiClient.post<Analysis>(`/radar/articles/${encodeURIComponent(id)}/analyze`, { mode }) }) }
-    catch (error) { setAnalysisError(error instanceof ApiError ? error.message : 'Phân tích chưa khả dụng.') }
-    finally {
+    setAnalyzingMode(mode)
+    setAnalysisState((prev) => ({
+      ...(prev.key === key ? prev : { key, activeMode: null, results: {}, unavailableMode: null }),
+      key,
+      error: '',
+    }))
+    try {
+      const response = await apiClient.post<Analysis>(`/radar/articles/${encodeURIComponent(id)}/analyze`, { mode })
+      setAnalysisState((prev) => {
+        const base = prev.key === key ? prev : { key, activeMode: null, results: {}, unavailableMode: null, error: '' }
+        if (response.unavailable) {
+          return { ...base, unavailableMode: mode, error: '' }
+        }
+        return {
+          key,
+          activeMode: mode,
+          results: { ...base.results, [mode]: response },
+          unavailableMode: base.unavailableMode === mode ? null : base.unavailableMode,
+          error: '',
+        }
+      })
+    } catch (error) {
+      const message = error instanceof ApiError ? error.message : 'Phân tích chưa khả dụng.'
+      setAnalysisState((prev) => ({
+        ...(prev.key === key ? prev : { key, activeMode: null, results: {}, unavailableMode: null }),
+        key,
+        error: message,
+      }))
+    } finally {
       activeAnalysis.current = false
-      setAnalyzing(false)
+      setAnalyzingMode(null)
     }
   }
 
@@ -127,6 +160,9 @@ export default function RadarArticlePage() {
       : 'Đối chiếu các thay đổi được công bố với điều khoản đang áp dụng cho bạn.',
   ]
   const suggestedRateDelta = analysis ? analysis.suggestedRateDelta : data.analysis?.suggestedRateDelta ?? null
+  const displayedMode = analysis
+    ? (analysis.mode === 'PERSONALIZED' ? 'PERSONALIZED' : 'GENERAL')
+    : (assessmentText || facts.length ? (data.analysis?.mode === 'PERSONALIZED' ? 'PERSONALIZED' : 'GENERAL') : null)
   return <div className="radar-detail editorial-detail">
     <Link href="/radar" className="detail-back"><ArrowLeft size={15} aria-hidden="true"/> Tất cả tin và cảnh báo</Link>
     <header className="detail-header">
@@ -163,14 +199,25 @@ export default function RadarArticlePage() {
       </div>
       <p className="detail-intro">Tóm tắt nhanh tác động từ bài báo. Mở nguồn gốc bên trên để xem toàn văn.</p>
       <div className="analysis-actions">
-        <Button onClick={() => void analyze(canPersonalize ? 'PERSONALIZED' : 'GENERAL')} disabled={analyzing || modeLoading || session.isPending}>
-          <Sparkles size={15} aria-hidden="true"/> {analyzing ? 'Đang phân tích…' : 'Phân tích tác động với tôi'}
+        <Button
+          variant={displayedMode === 'GENERAL' && canPersonalize ? 'outline' : undefined}
+          aria-pressed={canPersonalize ? displayedMode === 'PERSONALIZED' : displayedMode === 'GENERAL'}
+          onClick={() => void analyze(canPersonalize ? 'PERSONALIZED' : 'GENERAL')}
+          disabled={analyzing || modeLoading || session.isPending}
+        >
+          <Sparkles size={15} aria-hidden="true"/> {analyzingMode === (canPersonalize ? 'PERSONALIZED' : 'GENERAL') ? 'Đang phân tích…' : 'Phân tích tác động với tôi'}
         </Button>
-        {canPersonalize && <Button variant="ghost" onClick={() => void analyze('GENERAL')} disabled={analyzing}>Xem bản tổng quát</Button>}
+        {canPersonalize && <Button
+          variant={displayedMode === 'GENERAL' ? 'secondary' : 'ghost'}
+          aria-pressed={displayedMode === 'GENERAL'}
+          onClick={() => void analyze('GENERAL')}
+          disabled={analyzing}
+        >{analyzingMode === 'GENERAL' ? 'Đang phân tích bản tổng quát…' : 'Xem bản tổng quát'}</Button>}
       </div>
       {!canPersonalize && !modeLoading && <p className="detail-muted"><Link className="underline" href="/profile">Thêm khoản vay hoặc mục tiêu trong hồ sơ</Link> để xem tác động riêng.</p>}
+      {displayedMode && <p className="detail-muted text-xs font-medium">{displayedMode === 'PERSONALIZED' ? 'Đang xem: Bản cá nhân hóa theo hồ sơ' : 'Đang xem: Bản tổng quát'}</p>}
       {analysisError && <p role="alert" className="detail-error">{analysisError}</p>}
-      {analysis?.unavailable && <p role="status" className="detail-muted">AI hiện chưa khả dụng; không tạo nhận định thay thế.</p>}
+      {unavailableMode && <p role="status" className="detail-muted">{unavailableMode === 'GENERAL' ? 'AI hiện chưa khả dụng cho bản tổng quát; không tạo nhận định thay thế.' : 'AI hiện chưa khả dụng; không tạo nhận định thay thế.'}</p>}
       {facts.length > 0 && <section className="analysis-copy"><h3>Chuyện gì đang xảy ra?</h3><ul>{facts.map((fact, i) => <li key={i}>{fact}</li>)}</ul></section>}
       {assessmentText && <section className="analysis-copy assessment-copy"><h3>Ảnh hưởng gì tới bạn?</h3><p>{assessmentText}</p></section>}
       {Boolean(actionItems?.length) && <section className="analysis-copy"><h3>Việc nên làm ngay</h3><ul>{actionItems?.map((item, i) => <li key={i}>{item}</li>)}</ul></section>}

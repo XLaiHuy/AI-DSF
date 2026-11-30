@@ -2,6 +2,8 @@ import { BlockList, isIP } from 'node:net'
 import { lookup } from 'node:dns/promises'
 import { request as httpRequest } from 'node:http'
 import { request as httpsRequest } from 'node:https'
+import type { Transform } from 'node:stream'
+import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib'
 import type { ThreatIndicatorInput } from '@fincopilot/shared-types'
 import { normalizeVietnamese } from '../forensic/data/trusted-institutions'
 import { matchIndicator } from '../forensic/hard-rules.engine'
@@ -85,6 +87,61 @@ export async function resolvePublicTarget(url: URL, resolve: ResolveAddresses = 
   return addresses.find(({ family }) => family === 4) ?? addresses[0]
 }
 
+type DestroyableStream = NodeJS.ReadableStream & { destroy: (error?: Error) => unknown }
+
+export function readDecodedTextStream(response: DestroyableStream, encodingHeader?: string | string[]): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const rawHeader = Array.isArray(encodingHeader) ? encodingHeader[0] : encodingHeader
+    const encoding = (rawHeader ?? '').split(',')[0].trim().toLowerCase()
+    const decoder: Transform | null = encoding === 'gzip' || encoding === 'x-gzip'
+      ? createGunzip()
+      : encoding === 'br'
+        ? createBrotliDecompress()
+        : encoding === 'deflate'
+          ? createInflate()
+          : null
+    let settled = false
+    const fail = (error: Error) => {
+      if (settled) return
+      settled = true
+      reject(error)
+    }
+    response.on('error', fail)
+    let rawBytes = 0
+    if (decoder) {
+      response.on('data', (chunk: Buffer) => {
+        rawBytes += chunk.length
+        if (rawBytes > 1_000_000) {
+          const limitError = new Error('Nội dung nguồn vượt quá giới hạn.')
+          decoder.destroy(limitError)
+          response.destroy(limitError)
+        }
+      })
+      decoder.on('error', (error) => {
+        response.destroy()
+        fail(error)
+      })
+    }
+    const source: NodeJS.ReadableStream = decoder ? response.pipe(decoder) : response
+    const chunks: Buffer[] = []
+    let decodedBytes = 0
+    const maxDecodedBytes = decoder ? 1_500_000 : 1_000_000
+    source.on('data', (chunk: Buffer) => {
+      decodedBytes += chunk.length
+      if (decodedBytes > maxDecodedBytes) {
+        const limitError = new Error('Nội dung nguồn vượt quá giới hạn.')
+        decoder?.destroy(limitError)
+        response.destroy(limitError)
+      } else chunks.push(chunk)
+    })
+    source.on('end', () => {
+      if (settled) return
+      settled = true
+      resolve(Buffer.concat(chunks).toString('utf8'))
+    })
+  })
+}
+
 export async function fetchPublicDocument(raw: string, options: { timeoutMs?: number; method?: 'HEAD' | 'GET' } = {}) {
   let url = new URL(raw)
   const signal = AbortSignal.timeout(options.timeoutMs ?? 10_000)
@@ -102,6 +159,7 @@ export async function fetchPublicDocument(raw: string, options: { timeoutMs?: nu
         lookup: (_host, _options, callback) => callback(null, address, family),
         headers: {
           accept: 'text/html,application/xhtml+xml,application/rss+xml,application/atom+xml,application/xml,text/xml,text/plain',
+          'accept-encoding': 'gzip, deflate, br',
           'accept-language': 'vi-VN,vi;q=0.9',
           'user-agent': 'Mozilla/5.0 (compatible; FinCopilotThreatReview/1.0)',
         },
@@ -124,14 +182,7 @@ export async function fetchPublicDocument(raw: string, options: { timeoutMs?: nu
           reject(new Error('Nguồn không trả về nội dung văn bản hợp lệ.'))
           return
         }
-        const chunks: Buffer[] = []
-        let bytes = 0
-        response.on('data', (chunk: Buffer) => {
-          bytes += chunk.length
-          if (bytes > 1_000_000) response.destroy(new Error('Nội dung nguồn vượt quá giới hạn.'))
-          else chunks.push(chunk)
-        })
-        response.on('end', () => resolve({ text: Buffer.concat(chunks).toString('utf8') }))
+        void readDecodedTextStream(response, response.headers['content-encoding']).then((text) => resolve({ text }), reject)
       })
       request.on('error', reject)
       request.end()

@@ -11,7 +11,7 @@ vi.mock('./ai-provider', () => ({
   requestObject: vi.fn(),
   requestTextStream: vi.fn(),
   failureStatus: (error: unknown) =>
-    error instanceof Error && (error.message === 'http_401' || error.message === 'http_403') ? error.message : 'http_429',
+    error instanceof Error && (error.message === 'http_401' || error.message === 'http_403' || error.message === 'timeout') ? error.message : 'http_429',
 }))
 vi.mock('./forensic-intent.adapter', () => ({ requestForensicIntent: vi.fn() }))
 
@@ -231,5 +231,29 @@ describe('AI gateway', () => {
       await service.generateWithProvider(task, AI_TASK_SCHEMAS[task], payload)
       expect(mockedRequest.mock.calls.map(([route]) => route.provider)).toEqual(['openai', 'google', 'google'])
     }
+  })
+
+  it('requires three consecutive timeouts before opening the circuit and resets on success', async () => {
+    const service = gateway({ OPENAI_API_KEY: 'fixture', GOOGLE_GENERATIVE_AI_API_KEY: 'fixture' })
+    mockedRequest.mockRejectedValueOnce(new Error('timeout')).mockResolvedValueOnce(sample)
+    await service.generateWithProvider(task, AI_TASK_SCHEMAS[task], payload)
+    // Single timeout must NOT trip global circuit for openai; a subsequent success resets the counter.
+    mockedRequest.mockResolvedValueOnce(sample)
+    await service.generateWithProvider(task, AI_TASK_SCHEMAS[task], payload)
+    expect(mockedRequest.mock.calls.map(([route]) => route.provider)).toEqual(['openai', 'google', 'openai'])
+
+    mockedRequest.mockReset()
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      mockedRequest.mockRejectedValueOnce(new Error('timeout')).mockResolvedValueOnce(sample)
+      await service.generateWithProvider(task, AI_TASK_SCHEMAS[task], payload)
+    }
+    mockedRequest.mockResolvedValueOnce(sample)
+    await service.generateWithProvider(task, AI_TASK_SCHEMAS[task], payload)
+    expect(mockedRequest.mock.calls.map(([route]) => route.provider)).toEqual([
+      'openai', 'google',
+      'openai', 'google',
+      'openai', 'google',
+      'google',
+    ])
   })
 })

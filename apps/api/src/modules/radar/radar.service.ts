@@ -20,7 +20,7 @@ import { backfillThreatTaxonomy } from '../forensic/threat-taxonomy'
 import { invalidateThreatTrends, readThreatTrends, threatTrendCacheKey } from './threat-trends'
 
 import { relevantArticleWhere, relevantHeadline } from './legal-feed'
-import { cleanArticleSummary, decodeArticleEntities, extractArticleMetaSummary, looksEnglishAnalysis, redactArticlePii } from './radar-article-insight'
+import { cleanArticleSummary, decodeArticleEntities, extractArticleExcerpt, extractArticleMetaSummary, looksEnglishAnalysis, redactArticlePii } from './radar-article-insight'
 
 const categoryKeywords: Record<string, string[]> = {
   INTEREST_RATE: ['lãi suất', 'lãi vay', 'lãi suất huy động', 'rate'],
@@ -34,8 +34,27 @@ const categoryKeywords: Record<string, string[]> = {
 
 type FeedEntry = { title: string; url: string; publishedAt: Date | null; description: string; imageUrl: string | null }
 type ImpactArticle = Prisma.MarketArticleGetPayload<{ include: { sources: { include: { source: true } } } }>
-type ImpactLoan = { loanCategory: string; rateType: string; annualRatePct: string; remainingTermMonths: number; promoRemainingMonths: number | null }
-type ImpactProfile = { id: string | null; userId: string; primaryGoal: string | null; loans: ImpactLoan[] }
+type ImpactLoan = {
+  institutionName: string | null
+  loanCategory: string
+  rateType: string
+  remainingPrincipalVnd: string
+  annualRatePct: string
+  remainingTermMonths: number
+  promoRemainingMonths: number | null
+  postPromoAnnualRatePct: string | null
+}
+type ImpactProfile = {
+  id: string | null
+  userId: string
+  primaryGoal: string | null
+  riskAppetite: string | null
+  monthlyIncomeVnd: string | null
+  monthlyExpenseVnd: string | null
+  existingDebtPaymentVnd: string | null
+  liquidSavingsVnd: string | null
+  loans: ImpactLoan[]
+}
 type ImpactResult = Pick<ArticleImpactAnalysis, 'extractedFactsJson' | 'aiAssessmentJson' | 'createdAt'> & {
   suggestedRateDelta: string | ArticleImpactAnalysis['suggestedRateDelta']
 }
@@ -43,16 +62,29 @@ const impactAssessment = z.object({ text: z.string(), actionItems: z.array(z.str
 const impactFacts = z.array(z.string())
 const safeImpactText = (value: string) => redactArticlePii(value)
 
-function impactStamp(article: Pick<ImpactArticle, 'title' | 'summaryText'>, profile: ImpactProfile | null) {
-  return createHash('sha256').update(JSON.stringify([article.title, article.summaryText ?? null, profile?.primaryGoal ?? null, profile?.loans ?? []])).digest('hex')
+function impactStamp(article: Pick<ImpactArticle, 'title' | 'summaryText'>, profile: ImpactProfile | null, hasBody = false) {
+  return createHash('sha256').update(JSON.stringify([
+    'v2',
+    hasBody,
+    article.title,
+    article.summaryText ?? null,
+    profile?.primaryGoal ?? null,
+    profile?.riskAppetite ?? null,
+    profile?.monthlyIncomeVnd ?? null,
+    profile?.monthlyExpenseVnd ?? null,
+    profile?.existingDebtPaymentVnd ?? null,
+    profile?.liquidSavingsVnd ?? null,
+    profile?.loans ?? [],
+  ])).digest('hex')
 }
 
-function usableImpact(row: ArticleImpactAnalysis | null | undefined, contextStamp: string) {
+function usableImpact(row: ArticleImpactAnalysis | null | undefined, contextStamp: string | readonly string[]) {
   if (!row) return false
   const facts = impactFacts.safeParse(row.extractedFactsJson).data
   const assessment = impactAssessment.safeParse(row.aiAssessmentJson).data
+  const stamps = typeof contextStamp === 'string' ? [contextStamp] : contextStamp
   return Boolean(facts && assessment?.text.trim() && !looksEnglishAnalysis(facts, assessment.text, assessment.actionItems)
-    && assessment.contextStamp === contextStamp)
+    && assessment.contextStamp && stamps.includes(assessment.contextStamp))
 }
 const dayMs = 86_400_000
 
@@ -229,6 +261,7 @@ export class RadarService extends WorkerHost implements OnModuleInit {
   private readonly dailyBriefInFlight = new Map<string, Promise<BriefBase>>()
   private readonly impactInFlight = new Map<string, Promise<ImpactResult>>()
   private readonly summaryInFlight = new Map<string, Promise<string | null>>()
+  private readonly bodyInFlight = new Map<string, Promise<string | null>>()
 
   constructor(
     @InjectQueue('radar-ingestion') private readonly queue: Queue,
@@ -448,11 +481,11 @@ export class RadarService extends WorkerHost implements OnModuleInit {
       id: alert.id, kind: 'ALERT', title: alert.tacticSummary, publishedAt: alert.publishedAt,
       updatedAt: alert.updatedAt, categories: ['FINANCIAL_FRAUD'], verificationStatus: alert.verificationStatus,
       sources: alert.evidence.map(({ articleSource }) => ({ sourceName: articleSource.source.name, sourceTitle: articleSource.article.title, url: articleSource.sourceUrl, sourcePublishedAt: articleSource.article.publishedAt })),
-      sourceFacts: [alert.tacticSummary, ...alert.indicators.map((indicator) => indicator.indicatorText), alert.preventionGuidance].filter(Boolean),
+      sourceFacts: [alert.tacticSummary, ...alert.indicators.map((indicator) => indicator.indicatorText), alert.preventionGuidance].filter(Boolean).slice(0, 3).map((fact) => fact.slice(0, 180)),
     }))
     const articleItems: BriefCandidate[] = articles.map((article) => {
       const analysis = article.impactAnalyses[0]
-      const facts = Array.isArray(analysis?.extractedFactsJson) ? analysis.extractedFactsJson.filter((item): item is string => typeof item === 'string').slice(0, 5) : []
+      const facts = Array.isArray(analysis?.extractedFactsJson) ? analysis.extractedFactsJson.filter((item): item is string => typeof item === 'string').slice(0, 3).map((fact) => fact.slice(0, 180)) : []
       return {
         id: article.id, kind: 'ARTICLE', title: article.title, publishedAt: article.publishedAt,
         updatedAt: article.updatedAt, categories: article.categories.map((category) => category.categoryCode), verificationStatus: null,
@@ -467,7 +500,7 @@ export class RadarService extends WorkerHost implements OnModuleInit {
     return [...alertItems, ...articleItems]
       .filter((item) => item.sources.some((source) => validHttpsUrl(source.url)))
       .sort((a, b) => priority(b) - priority(a) || (b.publishedAt?.getTime() ?? 0) - (a.publishedAt?.getTime() ?? 0))
-      .slice(0, 40)
+      .slice(0, 20)
   }
 
   private async cachedDailyBrief(key: string, day: string, candidates: BriefCandidate[]): Promise<BriefBase> {
@@ -585,7 +618,7 @@ export class RadarService extends WorkerHost implements OnModuleInit {
     const [summaryText, analyses] = await Promise.all([this.articleSummary(article),
       this.prisma.articleImpactAnalysis.findMany({ where: { articleId: id, analysisMode: 'GENERAL', profileId: null },
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 1 })])
-    const analysis = usableImpact(analyses[0], impactStamp({ ...article, summaryText }, null)) ? analyses[0] : undefined
+    const analysis = usableImpact(analyses[0], [impactStamp({ ...article, summaryText }, null, true), impactStamp({ ...article, summaryText }, null, false)]) ? analyses[0] : undefined
     return {
       ...this.articleDto(article),
       summaryText,
@@ -605,6 +638,8 @@ export class RadarService extends WorkerHost implements OnModuleInit {
       try {
         const document = await fetchPublicDocument(source, { timeoutMs: 3500 })
         const summaryText = extractArticleMetaSummary(document.text)
+        const excerpt = extractArticleExcerpt(document.text, 5_000)
+        if (excerpt) await this.redis?.setJson(`fincopilot:radar:body:${article.id}`, excerpt, 900).catch(() => undefined)
         const updated = await this.prisma.marketArticle.updateMany({ where: { id: article.id, summaryText: null }, data: { summaryText: summaryText ?? '' } })
         if (updated.count) return summaryText
         const stored = await this.prisma.marketArticle.findUnique({ where: { id: article.id }, select: { summaryText: true } })
@@ -618,16 +653,81 @@ export class RadarService extends WorkerHost implements OnModuleInit {
     return work
   }
 
+  private articleBodyExcerpt(article: Pick<ImpactArticle, 'id' | 'canonicalUrl' | 'sources'>) {
+    const source = article.sources.map(item => item.sourceUrl).find(validHttpsUrl) ?? article.canonicalUrl
+    if (!source || !validHttpsUrl(source)) return Promise.resolve(null)
+    const inFlight = this.bodyInFlight ?? new Map<string, Promise<string | null>>()
+    const existing = inFlight.get(article.id)
+    if (existing) return existing
+    const cacheKey = `fincopilot:radar:body:${article.id}`
+    const missKey = `fincopilot:radar:body-miss:${article.id}`
+    const work = (async () => {
+      const cached = await this.redis?.getJson<string>(cacheKey).catch(() => null)
+      if (typeof cached === 'string' && cached.trim()) return cached
+      if (await this.redis?.getJson(missKey).catch(() => null)) return null
+      try {
+        const document = await fetchPublicDocument(source, { timeoutMs: 4500 })
+        const excerpt = extractArticleExcerpt(document.text, 5_000)
+        if (excerpt) {
+          await this.redis?.setJson(cacheKey, excerpt, 900).catch(() => undefined)
+          return excerpt
+        }
+        await this.redis?.setJson(missKey, 1, 300).catch(() => undefined)
+        return null
+      } catch {
+        await this.redis?.setJson(missKey, 1, 300).catch(() => undefined)
+        return null
+      }
+    })().finally(() => inFlight.delete(article.id))
+    inFlight.set(article.id, work)
+    return work
+  }
+
+  private formatDecimalField(value: unknown): string | null {
+    if (value == null) return null
+    if (typeof value === 'string') return value
+    if (typeof value === 'object' && typeof (value as { toFixed?: () => string }).toFixed === 'function') {
+      return (value as { toFixed: () => string }).toFixed()
+    }
+    return String(value)
+  }
+
   private async impactProfile(session: Extract<SessionContext, { kind: 'user' }>): Promise<ImpactProfile | null> {
     const [profile, accounts] = await Promise.all([
       this.profiles.getActiveProfile(session),
       this.prisma.userLoanAccount.findMany({ where: { userId: session.userId, remainingPrincipalVnd: { gt: 0 }, remainingTermMonths: { gt: 0 } },
         orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], take: 15,
-        select: { loanCategory: true, rateType: true, annualRatePct: true, remainingTermMonths: true, promoRemainingMonths: true } }),
+        select: {
+          institutionName: true, loanCategory: true, rateType: true, remainingPrincipalVnd: true,
+          annualRatePct: true, remainingTermMonths: true, promoRemainingMonths: true, postPromoAnnualRatePct: true,
+        } }),
     ])
     if (!profile && !accounts.length) return null
-    const loans = accounts.map(account => ({ ...account, annualRatePct: account.annualRatePct.toFixed() }))
-    return { id: profile?.id ?? null, userId: session.userId, primaryGoal: profile?.primaryGoal ?? null, loans }
+    const raw = profile as (typeof profile & {
+      riskAppetite?: unknown; monthlyIncomeVnd?: unknown; monthlyExpenseVnd?: unknown
+      existingDebtPaymentVnd?: unknown; liquidSavingsVnd?: unknown
+    }) | null
+    const loans: ImpactLoan[] = accounts.map(account => ({
+      institutionName: account.institutionName ?? null,
+      loanCategory: account.loanCategory,
+      rateType: account.rateType,
+      remainingPrincipalVnd: this.formatDecimalField(account.remainingPrincipalVnd) ?? '0',
+      annualRatePct: account.annualRatePct.toFixed(),
+      remainingTermMonths: account.remainingTermMonths,
+      promoRemainingMonths: account.promoRemainingMonths ?? null,
+      postPromoAnnualRatePct: this.formatDecimalField(account.postPromoAnnualRatePct),
+    }))
+    return {
+      id: profile?.id ?? null,
+      userId: session.userId,
+      primaryGoal: profile?.primaryGoal ?? null,
+      riskAppetite: typeof raw?.riskAppetite === 'string' ? raw.riskAppetite : null,
+      monthlyIncomeVnd: this.formatDecimalField(raw?.monthlyIncomeVnd),
+      monthlyExpenseVnd: this.formatDecimalField(raw?.monthlyExpenseVnd),
+      existingDebtPaymentVnd: this.formatDecimalField(raw?.existingDebtPaymentVnd),
+      liquidSavingsVnd: this.formatDecimalField(raw?.liquidSavingsVnd),
+      loans,
+    }
   }
 
   async analyzeArticle(id: string, session: SessionContext, requestedMode: 'GENERAL' | 'PERSONALIZED' = 'GENERAL') {
@@ -637,47 +737,61 @@ export class RadarService extends WorkerHost implements OnModuleInit {
     const mode = profile ? 'PERSONALIZED' : 'GENERAL'
     const citations = article.sources.map(source => ({ sourceId: source.sourceId, url: source.sourceUrl, sourceName: source.source.name }))
     try {
-      const saved = await this.resolveImpact({ ...article, summaryText: await this.articleSummary(article) }, profile)
+      const saved = await this.resolveImpact({ ...article, summaryText: await this.articleSummary(article) }, profile, true)
       const assessment = impactAssessment.safeParse(saved.aiAssessmentJson).data
-      const assumptions = profile ? ['Diễn giải theo mục tiêu và các khoản vay còn lại đã cung cấp.']
-        : ['Phân tích tổng quát, không dùng hồ sơ cá nhân hay phép tính khoản vay.']
+      const assumptions = profile ? ['Diễn giải theo mục tiêu, khẩu vị rủi ro, thu chi/dự phòng và các khoản vay còn lại đã cung cấp.']
+        : ['Phân tích tổng quát từ tiêu đề, tóm tắt và nội dung nguồn; không dùng hồ sơ cá nhân.']
       return {
         mode, facts: impactFacts.safeParse(saved.extractedFactsJson).data ?? [],
         assessment: assessment?.text ?? null, actionItems: assessment?.actionItems ?? [],
         suggestedRateDelta: saved.suggestedRateDelta?.toString() ?? null, assumptions, citations, createdAt: saved.createdAt,
       }
-    } catch {
-      this.logger.warn({ event: 'radar_impact_unavailable', articleId: id })
+    } catch (error) {
+      this.logger.warn({ event: 'radar_impact_unavailable', articleId: id, mode, reason: error instanceof Error ? error.message : 'unknown' })
       return { mode, facts: [], assessment: null, suggestedRateDelta: null, assumptions: ['Dịch vụ AI hiện không khả dụng.'], citations, unavailable: true }
     }
   }
 
-  private resolveImpact(article: ImpactArticle, profile: ImpactProfile | null) {
-    const contextStamp = impactStamp(article, profile)
+  private resolveImpact(article: ImpactArticle, profile: ImpactProfile | null, fetchBody = true) {
+    const contextStamp = impactStamp(article, profile, fetchBody)
     const key = `${article.id}:${profile?.id ?? profile?.userId ?? 'general'}`
     const inFlightKey = `${key}:${contextStamp}`
     const running = this.impactInFlight.get(inFlightKey)
     if (running) return running
-    const work = this.loadOrCreateImpact(article, profile, key, contextStamp).finally(() => this.impactInFlight.delete(inFlightKey))
+    const work = this.loadOrCreateImpact(article, profile, key, fetchBody).finally(() => this.impactInFlight.delete(inFlightKey))
     this.impactInFlight.set(inFlightKey, work)
     return work
   }
 
-  private async loadOrCreateImpact(article: ImpactArticle, profile: ImpactProfile | null, key: string, contextStamp: string): Promise<ImpactResult> {
+  private async loadOrCreateImpact(article: ImpactArticle, profile: ImpactProfile | null, key: string, fetchBody = true): Promise<ImpactResult> {
     const latest = {
       where: { articleId: article.id, analysisMode: profile ? 'PERSONALIZED' : 'GENERAL', profileId: profile?.id ?? null,
         ...(profile && { createdAt: { gte: new Date(Date.now() - dayMs) } }) },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     } satisfies Prisma.ArticleImpactAnalysisFindFirstArgs
     const persist = !profile || Boolean(profile.id)
+    const stampWithBody = impactStamp(article, profile, true)
+    const stampWithoutBody = impactStamp(article, profile, false)
     const cached = persist ? await this.prisma.articleImpactAnalysis.findFirst(latest) : null
-    if (cached && usableImpact(cached, contextStamp)) return cached
+    if (cached && usableImpact(cached, fetchBody ? stampWithBody : [stampWithBody, stampWithoutBody])) return cached
+
+    const bodyExcerpt = fetchBody ? await this.articleBodyExcerpt(article) : null
+    const contextStamp = impactStamp(article, profile, Boolean(bodyExcerpt))
+    if (!bodyExcerpt && cached && usableImpact(cached, stampWithoutBody)) return cached
 
     const input = {
-      article: { title: safeImpactText(article.title), summaryText: article.summaryText, publishedAt: article.publishedAt,
+      article: { title: safeImpactText(article.title), summaryText: article.summaryText, bodyExcerpt, publishedAt: article.publishedAt,
         sources: article.sources.map(source => ({ name: source.source.name, url: source.sourceUrl })) },
-      profile: profile ? { primaryGoal: profile.primaryGoal, loans: profile.loans } : null,
-      instruction: 'Viết bằng tiếng Việt tự nhiên. Nêu 2–3 dữ kiện cụ thể từ tiêu đề và tóm tắt. Giải thích tác động thực tế đến lãi vay, tiết kiệm hoặc rủi ro lừa đảo, rồi đề xuất tối đa 3 việc nên làm ngay. Nếu có hồ sơ, liên hệ mục tiêu và các khoản vay còn lại được cung cấp. Chỉ trích nguồn đã cho. Không thêm dữ kiện, số liệu hoặc chỉ dấu ngoài nguồn.',
+      profile: profile ? {
+        primaryGoal: profile.primaryGoal,
+        riskAppetite: profile.riskAppetite,
+        monthlyIncomeVnd: profile.monthlyIncomeVnd,
+        monthlyExpenseVnd: profile.monthlyExpenseVnd,
+        existingDebtPaymentVnd: profile.existingDebtPaymentVnd,
+        liquidSavingsVnd: profile.liquidSavingsVnd,
+        loans: profile.loans,
+      } : null,
+      instruction: 'Viết bằng tiếng Việt tự nhiên. Nêu 3–5 dữ kiện cụ thể từ tiêu đề, tóm tắt và nội dung trích xuất (bodyExcerpt), giữ nguyên con số, mốc điểm, lãi suất, số tiền, ngày tháng và tên tổ chức được nêu trong nguồn. Giải thích tác động thực tế đến lãi vay, tiết kiệm, đầu tư hoặc rủi ro lừa đảo, rồi đề xuất tối đa 3 việc nên làm ngay. Nếu có hồ sơ, hãy liên hệ trực tiếp với mục tiêu, khẩu vị rủi ro, dự phòng/thu chi và các khoản vay còn lại được cung cấp. Chỉ trích nguồn đã cho. Không tự thêm số liệu hoặc chỉ dấu ngoài nguồn.',
     }
     const generate = (instruction: string) => this.ai.generateStructured('RADAR_CLASSIFY_IMPACT', AI_TASK_SCHEMAS.RADAR_CLASSIFY_IMPACT, { ...input, instruction })
     let output = await generate(input.instruction)
@@ -687,7 +801,7 @@ export class RadarService extends WorkerHost implements OnModuleInit {
     if (looksEnglishAnalysis(output.extractedFacts, output.aiAssessment, output.actionItems) || !output.aiAssessment.trim()) {
       throw new Error('Phân tích tiếng Việt chưa khả dụng.')
     }
-    const facts = output.extractedFacts.slice(0, 3).map(safeImpactText)
+    const facts = output.extractedFacts.slice(0, 5).map(safeImpactText)
     const assessment = { text: safeImpactText(output.aiAssessment), topics: output.topics,
       actionItems: (output.actionItems ?? []).map(safeImpactText), contextStamp }
     if (!persist) return { extractedFactsJson: facts, aiAssessmentJson: assessment, suggestedRateDelta: output.suggestedRateDelta, createdAt: new Date() }
@@ -819,7 +933,7 @@ export class RadarService extends WorkerHost implements OnModuleInit {
   private async classifyIngestion(articleId: string) {
     try {
       const article = await this.prisma.marketArticle.findUnique({ where: { id: articleId }, include: { sources: { include: { source: true } } } })
-      if (article) await this.resolveImpact({ ...article, summaryText: article.summaryText ? cleanArticleSummary(article.summaryText) : null }, null)
+      if (article) await this.resolveImpact({ ...article, summaryText: article.summaryText ? cleanArticleSummary(article.summaryText) : null }, null, false)
     } catch {
       this.logger.warn({ event: 'radar_ingestion_impact_unavailable', articleId })
     }

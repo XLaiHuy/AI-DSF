@@ -34,6 +34,57 @@ export function cleanArticleSummary(value: string, { maskNames = false }: Articl
   return redactArticlePii(text, { maskNames }).replace(/\s+/gu, ' ').trim().slice(0, 1200) || null
 }
 
+function stripNoiseBlocks(value: string) {
+  return value.replace(
+    /<!--[\s\S]*?-->|<(script|style|template|noscript|header|nav|footer|aside|form|figcaption)\b[^>]*>[\s\S]*?<\/\1\s*>/gi,
+    ' ',
+  )
+}
+
+function extractParagraphs(scope: string): string {
+  const paragraphs: string[] = []
+  for (const [, inner] of scope.matchAll(/<p\b[^>]*>([\s\S]*?)<\/p\s*>/gi)) {
+    const text = decodeArticleEntities(decodeArticleEntities(inner))
+      .replace(/<[^>]*>/g, ' ')
+      .replace(/\s+/gu, ' ')
+      .trim()
+    if (text.length >= 25 && paragraphs[paragraphs.length - 1] !== text) {
+      paragraphs.push(text)
+    }
+  }
+  return paragraphs.join('\n')
+}
+
+export function extractArticleExcerpt(html: string, maxChars = 5_000): string | null {
+  const cleaned = stripNoiseBlocks(html)
+  const articleScope = /<article\b[^>]*>([\s\S]*?)<\/article\s*>/i.exec(cleaned)?.[1]
+  const mainScope = /<main\b[^>]*>([\s\S]*?)<\/main\s*>/i.exec(cleaned)?.[1]
+  const articleText = articleScope ? extractParagraphs(articleScope) : ''
+  const mainText = mainScope ? extractParagraphs(mainScope) : ''
+  const cleanedText = extractParagraphs(cleaned)
+  const raw = articleText.length >= 350
+    ? articleText
+    : mainText.length >= 200
+      ? mainText
+      : cleanedText.length >= 200
+        ? cleanedText
+        : (articleText || mainText || cleanedText || decodeArticleEntities(decodeArticleEntities(articleScope ?? mainScope ?? cleaned))
+            .replace(/<[^>]*>/g, ' ')
+            .replace(/\s+/gu, ' ')
+            .trim())
+  if (!raw) return null
+  const redacted = redactArticlePii(raw, { maskNames: false })
+    .replace(/[ \t]+\n|\n[ \t]+/gu, '\n')
+    .replace(/\n{2,}/gu, '\n')
+    .replace(/[ \t]{2,}/gu, ' ')
+    .trim()
+  if (!redacted) return null
+  if (redacted.length <= maxChars) return redacted
+  const truncated = redacted.slice(0, maxChars)
+  const boundary = Math.max(truncated.lastIndexOf('\n'), truncated.lastIndexOf(' '))
+  return (boundary > maxChars - 120 ? truncated.slice(0, boundary) : truncated).trimEnd()
+}
+
 export function extractArticleMetaSummary(html: string) {
   const head = /<head\b[^>]*>([\s\S]*?)<\/head\s*>/i.exec(html)?.[1] ?? html
   let openGraph: string | null = null

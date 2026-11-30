@@ -26,7 +26,7 @@ const instructions: Record<AiTaskType, string> = {
     'Có thể tham chiếu quỹ dự phòng từ 3 đến 6 tháng, quy tắc 50/30/20 và tỷ lệ trả nợ tham khảo 30%. Nếu dự phòng đủ 6 tháng, hãy giữ phần cần thiết ở nơi dễ rút rồi cân nhắc cách dùng phần còn lại. Không hứa duyệt vay hay giới thiệu sản phẩm.',
     'Chỉ trả nội dung cho người đọc. Cấm in tên biến camelCase, snake_case, tên trường dữ liệu và dấu backtick.',
   ].join(' '),
-  RADAR_CLASSIFY_IMPACT: 'Viết toàn bộ dữ kiện, nhận định và việc nên làm bằng tiếng Việt tự nhiên. Chỉ trích dữ kiện từ tiêu đề và tóm tắt nguồn. Giải thích tác động thực tế đến khoản vay, tiết kiệm hoặc nguy cơ lừa đảo, rồi nêu việc có thể làm ngay. Nếu có hồ sơ, liên hệ mục tiêu và các khoản vay còn lại đã cung cấp. Chỉ trả chênh lệch điểm phần trăm khi nguồn nêu rõ cả lãi suất trước và sau. Nếu thiếu căn cứ, trả null và không tạo con số.',
+  RADAR_CLASSIFY_IMPACT: 'Viết toàn bộ dữ kiện, nhận định và việc nên làm bằng tiếng Việt tự nhiên. Trích 3–5 dữ kiện cụ thể từ tiêu đề, tóm tắt và bodyExcerpt (nếu có), giữ nguyên các con số, mốc điểm, lãi suất, số tiền, ngày tháng và tên tổ chức/công ty nêu trong nguồn; tuyệt đối không tự bịa số liệu ngoài nguồn. Giải thích tác động thực tế đến khoản vay, tiết kiệm, đầu tư hoặc nguy cơ lừa đảo, rồi nêu tối đa 3 việc cụ thể nên làm ngay. Khi có hồ sơ (mục tiêu, khẩu vị rủi ro, thu nhập/chi tiêu/dự phòng và các khoản vay), hãy liên hệ trực tiếp với số liệu và danh mục đó. Chỉ trả suggestedRateDelta khi nguồn nêu rõ cả lãi suất trước và sau; nếu thiếu căn cứ thì trả null.',
   RADAR_DAILY_BRIEF: 'Tạo bản tóm tắt tiếng Việt từ các bản ghi nguồn được cung cấp. Chỉ dùng referenceId có trong đầu vào. Không thêm sự kiện, con số, nguồn hoặc thời gian mới; nếu ít tin hữu ích thì trả ít mục. Ưu tiên cảnh báo lừa đảo đã xác minh và mới công bố, sau đó mới đến các tin lãi suất, lạm phát, ngân hàng, chính sách và thị trường. summary chỉ diễn đạt lại dữ kiện có trong tiêu đề, bằng chứng hoặc phân tích đã cung cấp. interpretation là góc nhìn chung, phải ghi rõ điều kiện/không chắc chắn và không giả định hoàn cảnh người dùng; nếu không cần thì null. Không tuyên bố rằng AI tự xác minh nội dung.',
   THREAT_ARTICLE_EXTRACT: [
     'Viết bằng tiếng Việt. Chỉ đặt isScamAlert=true nếu bài mô tả cách kẻ gian tạo niềm tin giả để dụ nạn nhân giao tiền, cung cấp dữ liệu, cài phần mềm hoặc làm lộ quyền truy cập. Tin ghi chữ “chiếm đoạt” chưa đủ điều kiện.',
@@ -108,6 +108,7 @@ type CacheTotals = { requests: number; promptTokens: number; cachedInputTokens: 
 @Injectable()
 export class AiGatewayService implements IAiGatewayService {
   private readonly blockedUntil = new Map<string, number>()
+  private readonly consecutiveTimeouts = new Map<string, { count: number; updatedAt: number }>()
   private readonly cacheTotals = new Map<string, CacheTotals>()
 
   constructor(private readonly config: ConfigService) {}
@@ -155,7 +156,9 @@ export class AiGatewayService implements IAiGatewayService {
         const attempt = index === 0 && available.length > 1
           ? AbortSignal.any([signal, AbortSignal.timeout(1_750)]) : signal
         try {
-          return { vector: await requestEmbedding(route, key, input, attempt), model: route.modelId }
+          const vector = await requestEmbedding(route, key, input, attempt)
+          this.clearFailures(route)
+          return { vector, model: route.modelId }
         } catch (error) {
           if (parentSignal?.aborted) return null
           this.recordFailure(route, error, attempt)
@@ -178,6 +181,14 @@ export class AiGatewayService implements IAiGatewayService {
     return result.output
   }
 
+  private taskTimeoutMs(taskType: AiTaskType) {
+    if (taskType === 'RADAR_DAILY_BRIEF' || taskType === 'FORENSIC_DEEP_REASONING' || taskType === 'FORENSIC_VISION_EXTRACT') return 25_000
+    if (taskType === 'RADAR_CLASSIFY_IMPACT') return 18_000
+    if (taskType === 'PROFILE_HEALTH_COACH') return 10_000
+    if (taskType === 'PROFILE_PARSE_NATURAL') return 8_000
+    return 12_000
+  }
+
   async generateWithProvider<Output>(
     taskType: AiTaskType,
     schema: z.ZodType<Output>,
@@ -185,8 +196,8 @@ export class AiGatewayService implements IAiGatewayService {
     signal?: AbortSignal,
   ): Promise<{ output: Output; provider: string }> {
     const enabled = enabledProviders(this.env)
-    const deadline = taskType === 'FORENSIC_CONVERSATION_GUIDE' ? Date.now() + 5000 : null
-    const timeout = taskType.startsWith('PROFILE_') ? 4_000 : 12_000
+    const deadline = taskType === 'FORENSIC_CONVERSATION_GUIDE' ? Date.now() + 9_000 : null
+    const timeout = this.taskTimeoutMs(taskType)
     const thinkingLevel = taskType === 'FORENSIC_DEEP_REASONING' ? 'medium' : 'low'
     const payload = wrapUntrustedPayload(input, taskType, instructions[taskType])
     for (const route of modelRoutes(taskType, this.config.get('aiRouting'), this.env)) {
@@ -217,7 +228,10 @@ export class AiGatewayService implements IAiGatewayService {
           started = true
           yield { delta, provider: route.provider }
         }
-        if (started) return
+        if (started) {
+          this.clearFailures(route)
+          return
+        }
       } catch (error) {
         signal.throwIfAborted()
         this.recordFailure(route, error, routeSignal)
@@ -275,7 +289,9 @@ export class AiGatewayService implements IAiGatewayService {
     const timeout = AbortSignal.timeout(timeoutMs)
     const signal = parentSignal ? AbortSignal.any([parentSignal, timeout]) : timeout
     try {
-      return await requestObject(route, key, schema, financialSafetyCore, input, signal, thinkingLevel, this.observeUsage(route, performance.now()))
+      const output = await requestObject(route, key, schema, financialSafetyCore, input, signal, thinkingLevel, this.observeUsage(route, performance.now()))
+      this.clearFailures(route)
+      return output
     } catch (error) {
       if (!parentSignal?.aborted) this.recordFailure(route, error, signal)
       return null
@@ -287,10 +303,27 @@ export class AiGatewayService implements IAiGatewayService {
       ? undefined : this.env(providerKeys[route.provider])?.trim()
   }
 
+  private clearFailures(route: ModelRoute) {
+    this.consecutiveTimeouts.delete(`${route.provider}:${route.modelId}`)
+  }
+
   private recordFailure(route: ModelRoute, error: unknown, signal: AbortSignal) {
     const status = failureStatus(error, signal)
-    if (status === 'http_429' || status === 'timeout' || status === 'http_404' || status === 'http_401' || status === 'http_403') {
-      this.blockedUntil.set(`${route.provider}:${route.modelId}`, Date.now() + 60_000)
+    const key = `${route.provider}:${route.modelId}`
+    const now = Date.now()
+    if (status === 'http_429' || status === 'http_404' || status === 'http_401' || status === 'http_403') {
+      this.blockedUntil.set(key, now + 60_000)
+      return
+    }
+    if (status === 'timeout') {
+      const prev = this.consecutiveTimeouts.get(key)
+      const count = prev && now - prev.updatedAt < 60_000 ? prev.count + 1 : 1
+      if (count >= 3) {
+        this.blockedUntil.set(key, now + 60_000)
+        this.consecutiveTimeouts.delete(key)
+      } else {
+        this.consecutiveTimeouts.set(key, { count, updatedAt: now })
+      }
     }
   }
 }

@@ -1,19 +1,21 @@
 import { relevantHeadline } from './legal-feed'
 import { createHash } from 'node:crypto'
+import { Readable } from 'node:stream'
+import { brotliCompressSync, gzipSync } from 'node:zlib'
 import { describe, expect, it, vi } from 'vitest'
 import type { Job } from 'bullmq'
 import type { PrismaService } from '../../common/prisma.service'
 import * as threatSafety from '../admin/threat-safety'
 import { fetchPublicImage } from '../admin/threat-safety'
-import { cleanArticleSummary, extractArticleMetaSummary, looksEnglishAnalysis, redactArticlePii } from './radar-article-insight'
+import { cleanArticleSummary, extractArticleExcerpt, extractArticleMetaSummary, looksEnglishAnalysis, redactArticlePii } from './radar-article-insight'
 import { articleImageUrl, categoriesFor, dateOnly, extractOgImageUrl, parseFeed, RadarService } from './radar.service'
 
 describe('Radar analysis reuse and ingestion limits', () => {
   const session = { kind: 'guest', guestSessionId: 'guest-1' } as const
   const user = { kind: 'user', userId: 'user-1' } as const
   const article = { id: 'article-1', title: 'Lãi suất điều chỉnh', summaryText: 'Ngân hàng công bố mức lãi mới.', publishedAt: new Date(), sources: [] }
-  const stamp = (goal: string | null = null) => createHash('sha256')
-    .update(JSON.stringify([article.title, article.summaryText, goal, []])).digest('hex')
+  const stamp = (goal: string | null = null, hasBody = false) => createHash('sha256')
+    .update(JSON.stringify(['v2', hasBody, article.title, article.summaryText, goal, null, null, null, null, null, []])).digest('hex')
   const saved = { extractedFactsJson: ['Dữ kiện nguồn'], aiAssessmentJson: { text: 'Phân tích đã lưu', contextStamp: stamp() },
     suggestedRateDelta: '1.25', createdAt: new Date() }
   function analysisHarness() {
@@ -28,7 +30,7 @@ describe('Radar analysis reuse and ingestion limits', () => {
     const getActiveProfile = vi.fn().mockResolvedValue({ id: 'profile-1', primaryGoal: 'BORROW_SAFE' })
     const service = Object.create(RadarService.prototype) as RadarService
     Object.assign(service, {
-      prisma, ai: { generateStructured }, profiles: { getActiveProfile }, impactInFlight: new Map(), logger: { warn: vi.fn() },
+      prisma, ai: { generateStructured }, profiles: { getActiveProfile }, impactInFlight: new Map(), bodyInFlight: new Map(), logger: { warn: vi.fn() },
     })
     return { service, prisma, findFirst, create, generateStructured, tx, getActiveProfile }
   }
@@ -98,7 +100,7 @@ describe('Radar analysis reuse and ingestion limits', () => {
 
   it('checks the most recent 24 hours for the active profile only', async () => {
     const { service, findFirst, generateStructured } = analysisHarness()
-    findFirst.mockResolvedValue({ ...saved, aiAssessmentJson: { ...saved.aiAssessmentJson, contextStamp: stamp('BORROW_SAFE') } })
+    findFirst.mockResolvedValue({ ...saved, aiAssessmentJson: { ...saved.aiAssessmentJson, contextStamp: stamp('BORROW_SAFE', true) } })
     const start = Date.now()
     await service.analyzeArticle(article.id, user, 'PERSONALIZED')
     expect(findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: {
@@ -130,7 +132,15 @@ describe('Radar analysis reuse and ingestion limits', () => {
     })
     expect(findFirst).toHaveBeenCalledTimes(2)
     expect(generateStructured).toHaveBeenCalledWith('RADAR_CLASSIFY_IMPACT', expect.anything(), expect.objectContaining({
-      profile: { primaryGoal: 'BORROW_SAFE', loans: [] },
+      profile: {
+        primaryGoal: 'BORROW_SAFE',
+        riskAppetite: null,
+        monthlyIncomeVnd: null,
+        monthlyExpenseVnd: null,
+        existingDebtPaymentVnd: null,
+        liquidSavingsVnd: null,
+        loans: [],
+      },
     }))
     expect(tx.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(create.mock.invocationCallOrder[0])
     expect(create).toHaveBeenCalledExactlyOnceWith({ data: expect.objectContaining({
@@ -146,6 +156,66 @@ describe('Radar analysis reuse and ingestion limits', () => {
     const [item] = parseFeed(`<rss><item><title>Tin tài chính</title><link>https://publisher.example/tin</link><description>${description}</description></item></rss>`,
       'RSS', 'https://publisher.example')
     expect(item.description).toBe('Lãi vay mới STK: [ĐÃ CHE]')
+  })
+
+  it('extracts figure-rich article body excerpts without navigation noise, short sidebar cards, or phone leaks', () => {
+    const html = `<html><body>
+      <article class="sidebar-card">Quỹ tái cơ cấu không cứu được thanh khoản.</article>
+      <nav><p>Menu trang chủ và quảng cáo không liên quan dài hơn 30 ký tự.</p></nav>
+      <main>
+        <p>Kết phiên 29/11, VN-Index giảm 1,26 điểm xuống 1.652,64 điểm theo BVSC.</p>
+        <p>HNX-Index giảm 1,81 điểm đóng cửa ở mức 226,30 điểm trong khi thanh khoản duy trì dưới mức trung bình 20 phiên gần nhất.</p>
+        <p>Lãi suất huy động kỳ hạn 12 tháng giữ ở mức 5,8%/năm; liên hệ 0912345678 nếu cần hỗ trợ.</p>
+      </main></body></html>`
+    const excerpt = extractArticleExcerpt(html)
+    expect(excerpt).toContain('1.652,64 điểm theo BVSC')
+    expect(excerpt).toContain('226,30 điểm')
+    expect(excerpt).toContain('5,8%/năm')
+    expect(excerpt).not.toContain('Quỹ tái cơ cấu')
+    expect(excerpt).not.toContain('Menu trang chủ')
+    expect(excerpt).not.toContain('0912345678')
+  })
+
+  it('decompresses gzip and brotli text streams cleanly', async () => {
+    const html = '<article><p>VN-Index giảm 1,26 điểm xuống 1.652,64 điểm.</p></article>'
+    await expect(threatSafety.readDecodedTextStream(Readable.from([gzipSync(html)]), 'gzip')).resolves.toBe(html)
+    await expect(threatSafety.readDecodedTextStream(Readable.from([brotliCompressSync(html)]), 'br')).resolves.toBe(html)
+  })
+
+  it('passes decompressed bodyExcerpt into RADAR_CLASSIFY_IMPACT and skips refetch when body-backed analysis is cached', async () => {
+    const { service, prisma, findFirst, create, generateStructured } = analysisHarness()
+    const bodyHtml = `<article><p>Kết phiên 29/11, VN-Index giảm 1,26 điểm xuống 1.652,64 điểm.</p><p>HNX-Index giảm 1,81 điểm đóng cửa ở 226,30 điểm với thanh khoản thấp hơn trung bình 20 phiên.</p><p>Công ty Chứng khoán Bảo Việt khuyến nghị nhà đầu tư thận trọng ở vùng 1.650 điểm.</p></article>`
+    const withSource = { ...article, canonicalUrl: 'https://vneconomy.vn/test.htm', sources: [{ sourceId: 's1', sourceUrl: 'https://vneconomy.vn/test.htm', source: { name: 'VnEconomy', isTrustedForAlerts: false } }] }
+    prisma.marketArticle.findUnique.mockResolvedValue(withSource)
+    findFirst.mockResolvedValue(null)
+    generateStructured.mockResolvedValue({
+      extractedFacts: ['VN-Index giảm 1,26 điểm xuống 1.652,64 điểm', 'HNX-Index giảm 1,81 điểm xuống 226,30 điểm', 'BVSC khuyến nghị thận trọng quanh 1.650 điểm', 'Thanh khoản dưới trung bình 20 phiên'],
+      aiAssessment: 'Thị trường dao động quanh 1.650 điểm nên cần giữ tỷ trọng hợp lý.',
+      topics: ['MARKET'],
+      actionItems: ['Theo dõi mốc 1.650 điểm'],
+      isFraudAlert: false,
+      indicators: [],
+    })
+    const cachedRow = {
+      extractedFactsJson: ['VN-Index giảm 1,26 điểm xuống 1.652,64 điểm', 'HNX-Index giảm 1,81 điểm xuống 226,30 điểm', 'BVSC khuyến nghị thận trọng quanh 1.650 điểm', 'Thanh khoản dưới trung bình 20 phiên'],
+      aiAssessmentJson: { text: 'Thị trường dao động quanh 1.650 điểm nên cần giữ tỷ trọng hợp lý.', contextStamp: stamp(null, true) },
+      suggestedRateDelta: null,
+      createdAt: new Date(),
+    }
+    create.mockResolvedValue(cachedRow)
+    const fetchSpy = vi.spyOn(threatSafety, 'fetchPublicDocument').mockResolvedValue({ url: 'https://vneconomy.vn/test.htm', text: bodyHtml })
+    try {
+      const first = await service.analyzeArticle(article.id, session, 'GENERAL')
+      expect(first.facts).toHaveLength(4)
+      expect(generateStructured).toHaveBeenCalledWith('RADAR_CLASSIFY_IMPACT', expect.anything(), expect.objectContaining({
+        article: expect.objectContaining({ bodyExcerpt: expect.stringContaining('1.652,64 điểm') }),
+      }))
+      findFirst.mockResolvedValue(cachedRow)
+      await service.analyzeArticle(article.id, session, 'GENERAL')
+      expect(fetchSpy).toHaveBeenCalledTimes(1)
+    } finally {
+      fetchSpy.mockRestore()
+    }
   })
 
   it('removes person names and labeled home addresses without losing financial amounts', () => {
