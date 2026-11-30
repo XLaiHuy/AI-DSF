@@ -2,6 +2,7 @@ import type { ProductScheduler } from './product-scheduler'
 import { randomUUID } from 'node:crypto'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Queue } from 'bullmq'
+import { homeMarketCacheKey, radarHighlightsCacheKey, radarSpotlightCacheKey } from '../../common/public-cache-keys'
 import type { PrismaService } from '../../common/prisma.service'
 import type { AiGatewayService } from '../ai-gateway/ai-gateway.service'
 import type { ThreatMemoryService } from '../forensic/threat-memory.service'
@@ -183,11 +184,18 @@ describe('admin threat operations', () => {
     const tx = { $queryRaw: vi.fn(), threatAlert: { findUnique: async () => row, update } }
     const prisma = { threatAlert: { findMany: async () => [{ ...row, evidence: [provenance, provenance] }] },
       $transaction: (work: (client: typeof tx) => unknown) => work(tx) } as unknown as PrismaService
-    const review = new ThreatReviewService(prisma, memory)
+    const redis = {
+      del: vi.fn(async () => undefined),
+      invalidateVersionedJson: vi.fn(async () => undefined),
+    } as unknown as import('../../common/redis.service').RedisService
+    const review = new ThreatReviewService(prisma, memory, redis)
     await review.patch(id, { verificationStatus: 'VERIFIED' })
     expect(update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({
       verificationStatus: 'VERIFIED', embeddingJson: expect.arrayContaining([0.0625]),
     }) }))
+    expect(redis.del).toHaveBeenCalledWith(radarSpotlightCacheKey)
+    expect(redis.invalidateVersionedJson).toHaveBeenCalledWith(homeMarketCacheKey)
+    expect(redis.invalidateVersionedJson).toHaveBeenCalledWith(radarHighlightsCacheKey)
     expect(await review.list()).toMatchObject([{ sourceLinks: [{ sourceName: 'Nguồn báo', url: provenance.articleSource.article.canonicalUrl }] }])
   })
 

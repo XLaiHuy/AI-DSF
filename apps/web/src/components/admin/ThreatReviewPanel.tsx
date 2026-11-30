@@ -22,7 +22,12 @@ export function ThreatReviewPanel({ credentials }: { credentials: AdminCredentia
   const client = adminClient(credentials)
   const queries = useQueryClient()
   const stem = ['admin', credentials.revision] as const
-  const refresh = () => { void queries.invalidateQueries({ queryKey: stem }) }
+  const refresh = () => {
+    void queries.invalidateQueries({ queryKey: stem })
+    for (const key of [['home', 'market'], ['home', 'daily-brief'], ['radar-alerts'], ['radar-highlights'], ['radar-spotlight'], ['radar-daily-brief']] as const) {
+      void queries.invalidateQueries({ queryKey: key })
+    }
+  }
   const list = useQuery({ queryKey: [...stem, 'alerts'], queryFn: () => client.get('/alerts', z.array(ThreatAlertReviewSchema)), retry: false, gcTime: 0 })
   const schedule = useQuery({ queryKey: [...stem, 'crawl-status'], queryFn: () => client.get('/crawl-status',
     z.object({ scheduled: z.boolean(), nextAt: z.string().nullable() })), retry: false, gcTime: 0 })
