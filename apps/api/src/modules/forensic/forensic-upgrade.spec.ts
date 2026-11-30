@@ -58,7 +58,7 @@ describe('Forensic audit lookups', () => {
     } as never)
     const service = new ForensicService(prisma, ai, new ConfigService())
     const viewer = { kind: 'guest', guestSessionId: id } as const
-    const fields = { rawText: 'Tôi chia tiền ăn với bạn.' }
+    const fields = { rawText: 'Tôi chia tiền ăn với bạn. Sau bữa ăn, cả nhóm đối chiếu hóa đơn với các món đã gọi rồi thống nhất cách chia theo từng phần.' }
     const baseline = await service.audit(viewer, fields, [])
     const result = await service.audit(viewer, { ...fields, sourceArticleId: id }, [])
     expect(lookup).toHaveBeenCalledWith(expect.objectContaining({ where: { id, feedStatus: 'ACTIVE' } }))

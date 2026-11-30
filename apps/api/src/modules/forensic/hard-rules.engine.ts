@@ -25,7 +25,7 @@ export function calculateFlatRateApr(terms: LoanTerms, entityLicense?: EntityLic
   if (!Number.isInteger(terms.termMonths) || terms.termMonths < 1 || terms.termMonths > 600
     || !/^\d{1,16}(?:\.\d{1,2})?$/.test(terms.principalNominalVnd)
     || !/^\d{1,16}(?:\.\d{1,2})?$/.test(terms.upfrontFeeVnd)
-    || !/^\d{1,3}(?:\.\d{1,4})?$/.test(terms.flatMonthlyRatePct)) return null
+    || !/^\d{1,3}(?:\.\d{1,40})?$/.test(terms.flatMonthlyRatePct)) return null
 
   const principal = new Precise(terms.principalNominalVnd)
   const fees = new Precise(terms.upfrontFeeVnd)
@@ -81,7 +81,7 @@ export function findLoanQuoteAmount(quote: string, kind: 'principal' | 'fee') {
 }
 
 export function findLoanTerms(text: string): LoanTerms | null {
-  const flat = text.match(/(?:lãi\s+(?:suất\s+)?phẳng\s*(?:là\s*|[:=]\s*)?(\d{1,3}(?:[.,]\d{1,4})?)\s*%\s*(?:\/|mỗi|một|mỗi|theo)\s*tháng|(\d{1,3}(?:[.,]\d{1,4})?)\s*%\s*(?:\/|mỗi|một|theo)\s*tháng\s*\(\s*lãi\s+phẳng\s*\))/iu)
+  const flat = text.match(/(?:lãi\s+(?:suất\s+)?phẳng\s*(?:là\s*|[:=]\s*)?(\d{1,3}(?:[.,]\d{1,4})?)\s*%\s*(?:\/|mỗi|một|mỗi|theo)\s*(tháng|năm)|(\d{1,3}(?:[.,]\d{1,4})?)\s*%\s*(?:\/|mỗi|một|theo)\s*(tháng|năm)\s*\(\s*lãi\s+phẳng\s*\))/iu)
   const principalMatch = text.match(principalPattern) ?? text.match(baseAmountPattern)
   const principal = parseVnd(principalMatch)
   const feeMatch = text.match(feePattern)
@@ -90,11 +90,12 @@ export function findLoanTerms(text: string): LoanTerms | null {
     : text.slice(principalMatch.index + principalMatch[0].length)
   const months = text.match(/(?:kỳ\s*hạn|thời\s*hạn|trả\s+góp|\/)\s*[:=]?\s*(\d{1,3})\s*tháng/iu)
     ?? afterPrincipal.match(/^[\s,]*(?:trong(?:\s+vòng)?|vòng)\s+(\d{1,3})\s*tháng/iu)
+    ?? (flat && text.slice((flat.index ?? 0) + flat[0].length).match(/^[\s,]*trong(?:\s+vòng)?\s+(\d{1,3})\s*tháng/iu))
   if (!flat || !principal || !upfront || !months) return null
   return {
     principalNominalVnd: principal,
     upfrontFeeVnd: upfront,
-    flatMonthlyRatePct: (flat[1] ?? flat[2]).replace(',', '.'),
+    flatMonthlyRatePct: new Precise((flat[1] ?? flat[3]).replace(',', '.')).div(normalizeVietnamese(flat[2] ?? flat[4]) === 'nam' ? 12 : 1).toFixed(),
     termMonths: Number(months[1]),
     evidenceQuote: flat[0],
   }
@@ -168,6 +169,17 @@ interface HardRuleInput {
 const upfrontFee = /\b(phi (?:bao hiem|giai ngan|mo khoa|ho so|xac minh|loi 102)|coc ho so|phi (?:thu )?truoc)\b/
 const negation = /\b(khong (?:can|phai|co|nen|duoc|yeu cau|thu|nop|chuyen|cung cap)|mien phi)\b/
 const feeDemand = /\b(nop|dong|chuyen|tra|thanh toan|truoc|loi 102|mo khoa|dat coc)\b/
+const explicitAdvanceFee = /\b(?:phi (?:mo khoa(?! rut\b)|(?:thu )?truoc)|(?:ck|chuyen(?: khoan)?)\b.{0,40}\bphi giai ngan)\b/
+const disbursementTiming = /\b(?:(?:truoc khi|de (?:duoc )?|moi) (?:giai ngan|nhan (?:khoan vay|tien)|mo khoa)|giai ngan sau khi|truoc(?:$| (?:roi|thi|moi)\b))/
+const paymentVerb = /\b(?:doi|yeu cau|bat|buoc|ck|chuyen(?: khoan)?|gui|tra(?: truoc)?|nop|(?<!\d |trieu |nghin |ngan |ty |ti )dong|thanh toan|dat) (?:(?:them|ngay) )?(?:(?:\d+(?: \d+)* ?(?:trieu|tr|nghin|ngan|k|dong|ti|ty)(?: dong)?|tien) )?(?:phi|coc ho so)\b/
+const collectFee = /(?<!phi )\bthu (?:(?:them|ngay) )?phi\b/
+const prize = /\b(?:trung thuong|nhan thuong|qua tang)\b/
+const prizeAdvance = /\b(?:nop|dong|chuyen)\b.{0,45}\b(?:(?:thue|phi)\b.{0,30}\btruoc|(?:tien|\d+ (?:trieu|nghin|dong))\b.{0,25}\btruoc khi nhan (?:thuong|giai|qua))\b/
+const englishAdvanceFee = /\b(?:asks?|requires?|demands?|told|must|need to)\b.{0,35}\b(?:pay|send|transfer|charge)\b.{0,50}\bfee before disbursement\b/
+const negatedAdvance = /\b(?:no advance fee|do not pay|does not (?:ask|charge)|without (?:an? )?(?:advance )?fee|(?:dung|cho|khong|chua) (?:nop|chuyen|dong|tra|thanh toan)|khong (?:trung thuong|mat phi)|(?:khau tru|tru thang|giu lai) (?:tu|vao|tren) (?:khoan vay|tien giai ngan|tien vay|tien goc|so tien (?:vay|giai ngan)))\b/
+const deferredFee = /\b(?:vao (?:ngay thanh toan )?ky (?:tra gop|dau tien)|sau khi\b.{0,30}\bgiai ngan)\b/
+const feeDisclosure = /\b(?:cong bo|niem yet|bieu phi|bang phi|bieu muc phi)\b/
+const beforeUserResponse = (text: string) => text.split(/\bnhung (?:toi|minh|em) (?:chua|khong|da tu choi)\b/, 1)[0].trimEnd()
 const freeze = /\b(loi 102|dong bang (?:tai khoan|khoan vay|so tien|tien|von)|mo khoa (?:khoan vay|tai khoan|giai ngan))\b/
 const normalizeRuleText = (quote: string) => normalizeVietnamese(quote).replace(/\bl\s*[o0]\s*i\s*1\s*0\s*2\b/g, 'loi 102')
 const personalAccount = /\b(?:tai khoan|stk|tk) ca nhan\b/
@@ -274,7 +286,11 @@ export function evaluateHardRules(input: HardRuleInput) {
     : periodic?.math ?? (loan && !conditional.conditionalQuote && !conditional.floatingQuote && !conditional.insuranceQuote
       ? calculateFlatRateApr(loan, matchedInstitution) : null)
 
-  const fee = findQuote((text) => upfrontFee.test(text) && feeDemand.test(text) && !negation.test(text))
+  const fee = findQuote((quote) => {
+    const text = beforeUserResponse(quote)
+    return upfrontFee.test(text) && feeDemand.test(text) && !negation.test(text) && !negatedAdvance.test(text) && !deferredFee.test(text) &&
+      (!feeDisclosure.test(text) || paymentVerb.test(text))
+  })
   const primaryQr = qrPayloads.find(isPaymentQr) ?? qrPayloads.find((qr) => qr.qrScheme === 'CRYPTO_WALLET' || qr.qrScheme === 'URL_LINK')
   if (fee && primaryQr) add(
     'RULE_01_UPFRONT_FEE_QR', 'CRITICAL', 85, 'Yêu cầu nộp phí trước qua ' + describePaymentQr(primaryQr),
@@ -287,6 +303,21 @@ export function evaluateHardRules(input: HardRuleInput) {
     'RULE_02_ERROR_102_FREEZE_TRAP', 'CRITICAL', 90, 'Kịch bản lỗi 102 hoặc đóng băng vốn',
     'Bên kia viện lỗi hoặc đóng băng khoản vay để thúc bạn nộp tiền “mở khóa”. Sau lần chuyển đầu, kẻ gian có thể dựng thêm lỗi hoặc yêu cầu khoản phí mới để lấy thêm tiền.', trap,
   )
+  if (!(fee && primaryQr) && !trap) {
+    const textFee = normalized.find(({ text: quote }, index) => {
+      const text = beforeUserResponse(quote)
+      if (negation.test(text) || negatedAdvance.test(text) || scamTactics.recovery.topic.test(text) || deferredFee.test(text)) return false
+      const next = normalized[index + 1]?.text ?? ''
+      const previous = normalized[index - 1]?.text ?? ''
+      return englishAdvanceFee.test(text) || prizeAdvance.test(text) && (prize.test(text) ||
+        prize.test(previous) && !negation.test(previous) && !negatedAdvance.test(previous)) ||
+        (paymentVerb.test(text) || collectFee.test(text)) && (disbursementTiming.test(text) ||
+          paymentVerb.test(text) && explicitAdvanceFee.test(text)) ||
+        /\bphi\b/.test(text) && /^(?:co nen |toi co nen )?tra truoc khi nhan khoan vay\b/.test(next)
+    })?.quote
+    if (textFee) add('RULE_01_UPFRONT_FEE_QR', 'CRITICAL', primaryQr ? 85 : 80, 'Dấu hiệu yêu cầu nộp phí hoặc thuế trước',
+      'Dừng thanh toán. Xác minh khoản phí, điều kiện giải ngân hoặc thông báo trúng thưởng qua kênh chính thức trước khi giao dịch.', textFee)
+  }
 
   const claimedCompany = entity && (entityLicense !== null || organizationName.test(normalizeVietnamese(entity)) || !!loanQuote)
   const personal = findQuote((text) => personalAccount.test(text) && !negation.test(text))
@@ -303,6 +334,10 @@ export function evaluateHardRules(input: HardRuleInput) {
     '“' + entity + '” là đơn vị được nêu, nhưng mã QR có dấu hiệu nhận tiền qua tài khoản cá nhân. Biên lai khi đó có thể không thể hiện tổ chức là bên nhận, khiến việc đối chiếu và yêu cầu tra soát khó hơn.',
     personal ?? mismatchedQrs[0].visionBeneficiaryName ?? entity ?? '',
   )
+  const describedMismatch = !mismatchedQrs.length && findQuote(text => !negation.test(text) &&
+    /\bqr\b/.test(text) && /\b(?:ten nguoi nhan|ten nguoi thu huong|tai khoan nhan|chu tai khoan)\b.{0,40}\b(?:khac|khong khop|khong trung)\b.{0,50}\b(?:nguoi ky|hop dong|ben cho vay|cong ty)\b/.test(text))
+  if (describedMismatch) add('RULE_03_ENTITY_MISMATCH', 'HIGH', 65, 'Tên người nhận QR được mô tả khác với hợp đồng',
+    'Dừng chuyển tiền và đối chiếu tên pháp nhân, tài khoản nhận và người ký hợp đồng qua kênh chính thức.', describedMismatch)
 
   const impersonation = entity ? findQuote((text) => text.includes(normalizeVietnamese(entity))
     && /\b(?:mao danh|gia danh|gia mao)\b/.test(text) && !negation.test(text)) : undefined
@@ -423,6 +458,8 @@ export function evaluateHardRules(input: HardRuleInput) {
     const recoveryOffer = /\b(?:hua|cam ket|bao dam|thu hoi ho|lay lai ho|yeu cau|doi|bat buoc|can tam ung)\b/
     const evidence = (text: string) => !negation.test(text) &&
       !((ruleCode === 'RULE_09_BIOMETRIC_OTP_PHISHING' || ruleCode === 'RULE_11_DEEPFAKE_URGENT_COERCION') && remote.advice.test(text)) &&
+      !(ruleCode === 'RULE_09_BIOMETRIC_OTP_PHISHING' && /\b(?:khong nho|khong ro|chua ro|khong chac)\b.{0,55}\botp\b/.test(text) &&
+        !scamTactics.biometric.demand.test(text)) &&
       !(recoveryAdvice && (safeRecovery.test(text) || bankContact.test(text) && !recoveryOffer.test(text)))
     const sameClause = findQuote((text) => tactic.topic.test(text) && tactic.corroboration.test(text) && evidence(text))
     const topic = findQuote((text) => tactic.topic.test(text) && evidence(text))
@@ -438,19 +475,33 @@ export function evaluateHardRules(input: HardRuleInput) {
   }
 
   // Contextual requests need their sender and requested action in the same evidence clause.
-  const requestedAction = (text: string) => {
-    if (remote.advice.test(text)) return ''
+  const requestedAction = (quote: string) => {
+    const text = beforeUserResponse(quote)
+    if (remote.advice.test(text) || /\b(?:chua bao gio|(?:khong|dung|cho) (?:dung|su dung|qua|theo) (?:link|duong dan|lien ket))\b/.test(text)) return ''
     const request = remote.request.exec(text)
     return request ? text.slice(request.index) : ''
   }
   const appOrLink = (action: string) => remote.link.test(action) ||
     (remote.install.test(action) && (remote.sentInstaller.test(action) || !remote.officialStore.test(action)))
-  const identityRequest = findQuote((text) => remote.identity.test(text) && appOrLink(requestedAction(text)) &&
-    (remote.contact.test(text) || remote.authority.test(text) || remote.sender.test(text) || remote.sentInstaller.test(text)))
-  const authorityRequest = findQuote((text) => remote.authority.test(text) && remote.contact.test(text) &&
-    (remote.verifyOrPay.test(requestedAction(text)) || appOrLink(requestedAction(text))))
+  const identityRequest = findQuote((text) => {
+    const action = requestedAction(text)
+    return remote.install.test(action) && /\bapk gia\b/.test(action) ||
+      remote.identity.test(text) && appOrLink(action) &&
+      (remote.contact.test(text) || remote.authority.test(text) || remote.sender.test(text) || remote.sentInstaller.test(text))
+  })
+  const credentialRequest = findQuote(text => remote.sender.test(text) &&
+    remote.credential.test(requestedAction(text)) && /\b(?:link|duong dan|lien ket|https?)\b/.test(beforeUserResponse(text)))
+  const authorityRequest = findQuote((text) => {
+    if (!remote.authority.test(text)) return false
+    const action = requestedAction(text)
+    const transferForProof = /\bchuyen (?:khoan|tien|\d+)\b.{0,45}\bchung minh (?:vo toi|(?:tai khoan )?trong sach)\b/.test(action)
+    return transferForProof || remote.contact.test(text) && (remote.verifyOrPay.test(action) || appOrLink(action))
+  })
   const channelRequest = findQuote((text) => remote.sender.test(text) && appOrLink(requestedAction(text)))
-  if (identityRequest) {
+  if (credentialRequest && !findings.some(({ ruleCode }) => ruleCode === 'RULE_09_BIOMETRIC_OTP_PHISHING')) {
+    add('RULE_09_BIOMETRIC_OTP_PHISHING', 'CRITICAL', 85, 'Liên kết yêu cầu thông tin đăng nhập hoặc thanh toán',
+      'Không mở liên kết hoặc nhập mật khẩu, thông tin thẻ hay mã OTP. Tự mở ứng dụng chính thức để kiểm tra giao dịch.', credentialRequest)
+  } else if (identityRequest) {
     if (!findings.some(({ ruleCode }) => ruleCode === 'RULE_09_BIOMETRIC_OTP_PHISHING')) {
       add('RULE_09_BIOMETRIC_OTP_PHISHING', 'HIGH', 55, 'Yêu cầu định danh qua ứng dụng hoặc liên kết cần xác minh',
         'Không cài ứng dụng từ tệp được gửi và tránh mở liên kết trong tin nhắn. Tự mở ứng dụng chính thức hoặc liên hệ cơ quan qua số công khai để kiểm tra yêu cầu.', identityRequest)

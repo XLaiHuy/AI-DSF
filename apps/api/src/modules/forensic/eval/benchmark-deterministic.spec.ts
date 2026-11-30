@@ -4,7 +4,7 @@ import type { SessionContext } from '@fincopilot/shared-types'
 import type { PrismaService } from '../../../common/prisma.service'
 import type { AiGatewayService } from '../../ai-gateway/ai-gateway.service'
 import { prepareFollowUp } from '../forensic-follow-up'
-import { ForensicService } from '../forensic.service'
+import { ForensicService, type ForensicBenchmarkObservation } from '../forensic.service'
 import { benchmarkCases } from './benchmark-cases'
 import { benchmarkFixtures, createFixture } from './synthetic-fixtures'
 
@@ -42,7 +42,17 @@ describe('offline benchmark regression', () => {
     const service = new ForensicService(prisma, ai, config)
     const buffer = item.fixtureKey ? await createFixture(item.fixtureKey) : undefined
     expect(await service.screenAudit(item.fields, buffer ? [{ buffer }] : [])).toBeNull()
-    const audit = await service.audit(session, item.fields, buffer ? [{ buffer }] : [])
+    const onReport = vi.fn<(observation: ForensicBenchmarkObservation) => void>()
+    const audit = await service.audit(session, item.fields, buffer ? [{ buffer }] : [], undefined, {
+      onExtraction: () => undefined, onReport,
+    })
+    expect(onReport).toHaveBeenCalledOnce()
+    const { rulesVerdict, rulesScore } = onReport.mock.calls[0][0]
+    if (audit.riskAssessment?.abstention === true && rulesVerdict === 'SAFE') {
+      expect(audit).toMatchObject({ verdictLevel: 'CAUTION', riskScore: Math.max(30, rulesScore) })
+    } else {
+      expect(audit).toMatchObject({ verdictLevel: rulesVerdict, riskScore: rulesScore })
+    }
     if (buffer) expect(buffer.every((byte) => byte === 0)).toBe(true)
     if (item.fixtureKey) {
       const fixture = benchmarkFixtures[item.fixtureKey]
@@ -54,8 +64,7 @@ describe('offline benchmark regression', () => {
       expect(Boolean(reply.meta.suggestReaudit)).toBe(Boolean(turn.suggestReaudit))
       return reply.meta.intent
     })
-    // Current offline behavior is versioned separately from the gold labels.
-    // Known misses remain visible in the live benchmark without changing the rule engine to match the dataset.
+    // The legacy snapshot covers the pre-FERS decision; the published decision is checked above.
     const tamperRule = 'RULE_17_PROMPT_INJECTION_TAMPER'
     const tamperFindings = audit.findings.filter(({ ruleCode }) => ruleCode === tamperRule)
     // Assert the additive finding independently while preserving the original benchmark projection.
@@ -63,7 +72,7 @@ describe('offline benchmark regression', () => {
       ? [expect.objectContaining({ ruleCode: tamperRule, severity: 'HIGH' })]
       : [])
     expect([
-      audit.verdictLevel, audit.riskScore, audit.findings.map(({ ruleCode }) => ruleCode).filter((code) => code !== tamperRule).sort().join(','),
+      rulesVerdict, rulesScore, audit.findings.map(({ ruleCode }) => ruleCode).filter((code) => code !== tamperRule).sort().join(','),
       audit.mathBreakdown?.effectiveAprPct ?? '', audit.personalImpact?.status ?? '',
       audit.qrPayloads.map(({ qrScheme, currencyCode }) => [qrScheme, currencyCode ?? ''].join(':')).sort().join(','),
       followUps?.join(',') ?? '',

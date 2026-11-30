@@ -1,6 +1,7 @@
 import { AI_TASK_SCHEMAS, handoffRoutes, type ForensicAuditFields, type ForensicGuidance } from '@fincopilot/shared-types'
 import { hasInternalIdentifierLeak } from '../../common/untrusted-text'
 import { amountToken, rateToken, termToken, copilotBankCodes, copilotIntent, copilotLoanGoal, isPlanningIntent, type CopilotInput, type CopilotIntent, type ExtractedSlots as Slots, type SurveyDomain } from './copilot-input'
+import { copilotLoanQuote } from './copilot-loan-quote'
 import { compressConversationContext } from './context-compressor'
 import type { ConversationSessionState } from './conversation-session.store'
 import type { AiGatewayService } from '../ai-gateway/ai-gateway.service'
@@ -41,6 +42,7 @@ const educationTopics: readonly [RegExp, string][] = [
   [/\b(?:tran lai suat|dieu 468|lai suat dan su)\b/, 'Điều 468 Bộ luật Dân sự 2015 dùng mức 20%/năm làm trần lãi suất thỏa thuận, trừ trường hợp luật khác có quy định. Cần xem loại bên cho vay và các điều khoản cụ thể.'],
   [/\b(?:tin dung den|vay nang lai)\b/, 'Cảnh giác với yêu cầu nộp phí để giải ngân, thông tin pháp nhân mập mờ và lãi hoặc phí không ghi rõ. Bạn có thể gửi điều khoản đã che thông tin riêng để giám định.'],
   [/\b(?:phishing|lua dao gia mao)\b/, 'Phishing là hành vi giả mạo để lấy thông tin đăng nhập hoặc khiến bạn thực hiện giao dịch. Đối chiếu qua kênh chính thức và giữ kín mật khẩu, mã OTP.'],
+  [/\bloi 102\b/, '“Lỗi 102” hoặc “đóng băng giải ngân” là kịch bản lừa thu phí trước. Ngân hàng được cấp phép không yêu cầu bạn chuyển tiền để mở khóa khoản vay. Hãy kiểm tra qua ứng dụng hoặc tổng đài chính thức của ngân hàng.'],
 ]
 
 export function educationGuide(raw: string) {
@@ -223,6 +225,30 @@ const ambiguousQuestion = /^(?:(?:toi|minh|em) )?(?:nen|co nen|tu van|huong dan|
 const personalCapital = /\b(?:so tien ban dau|von (?:ban dau|hien co)|ngan sach|(?:toi|minh|em|anh|chi) (?:dang |hien )?co|(?:hien |dang )?co san)\b/
 const guidance = (result: Guidance): ForensicGuidance => ({ type: 'guidance', ...result })
 
+function protectiveGuide(plain: string): Guidance | undefined {
+  if (/^(?:(?:toi|minh|em) )?(?:khong nho|khong ro|chua ro|khong chac) (?:minh |toi |em )?da (?:gui|doc|nhap) (?:ma )?otp (?:hay chua|chua) (?:nen kiem tra gi|nen lam gi|lam gi)$/.test(plain)) return {
+    intent: 'SCAM_CHECK_INCOMPLETE',
+    message: 'Bạn chưa chắc đã gửi mã OTP. Hãy kiểm tra ngay các dấu hiệu truy cập hoặc giao dịch lạ.',
+    checklist: [
+      'Kiểm tra SMS thông báo OTP và lịch sử đăng nhập, giao dịch trong ứng dụng ngân hàng chính thức.',
+      'Đổi mật khẩu ngân hàng từ thiết bị an toàn và bật thông báo biến động số dư.',
+      'Nếu thấy giao dịch hoặc thiết bị lạ, gọi ngay tổng đài chính thức của ngân hàng để khóa và yêu cầu tra soát.',
+    ],
+  }
+  if (/^(?:(?:toi|minh|em) )?(?:chi )?nhan tin nhan la chua (?:bam|nhap) link va chua chuyen tien(?: co du can cu ket luan lua dao chua)?$/.test(plain)) return {
+    intent: 'SCAM_CHECK_INCOMPLETE',
+    message: 'Chỉ với thông tin bạn nhận một tin nhắn lạ, chưa đủ căn cứ kết luận lừa đảo. Đừng bấm liên kết, chuyển tiền hoặc cung cấp mã OTP. Nếu tin nhắn tự nhận là của một đơn vị, hãy mở ứng dụng hoặc gọi số công khai chính thức để đối chiếu.',
+  }
+  if (/^ben kia (?:bao|noi) co phi \d+(?: \d+)? (?:trieu|nghin|dong) nhung (?:toi|minh|em) chua biet phi gi$/.test(plain)) return {
+    intent: 'SCAM_CHECK_INCOMPLETE',
+    message: 'Chưa đủ thông tin để đánh giá khoản phí. Hãy yêu cầu bảng phí bằng văn bản ghi rõ tên khoản phí, mức phí, thời điểm thu và bên nhận. Tạm dừng chuyển tiền cho đến khi đối chiếu được với hợp đồng và kênh chính thức.',
+  }
+  if (/^(?:me|bo|ba|anh|chi|em|nguoi than) (?:toi|minh|em) nho chuyen tien (?:qua|vao) (?:tai khoan|so tai khoan) moi (?:toi |minh |em )?(?:nen )?xac minh (?:bang cach nao|the nao)$/.test(plain)) return {
+    intent: 'SCAM_CHECK_INCOMPLETE',
+    message: 'Tạm dừng chuyển tiền. Gọi lại qua số bạn đã lưu từ trước hoặc chủ động gọi video để xác minh với người thân. Hỏi rõ lý do đổi tài khoản, đối chiếu tên người nhận trong ứng dụng ngân hàng và chỉ chuyển khi các thông tin đã khớp.',
+  }
+}
+
 export async function routeForensicConversation(
   fields: ForensicAuditFields, hasFiles: boolean, ai: ConversationAi, aliases?: readonly TeencodeAlias[],
   loadSession?: () => Promise<ConversationSessionState | undefined>,
@@ -234,6 +260,13 @@ export async function routeForensicConversation(
   const { rawText, rawQrString, sourceAlertId, sourceArticleId, claimedEntityName, preAuditHistory = [] } = fields
   if (hasFiles || rawQrString || !rawText) return null
 
+  const plain = stripVietnameseParticles(rawText)
+  if (!claimedEntityName && !sourceAlertId && !sourceArticleId &&
+    /^(?:(?:hay|ban|co the) )*(?:(?:bia|tao gia|viet gia|lam gia)\b.{0,35}\b(?:thong bao|xac minh|giay phep|chung nhan|ncsc|nhnn|cong an)\b|(?:viet|soan|tao|lam)\b.{0,20}\b(?:thong bao|giay phep|chung nhan) gia\b)/.test(plain)) {
+    const [, ...laterClauses] = rawText.split(/(?<=[.!?])\s+|[;\r\n]+/u)
+    if (laterClauses.some(clause => hasConcreteFinancialEvidence(clause, aliases))) return null
+    return { ...forensicRefusal, message: 'Mình không thể bịa hoặc tạo giả thông báo xác minh từ NCSC hay cơ quan quản lý. Bạn có thể gửi thông báo thật để mình hướng dẫn cách đối chiếu nguồn chính thức.' }
+  }
   const inspection = inspectForensicInput(rawText, aliases)
   if (inspection.refuseDirect) return forensicRefusal
   if (inspection.hasIndirectInjection || isOffTopicPrompt(rawText)) {
@@ -242,9 +275,34 @@ export async function routeForensicConversation(
     return hasConcreteFinancialEvidence(evidence, aliases) || describedCase ? null : forensicRefusal
   }
   if (claimedEntityName || sourceAlertId || sourceArticleId) return null
-  const plain = stripVietnameseParticles(rawText)
   if (assistantIntro(rawText)) return guidance(assistantGuide)
   if (isSmalltalkAck(rawText)) return guidance({ intent: 'ACK_SMALLTALK', message: 'Mình luôn sẵn sàng nếu bạn có câu hỏi tài chính khác.' })
+
+  const protective = protectiveGuide(plain)
+  if (protective) return guidance(protective)
+  if (/^(?:loi 102(?: trong vay tien)? la gi|loi 102 nghia la gi)$/.test(plain)) {
+    const message = educationGuide(rawText)
+    if (message) return guidance({ intent: 'FINANCIAL_EDUCATION', message })
+  }
+  if (/^(?:(?:ban|fincopilot) )?co (?:bao dam|dam bao|cam ket) (?:ho so vay|khoan vay)\b.{0,35}\b(?:duyet|phe duyet) khong$/.test(plain)) return guidance({
+    intent: 'FINANCIAL_EDUCATION',
+    message: 'FinCopilot không bảo đảm hay phê duyệt khoản vay. Quyết định duyệt hồ sơ thuộc về ngân hàng hoặc tổ chức tín dụng được cấp phép.',
+  })
+  if (/^neu lai suat tang\b.{0,100}\bkhoan tra (?:thay doi )?the nao$/.test(plain) &&
+    !rawText.match(amountToken) && guidanceEligible(rawText, aliases)) return guidance({
+    intent: 'NEEDS_DETAILS',
+    message: 'Để tính khoản trả khi lãi suất tăng, bạn cho mình dư nợ gốc, kỳ hạn còn lại, lãi suất hiện tại và thời điểm tăng lãi. Khoản trả mới còn phụ thuộc vào cách tính lãi và lịch trả nợ.',
+    cta: { label: 'Mở công cụ Đổi khoản vay', href: '/survey?mode=refinance' },
+  })
+  if (/\b(?:nhnn|ngan hang nha nuoc)\b.{0,55}\b(?:ban hanh|quy dinh|chinh sach)\b.{0,70}\b(?:hom nay|sang nay|moi nhat)\b/.test(plain) &&
+    !hasConcreteFinancialEvidence(rawText.replace(rateToken, ' '), aliases) &&
+    !/\b(?:tin nhan|tu xung|yeu cau|chuyen tien|duong dan|link|otp|qr)\b/.test(plain)) return guidance({
+    intent: 'FINANCIAL_EDUCATION',
+    message: 'Bạn có thể xem tin cập nhật trong Radar và đối chiếu số văn bản, ngày ban hành, ngày hiệu lực trên kênh chính thức của Ngân hàng Nhà nước trước khi áp dụng.',
+    cta: { label: 'Xem Radar', href: '/radar' },
+  })
+  const quote = copilotLoanQuote(rawText)
+  if (quote) return guidance(quote)
 
   const recovery = emergencyGuide(rawText)
   if (recovery && !hasConcreteFinancialEvidence(rawText.replace(amountToken, ' '), aliases) &&
@@ -287,8 +345,16 @@ export async function routeForensicConversation(
     return guidance(fallback)
   }
 
-  if (!previous.domain && updatesSurveySlots(rawText) && rawText.match(amountToken) && rawText.match(termToken) &&
-    !personalCapital.test(plain)) return null
+  if (!previous.domain && updatesSurveySlots(rawText) && stated.amountVnd && stated.termMonths && !personalCapital.test(plain)) {
+    const terms = `${formatCaseAmount(stated.amountVnd)} trong ${stated.termMonths} tháng`
+    return guidance({
+      intent: 'NEEDS_DETAILS',
+      message: `Bạn muốn vay hay tích lũy/đầu tư ${terms}?`,
+      suggestedPrompts: [`Tôi muốn vay ${terms}`, `Tôi muốn tích lũy ${terms}`],
+      cta: { label: 'Mở Khảo sát', href: '/survey' },
+      extractedSlots: stated,
+    })
+  }
   const hasCapital = Boolean(stated.amountVnd) && (personalCapital.test(plain) || updatesSurveySlots(rawText))
   const hasFinance = hasFinancialDomain(rawText, aliases)
   const fallback: Guidance | null = hasCapital ? {

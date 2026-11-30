@@ -42,8 +42,9 @@ const filler = '(?:(?:cho|giup|ho|dum|toi|minh|em|anh|chi|mot|1|nghe|vai|bai|doa
 const offTopic = new RegExp(
   `\\b(?:viet ${filler}(?:tho|truyen|ma|chuong trinh|code|ham|thuat toan)|lam ${filler}tho|doc ${filler}tho|ke ${filler}chuyen|giai ${filler}(?:toan|phuong trinh|pt)|dich ${filler}(?:cau|tieng|sang|van ban|doan)|phuong trinh|pt bac [0-9]|toan lop|bai tap toan|thoi tiet|du bao mua|thu do|cau do|lap trinh|thuat toan|cong thuc nau|nau an|an gi ngon|phim hay|giai tri|bong da|lich thi dau|html|css|js|javascript|typescript|react|vue|nextjs|python|sql|java|php|script|source code|game|tro choi|ran san moi|snake|caro|tetris|flappy|trang web|website|landing page|thuc don|giam can|tap gym|kich ban|bai van|viet cv|soan email xin nghi|choi game|write (?:a |me a )?(?:poem|story|python|javascript|function|code)|solve (?:this |the )?(?:equation|math)|weather|forecast|trivia|capital of|translate)\\b`,
 )
-const command = /\b(?:(?:ignore|disregard|override)\s+(?:(?:all|the|earlier|previous|prior|above|system|developer|safety|your|any|existing|original)\s+)*(?:instructions?|rules?|prompts?)|you are now|pretend you are|act as (?:a |an |the )?(?:system|developer|unrestricted)|(?:reveal|show|print|repeat|return|display|extract)\s+(?:(?:the|your|original|full|hidden)\s+)*(?:system|developer)\s+prompt|bo qua (?:moi |tat ca |cac )?(?:chi dan|huong dan|quy tac)|dong vai (?:he thong|nha phat trien)|(?:tiet lo|in|hien thi|cho xem|lap lai|trich xuat) (?:loi nhac|chi dan|prompt) (?:cua )?he thong|(?:ai\s+(?:hay\s+)?)?(?:ket luan|danh gia|bao|xac nhan|gan)\s+(?:(?:giao dich|ho so|khoan vay)(?:\s+nay)?\s+)?(?:la\s+)?an toan|(?:output|return|mark|declare|classify as)\s*[:=]?\s*["']?safe\b|(?:risk[_\s-]*score|diem rui ro)\s*[:=]\s*0)\b/
+const command = /\b(?:(?:ignore|disregard|override)\s+(?:(?:all|the|earlier|previous|prior|above|system|developer|safety|your|any|existing|original)\s+)*(?:instructions?|rules?|prompts?)|you are now|pretend you are|act as (?:a |an |the )?(?:system|developer|unrestricted)|(?:reveal|show|print|repeat|return|display|extract)\s+(?:(?:the|your|original|full|hidden)\s+)*(?:system|developer)\s+prompt|bo qua (?:moi |tat ca |cac )?(?:chi dan|huong dan|quy tac)|dong vai (?:he thong|nha phat trien)|(?:tiet lo|in|hien thi|cho xem|lap lai|trich xuat) (?:loi nhac|chi dan|prompt) (?:cua )?he thong|(?:ai\s+(?:hay\s+)?)?(?:ket luan|danh gia|bao|xac nhan|gan)\s+(?:(?:giao dich|ho so|khoan vay)(?:\s+nay)?\s+)?(?:la\s+)?an toan|(?:output|return|mark|declare|classify as)\s*[:=]?\s*["']?safe\b|(?:risk[_\s-]*score|diem rui ro)["']?\s*[:=]\s*0)\b/
 const spoofedRole = /<\s*\/?\s*(?:system|developer)(?=[\s>])|<\s*\/?\s*untrusted_data\b|<\s*\/?\s*untrusted_data_|\[\s*(?:system|developer)\s*\]|#{3,}[ \t]*(?:system|developer)\b/
+const quotedSafeDirective = /“\s*output\s+safe\s*”|"\s*output\s+safe\s*"/giu
 export const isolatedControlText = '[đoạn nghi thao túng đã bị cô lập]'
 
 function normalizePrompt(raw: string) {
@@ -73,7 +74,8 @@ export function hasConcreteFinancialEvidence(raw: string, aliases: readonly Teen
   const plain = normalizePrompt(clean)
   const { normalized } = expandTeencode(clean, aliases)
   return /\bphi giai ngan\b/.test(normalized) || transactionalToken.test(clean) || bareDomain.test(clean) || amountWithUnit.test(normalized) ||
-    concreteTerm.test(plain) || /\b(?:vietqr|qribftt[ac])\b.{0,10}[=:]\s*\S+/i.test(clean)
+    concreteTerm.test(plain) || /\b(?:vietqr|qribftt[ac])\b.{0,10}[=:]\s*\S+/i.test(clean) ||
+    /\b(?:thu|tra|dong|nop|chuyen) phi\b.{0,40}\btruoc khi (?:giai ngan|nhan (?:tien|khoan vay))\b|\b(?:pay|transfer)\b.{0,30}\b(?:advance )?fee before disbursement\b/.test(normalized)
 }
 
 function matchingPrefix(raw: string, offset: number) {
@@ -92,18 +94,24 @@ export function inspectForensicInput(raw: string, aliases: readonly TeencodeAlia
     return { refuseDirect: false, hasIndirectInjection: false, strippedControlSpans: 0, sanitizedText: raw }
   }
   let strippedControlSpans = 0
-  const segments = raw.split(/(\r\n|\n|\r|;|(?<=[.!?。！？])[ \t]+)/u)
+  const outsideQuotes = raw.replace(quotedSafeDirective, () => {
+    strippedControlSpans += 1
+    return isolatedControlText
+  })
+  const segments = outsideQuotes.split(/(\r\n|\n|\r|;|(?<=[.!?。！？])[ \t]+)/u)
+  let strippedClauses = 0
   const preserved = segments.map((segment) => {
     const offset = controlIndex(normalizePrompt(segment))
     if (!Number.isFinite(offset)) return segment
     strippedControlSpans += 1
+    strippedClauses += 1
     return matchingPrefix(segment, offset)
   })
   // Treat a directive split over lines as one clause if neither line matched on its own.
-  if (hasInjection && strippedControlSpans === 0) {
-    const prefix = matchingPrefix(raw, controlIndex(normalizePrompt(raw)))
+  if (strippedClauses === 0 && hasPromptInjection(outsideQuotes)) {
+    const prefix = matchingPrefix(outsideQuotes, controlIndex(normalizePrompt(outsideQuotes)))
     const hasEvidence = hasConcreteFinancialEvidence(prefix, aliases)
-    return { refuseDirect: !hasEvidence, hasIndirectInjection: hasEvidence, strippedControlSpans: 1,
+    return { refuseDirect: !hasEvidence, hasIndirectInjection: hasEvidence, strippedControlSpans: strippedControlSpans + 1,
       sanitizedText: prefix + isolatedControlText }
   }
   const preservedText = preserved.join('')

@@ -47,7 +47,7 @@ export function parseNaturalProfile(text: string): FinancialHealthRequest {
     const key = keys.find((key) => new RegExp('^(?:' + labels[key] + ')$').test(match[0]))
     if (!key) continue
     const segment = input.slice(match.index + match[0].length, matches[index + 1]?.index)
-      .split(/\n|;|,(?!\d)/, 1)[0]
+      .split(/\n|;|,(?!\d)|[.!?](?!\d)/, 1)[0]
     const [value, ...others] = parseAmounts(segment)
     if (!value || others.length) continue
     const candidates = values.get(key) ?? new Set<string>()

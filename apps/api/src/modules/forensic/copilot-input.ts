@@ -59,7 +59,7 @@ const safeLoan = /\bvay\b.{0,28}\b(?:toi da|bao nhieu (?:thi|de) an toan)\b/
 const goalPlanner = /\b(?:can|nen|phai) (?:gop|tich luy|de danh) bao nhieu\b|\b(?:gop|de danh) bao nhieu (?:moi|hang) thang\b/
 
 const refinance = /\b(?:dao no|doi khoan vay|chuyen khoan vay|tai cap von|tai tai tro(?: khoan vay)?)\b/
-const loan = /\b(?:(?:muon|can|dinh|tinh|du dinh|neu|nen|ke hoach|tinh thu) vay\b|vay (?:mua\b|tin chap\b|the chap\b|\d)|(?:tinh|so sanh) (?:tien tra gop|khoan vay|lich tra no)\b)/
+const loan = /\b(?:(?:muon|can|dinh|tinh|du dinh|neu|nen|ke hoach|tinh thu) vay\b|vay (?:them\b|mua\b|tin chap\b|the chap\b|\d)|(?:tinh|so sanh) (?:tien tra gop|khoan vay|lich tra no)\b)/
 const invest = /\b(?:dau tu|quy mo)\b/
 const savings = /\b(?:gui tiet kiem|tich luy)\b/
 const profile = /\b(?:suc khoe tai chinh|danh gia tai chinh ca nhan)\b/
@@ -140,7 +140,7 @@ export function copilotGoalAmounts(raw: string) {
     const prefix = normalizeVietnamese(raw.slice(Math.max(0, match.index - 80), match.index))
     return [{ value,
       target: /\b(?:muon co|dat|muc tieu|tich luy du|can du)(?: (?:la|du|khoang))*$/.test(prefix),
-      initial: /\b(?:dang co|hien co|da co|co san|von ban dau)(?: (?:la|khoang))*$/.test(prefix),
+      initial: /\b(?:dang co|hien co|da co|co san|von ban dau|(?:toi|minh|em|anh|chi) co)(?: (?:la|khoang))*$/.test(prefix),
     }]
   })
   const targets = figures.filter(item => item.target)

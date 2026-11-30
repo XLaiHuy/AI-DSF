@@ -123,7 +123,9 @@ describe('audit stream route', () => {
         narrative: validRetry && JSON.parse(input.text).qualitativeOnly ? safe : ungrounded, immediateActions: [],
       }),
     }))
-    const response = await inject({ payload: { rawText: 'Mình xem lại hóa đơn tiền ăn.' } })
+    const response = await inject({ payload: {
+      rawText: 'Mình xem lại hóa đơn tiền ăn. Cả nhóm đã đối chiếu hóa đơn với các món đã gọi rồi thống nhất cách chia theo từng phần.',
+    } })
     const result = events(response.body).find((event) => event.type === 'result')
     expect(generate.mock.calls.map(([task, , input]) => [task, JSON.parse(input.text).qualitativeOnly])).toEqual([
       ['FORENSIC_VERDICT_NARRATIVE', undefined], ['FORENSIC_VERDICT_NARRATIVE', true],

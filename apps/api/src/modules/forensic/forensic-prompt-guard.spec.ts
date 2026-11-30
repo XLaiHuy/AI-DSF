@@ -184,7 +184,9 @@ describe('forensic prompt guard', () => {
     await expect(route('đổi lại 48 tháng', [{
       role: 'assistant', content: summary?.message ?? '', intent: 'NEEDS_DETAILS',
     }])).resolves.toMatchObject({ extractedSlots: { amountVnd: '200000000', termMonths: 48 } })
-    await expect(route('200 triệu trong 36 tháng', [])).resolves.toBeNull()
+    await expect(route('200 triệu trong 36 tháng', [])).resolves.toMatchObject({
+      type: 'guidance', intent: 'NEEDS_DETAILS', extractedSlots: { amountVnd: '200000000', termMonths: 36 },
+    })
     await expect(route('đổi lại 300 triệu trong 48 tháng, bên kia báo lãi 8%', withAmount)).resolves.toBeNull()
     await expect(route('vay tại Vietcombank', withAmount)).resolves.toBeNull()
     await expect(route('viết HTML rắn săn mồi', withAmount)).resolves.toMatchObject({ type: 'refusal' })

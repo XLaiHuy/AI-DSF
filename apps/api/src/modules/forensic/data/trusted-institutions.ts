@@ -195,7 +195,8 @@ export const scamTactics = {
   },
   biometric: {
     topic: /\b(otp|sinh trac hoc|quet (?:nhan dien )?khuon mat|xac thuc khuon mat)\b/,
-    corroboration: /\b(link la|duong dan la|app la|ung dung la|cai dat|chia se man hinh|gui (?:ma )?otp|cung cap (?:ma )?otp|doc (?:ma )?otp)\b/,
+    demand: /\b(?:doi|yeu cau|xin|hoi|bat (?:doc|gui|cung cap)) (?:ma )?otp\b/,
+    corroboration: /\b(link la|duong dan la|app la|ung dung la|cai dat|chia se man hinh|(?:gui|cung cap|doc|doi|yeu cau|xin|hoi) (?:ma )?otp|bat (?:doc|gui|cung cap) (?:ma )?otp)\b/,
   },
   exchange: {
     topic: /\b(san (?:crypto|tien ao|giao dich|dau tu)|vi crypto|vi tien ao|san binance)\b/,
@@ -203,18 +204,19 @@ export const scamTactics = {
   },
   coercion: {
     topic: /\b(deepfake|gia (?:giong|mat)|gia mao (?:video|giong noi)|bat coc|tong tien|gia danh (?:cong an|toa an|sep|ke toan)|mao danh (?:sep|ke toan)|cuoc goi video)\b/,
-    corroboration: /\b(chuyen tien ngay|chuyen gap|nop tien ngay|tien chuoc|giai cuu|chung minh (?:thu nhap|vo toi)|giu bi mat)\b/,
+    corroboration: /\b(chuyen tien ngay|chuyen gap|nop tien ngay|tien chuoc|giai cuu|chung minh (?:thu nhap|vo toi|(?:tai khoan )?trong sach)|giu bi mat)\b/,
   },
   remoteRequest: {
     authority: /\b(?:cong an|canh sat|vien kiem sat|toa an|cuc thue|chi cuc thue|co quan thue|dien luc)\b/,
-    sender: /\b(?:shipper|giao hang|don hang|hai quan|thue|dien luc|ngan hang)\b/,
+    sender: /\b(?:shipper|giao hang|don hang|hai quan|thue|dien luc|ngan hang|nguoi mua(?: hang)?|nguoi ban(?: hang)?)\b/,
     contact: /\b(?:goi|nhan (?:tin|bao|yeu cau)|tin nhan|tu xung|mao danh|gia danh|gui sms)\b/,
     request: /\b(?:yeu cau|bao|bat|doi|de nghi|gui (?:cho )?(?:link|duong link|duong dan))\b/,
     identity: /\b(?:vneid|dinh danh|cccd|can cuoc cong dan|sinh trac hoc)\b/,
-    install: /\b(?:cai(?: dat)?|tai(?: ve| xuong)?) (?:app|ung dung|file apk|tep apk|apk|vneid)\b/,
+    install: /\b(?:cai(?: dat)?|tai(?: ve| xuong)?) (?:app|ung dung|vneid|(?:(?:file|tep) )?(?:[a-z0-9]+ ){0,4}apk)\b/,
     link: /\b(?:bam|nhap|mo|click|truy cap|an)\b.{0,25}\b(?:link|duong dan|lien ket)\b/,
     sentInstaller: /\b(?:apk|(?:qua|tu|theo) (?:link|duong link|duong dan|lien ket|tep gui kem))\b/,
-    verifyOrPay: /\b(?:xac minh|xac thuc|chuyen(?: khoan| tien)|nop tien)\b/,
+    verifyOrPay: /\b(?:xac minh|xac thuc|chuyen (?:khoan|tien|\d+)|nop tien)\b/,
+    credential: /\b(?:dang nhap (?:ngan hang|tai khoan|e banking|internet banking)|nhap (?:mat khau|thong tin the|(?:ma )?otp))\b/,
     advice: /\b(?:canh bao (?:thu doan|lua dao|ve viec)|canh giac (?:voi|thu doan)|(?:khong|dung|cho) (?:(?:nen|duoc|can|phai) )?(?:yeu cau|bao|bat|doi|de nghi|bam|nhap|mo|click|truy cap|an|cai|tai|chuyen|nop|xac minh|xac thuc))\b/,
     officialStore: /\b(?:app store|ch play|google play)\b/,
   },

@@ -27,7 +27,24 @@ const money = (value: Decimal.Value) => {
 const systemRules = new Set(['RULE_03_ENTITY_MISMATCH', 'RULE_05_NCSC_THREAT_MATCH', 'RULE_14_CHANNEL_REPUTATION'])
 const contextRules = new Set(['RULE_15_CHANNEL_RISK', 'RULE_16_TRANSFER_AMOUNT_REVIEW', 'RULE_17_PROMPT_INJECTION_TAMPER'])
 
-export function buildForensicRiskAssessment(audit: ForensicAuditResponse, options?: {
+type AssessmentEvidence = Pick<ForensicAuditResponse, 'verdictLevel' | 'riskScore' | 'deterministicOverride' |
+  'qrPayloads' | 'entityLicense' | 'mathBreakdown' | 'findings' | 'reasoningFindings' | 'privacyProof'>
+
+export const abstentionNarrative = {
+  narrative: 'Chưa đủ dữ kiện để kết luận an toàn. Không nên chuyển tiền cho đến khi xác minh được tên pháp nhân, hợp đồng hoặc mã QR qua kênh chính thức.',
+  immediateActions: [
+    'Tạm dừng chuyển tiền và xác minh người nhận hoặc bên cho vay qua kênh chính thức.',
+    'Gửi thêm hợp đồng đã che thông tin riêng, mã QR hoặc tên pháp nhân để đối chiếu.',
+  ],
+}
+
+export function abstentionVerdict(verdict: Pick<ForensicAuditResponse, 'verdictLevel' | 'riskScore'>, assessment: ForensicRiskAssessment) {
+  return assessment.abstention && verdict.verdictLevel === 'SAFE'
+    ? { verdictLevel: 'CAUTION' as const, riskScore: Math.max(30, verdict.riskScore) }
+    : { verdictLevel: verdict.verdictLevel, riskScore: verdict.riskScore }
+}
+
+export function buildForensicRiskAssessment(audit: AssessmentEvidence, options?: {
   sourceAlertVerified?: boolean; threatCategory?: string | null
 }): ForensicRiskAssessment {
   const evidenceChain: ForensicEvidenceChainItem[] = []
@@ -68,7 +85,8 @@ export function buildForensicRiskAssessment(audit: ForensicAuditResponse, option
   }
   for (const finding of audit.findings) {
     const quote = finding.evidenceQuote.trim()
-    const grade = systemRules.has(finding.ruleCode) && (finding.matchedIndicatorId || finding.ruleCode === 'RULE_03_ENTITY_MISMATCH')
+    const grade = systemRules.has(finding.ruleCode) && (finding.matchedIndicatorId ||
+      finding.ruleCode === 'RULE_03_ENTITY_MISMATCH' && audit.qrPayloads.some(qr => qr.entityMismatchFlag))
       ? 'A' : quote && !contextRules.has(finding.ruleCode) ? 'B' : 'C'
     add(grade, grade === 'A' ? 'Đối chiếu từ hệ thống' : grade === 'B' ? 'Hợp đồng hoặc tin nhắn' : 'Dấu hiệu trong tình huống',
       quote || (hasInternalIdentifierLeak([finding.title]) ? 'Có dấu hiệu cần kiểm tra.' : finding.title),

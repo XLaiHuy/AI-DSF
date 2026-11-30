@@ -83,13 +83,14 @@ describe('grounded second-pass reasoning', () => {
     })
   })
 
-  it('skips the deep call for EASY and leaves the baseline unchanged when no quotes match', async () => {
+  it('skips the deep call for EASY and abstains when no reasoning quotes match', async () => {
     const easy = setup(0, [high])
     await expect(easy.service.audit(session, { rawText: 'Mình đang xem lại hóa đơn tiền ăn.' }, []))
       .resolves.toMatchObject({ complexityTier: 'EASY', reasoningFindings: [] })
     expect(easy.generate.mock.calls.some(([task]) => task === 'FORENSIC_DEEP_REASONING')).toBe(false)
     await expect(setup(0.72, [high]).service.audit(session, { rawText: 'Mình đang xem lại hóa đơn tiền ăn.' }, []))
-      .resolves.toMatchObject({ complexityTier: 'HARD', reasoningFindings: [], verdictLevel: 'SAFE', riskScore: 0 })
+      .resolves.toMatchObject({ complexityTier: 'HARD', reasoningFindings: [], verdictLevel: 'CAUTION', riskScore: 30,
+        riskAssessment: { abstention: true, evidenceConfidence: 'D4' } })
   })
 
   it.each([
@@ -135,11 +136,12 @@ describe('grounded second-pass reasoning', () => {
     'Tôi kiểm tra đơn hàng trong ứng dụng chính thức.',
     'Tôi chuyển tiền mua hàng theo hóa đơn.',
     'Mã OTP dùng để đăng nhập. Cài đặt ứng dụng lịch từ App Store.',
-  ])('keeps advice and ordinary activity at SAFE 0/100 (%s)', async (rawText) => {
+  ])('keeps advice and ordinary activity free of fraud findings (%s)', async (rawText) => {
     const { service } = setup(0, [])
     expect(await service.screenAudit({ rawText }, [])).toBeNull()
     await expect(service.audit(session, { rawText }, []))
-      .resolves.toMatchObject({ verdictLevel: 'SAFE', riskScore: 0, findings: [] })
+      .resolves.toMatchObject({ verdictLevel: 'CAUTION', riskScore: 30, findings: [],
+        riskAssessment: { abstention: true, evidenceConfidence: 'D4' } })
   })
 
   it.each(['sếp', 'kế toán'])('recognizes explicit impersonation of a %s with an urgent transfer', async (role) => {

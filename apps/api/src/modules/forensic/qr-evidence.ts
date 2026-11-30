@@ -47,5 +47,6 @@ export function maskForensicText(value: string, fullyRedact = false): string {
   return maskPii(value.replaceAll('\0', '').replace(httpLink, (link) => fullyRedact ? '[ĐÃ CHE]' : maskedQrLink(link))
     .replace(/(?<![a-z0-9])(?:0x[a-f0-9]{40}|T[1-9A-HJ-NP-Za-km-z]{33}|[13][1-9A-HJ-NP-Za-km-z]{25,34}|bc1[ac-hj-np-z02-9]{11,71})(?![a-z0-9])/gi,
       (account) => fullyRedact ? '[ĐÃ CHE]' : maskAccount(account)), fullyRedact)
-    .replace(/\b((?:OTP|PIN|CVV|CVC)\s*(?:là\s+|[:=]\s*)?)\d{3,8}\b/giu, fullyRedact ? '$1[ĐÃ CHE]' : '$1***')
+    .replace(/\b((?:OTP|PIN|CVV|CVC)\s*(?:c[uủ]a\s+(?:t[oô]i|m[iì]nh|em|b[aạ]n)\s+)?(?:l[aà]\s+|[:=]\s*)?)\d(?:[ .-]?\d){2,7}(?![ .-]?\d)\b/giu,
+      fullyRedact ? '$1[ĐÃ CHE]' : '$1***')
 }

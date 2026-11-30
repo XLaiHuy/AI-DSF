@@ -35,7 +35,7 @@ import { communityProposalQueue } from './community-proposal.processor'
 import { CopilotToolsService } from './copilot-tools.service'
 import { ConversationSessionStore } from './conversation-session.store'
 import type { PreAuditTurn } from './context-compressor'
-import { buildForensicRiskAssessment } from './risk-assessment.engine'
+import { abstentionNarrative, abstentionVerdict, buildForensicRiskAssessment } from './risk-assessment.engine'
 import { routeForensicConversation, type ConversationThreadContext } from './forensic-conversation'
 import { type CommunityProposal, ThreatMemoryService } from './threat-memory.service'
 
@@ -43,6 +43,8 @@ const institutionCacheTtlMs = 5 * 60_000
 
 export type ForensicBenchmarkObservation = {
   baselineVerdict: ForensicAuditResponse['verdictLevel']
+  rulesVerdict: ForensicAuditResponse['verdictLevel']
+  rulesScore: number
   reasoningProvider: string | null
   reasoningProposed: number
   reasoningGrounded: number
@@ -368,7 +370,14 @@ export class ForensicService {
     }).catch(() => null)
     const reasoningFindings = reasoning ? groundReasoningFindings(reasoning.output.findings, maskedEvidence, redact) : []
     if (shouldReason) stage('REASONING', 'done')
-    const { verdictLevel, riskScore } = elevateVerdict(baseline, reasoningFindings)
+    const verdict = elevateVerdict(baseline, reasoningFindings)
+    const privacyProof = { sourceFilesPurgedAt: sourceFilesPurgedAt.toISOString(), rawTextMasked: evidence.rawText ? redact(evidence.rawText) : null }
+    const riskAssessment = buildForensicRiskAssessment({
+      ...verdict, deterministicOverride: rules.deterministicOverride, findings, reasoningFindings, qrPayloads,
+      mathBreakdown, entityLicense: rules.entityLicense, privacyProof,
+    }, { sourceAlertVerified: Boolean(sourceAlert), threatCategory: sourceAlert?.threatCategory })
+    const { verdictLevel, riskScore } = abstentionVerdict(verdict, riskAssessment)
+    const useAbstentionNarrative = riskAssessment.abstention && verdictLevel !== 'HIGH_RISK'
     const claimedEntityName = evidence.claimedEntityName ? redact(evidence.claimedEntityName) : null
     const legalCitations = selectLegalCitations({ verdictLevel, mathBreakdown, findings, qrPayloads, entityLicense: rules.entityLicense, claimedEntityName,
       maskedEvidence: shouldReason ? maskedEvidence : [...evidence.evidence, ...evidence.visionQuotes].map(redact) })
@@ -376,7 +385,7 @@ export class ForensicService {
       verdictLevel, riskScore, claimedEntityName, entityLicense: rules.entityLicense, qrPayloads,
       mathBreakdown, personalImpact, findings, reasoningFindings, legalCitations,
     })
-    const fallback = deterministicNarrative({
+    const fallback = useAbstentionNarrative ? abstentionNarrative : deterministicNarrative({
       verdictLevel, findingCount: dossier.findingCount, claimedEntityName, qrPayloads, mathBreakdown, personalImpact, findings,
     })
     const narrativeTask = 'FORENSIC_VERDICT_NARRATIVE'
@@ -400,7 +409,7 @@ export class ForensicService {
       const paymentMentioned = mentionsCasePayment(text, dossier)
       return { generated, text, grounded, paymentMentioned, accepted: grounded && paymentMentioned }
     }
-    let candidate = await generateNarrative(false)
+    let candidate = useAbstentionNarrative ? null : await generateNarrative(false)
     const narrativeRetried = candidate !== null && !candidate.accepted
     if (narrativeRetried) candidate = await generateNarrative(true) ?? candidate
     const narrative = candidate?.accepted ? candidate : null
@@ -409,6 +418,7 @@ export class ForensicService {
     const degradedMode = evidence.visionDegraded || !narrative || (shouldReason && !reasoning)
     benchmark?.onReport({
       baselineVerdict: baseline.verdictLevel,
+      rulesVerdict: verdict.verdictLevel, rulesScore: verdict.riskScore,
       reasoningProvider: reasoning?.provider ?? null,
       reasoningProposed: reasoning?.output.findings.length ?? 0,
       reasoningGrounded: reasoningFindings.length,
@@ -425,7 +435,7 @@ export class ForensicService {
       claimedEntityName,
       entityLicense: rules.entityLicense,
       mathBreakdown, qrPayloads, findings, personalImpact, legalCitations,
-      privacyProof: { sourceFilesPurgedAt: sourceFilesPurgedAt.toISOString(), rawTextMasked: evidence.rawText ? redact(evidence.rawText) : null },
+      privacyProof, riskAssessment,
       aiNarrative: narrative?.text ?? fallback.narrative,
       immediateActions: [...new Set([...fallback.immediateActions, ...actions])].slice(0, 6),
       intentSignals: evidence.intentSignals,
@@ -475,9 +485,7 @@ export class ForensicService {
       }
     }
     stage('NARRATIVE', 'done')
-    return { ...response, riskAssessment: buildForensicRiskAssessment(response, {
-      sourceAlertVerified: Boolean(sourceAlert), threatCategory: sourceAlert?.threatCategory,
-    }) }
+    return response
   }
 
   private async loadFinancialProfile(session: SessionContext) {
@@ -539,13 +547,25 @@ export class ForensicService {
   async list(session: SessionContext) {
     const audits = await this.prisma.forensicAudit.findMany({
       where: ownerFilter(session),
-      select: { id: true, verdictLevel: true, riskScore: true, claimedEntityName: true, createdAt: true },
+      select: { id: true, verdictLevel: true, riskScore: true, claimedEntityName: true, createdAt: true,
+        extractedClaimsJson: true, rawTextMasked: true, sourceFilesPurgedAt: true,
+        sourceAlert: { select: { verificationStatus: true, publishedAt: true } },
+        qrPayloads: { take: 1, select: { id: true } }, findings: { take: 1, select: { id: true } } },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: 50,
     })
-    return ForensicAuditListResponseSchema.parse({ audits: audits.map(({ id, createdAt, ...audit }) => ({
-      ...audit, auditId: id, createdAt: createdAt.toISOString(),
-    })) })
+    return ForensicAuditListResponseSchema.parse({ audits: audits.map(row => {
+      const verdict = { verdictLevel: ForensicAuditResponseSchema.shape.verdictLevel.parse(row.verdictLevel), riskScore: row.riskScore }
+      const summary = { ...verdict, auditId: row.id, claimedEntityName: row.claimedEntityName, createdAt: row.createdAt.toISOString() }
+      if (verdict.verdictLevel !== 'SAFE' || row.qrPayloads.length || row.findings.length) return summary
+      const extras = reportExtras.safeParse(row.extractedClaimsJson).data
+      const assessment = buildForensicRiskAssessment({
+        ...verdict, deterministicOverride: false, qrPayloads: [], findings: [],
+        mathBreakdown: extras?.mathBreakdown ?? null, entityLicense: extras?.entityLicense, reasoningFindings: extras?.reasoningFindings,
+        privacyProof: { sourceFilesPurgedAt: row.sourceFilesPurgedAt.toISOString(), rawTextMasked: row.rawTextMasked },
+      }, { sourceAlertVerified: row.sourceAlert?.verificationStatus === 'VERIFIED' && Boolean(row.sourceAlert.publishedAt) })
+      return { ...summary, ...abstentionVerdict(verdict, assessment) }
+    }) })
   }
 
   async recordFeedback(session: SessionContext, id: string, input: UserAuditFeedback) {
@@ -636,7 +656,12 @@ export class ForensicService {
     const riskAssessment = buildForensicRiskAssessment(audit, {
       sourceAlertVerified: Boolean(verifiedAlert), threatCategory: verifiedAlert ? row.sourceAlert?.threatCategory : null,
     })
-    return { ...audit, riskAssessment, legalCitations: audit.legalCitations?.map((item) => ({
+    const verdict = abstentionVerdict(audit, riskAssessment)
+    return { ...audit, ...verdict, riskAssessment,
+      ...(riskAssessment.abstention && verdict.verdictLevel !== 'HIGH_RISK' && {
+        aiNarrative: abstentionNarrative.narrative, immediateActions: abstentionNarrative.immediateActions,
+      }),
+      legalCitations: audit.legalCitations?.map((item) => ({
       ...item, caseRelevance: item.caseRelevance ?? currentCitations.find(({ code }) => code === item.code)?.caseRelevance,
     })) ?? currentCitations }
   }
