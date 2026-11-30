@@ -2,13 +2,12 @@
 
 import { useQuery } from '@tanstack/react-query'
 import Link from 'next/link'
-import { Button, Card } from '@/components/ui'
+import { Button } from '@/components/ui'
 import { formatVietnamTime, surveyHistoryQuery, surveySessionHref, surveySessionLabel } from '@/lib/workspace-data'
 
 export function SurveyHistory() {
   const history = useQuery(surveyHistoryQuery)
-  return <Card className="gap-3 p-5 sm:p-6">
-    <h2 className="text-base font-semibold">Lịch sử khảo sát</h2>
+  return <div>
     {history.isPending && <p role="status" className="text-sm text-muted-foreground">Đang tải lịch sử khảo sát…</p>}
     {history.isError && <div role="alert" className="space-y-2 text-sm">
       <p className="text-destructive">Chưa tải được lịch sử khảo sát.</p>
@@ -23,5 +22,5 @@ export function SurveyHistory() {
         </p>
       </li>)}
     </ul>}
-  </Card>
+  </div>
 }

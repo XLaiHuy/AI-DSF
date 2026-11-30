@@ -11,6 +11,7 @@ const alertId = '22222222-2222-4222-8222-222222222222'
 const article = {
   id: articleId,
   title: 'NHNN điều chỉnh định hướng lãi suất cho vay',
+  summaryText: 'Ngân hàng Nhà nước công bố định hướng mới về lãi suất cho vay.',
   canonicalUrl: 'https://example.test/rate-news',
   publishedAt: '2026-11-20T08:00:00.000Z',
   categories: ['INTEREST_RATE'], image: null,
@@ -53,6 +54,14 @@ const server = createServer(async (request, response) => {
   response.setHeader('content-type', 'application/json; charset=utf-8')
   const liveRequest = /(?:^|;\s*)fincopilot_e2e_mode=phase-two(?:;|$)/.test(request.headers.cookie ?? '')
   const liveTrends = /^\/api\/v1\/radar\/alerts\/trends(?:\?|$)/.test(request.url ?? '')
+  if (request.method === 'GET' && request.url === '/api/v1/radar/spotlight') {
+    response.setHeader('cache-control', 'private, no-store')
+    response.end(JSON.stringify({ mode: 'HOT_TREND', generatedAt: new Date().toISOString(),
+      lead: 'Tin tài chính đáng chú ý trong ngày.', synthesis: [article.summaryText], personalSummary: null,
+      items: [{ id: article.id, title: article.title, category: 'FINANCE', score: 45,
+        href: '/radar/' + article.id, publishedAt: article.publishedAt, sourceName: 'NHNN' }] }))
+    return
+  }
   if (liveTrends || (liveRequest &&
       /^\/api\/v1\/(?:auth|profile|forensic|survey|calculator)(?:[/?]|$)/.test(request.url ?? ''))) {
     const upstream = httpRequest({
@@ -236,7 +245,8 @@ const server = createServer(async (request, response) => {
     let body = ''
     for await (const chunk of request) body += chunk
     const mode = JSON.parse(body || '{}').mode === 'PERSONALIZED' ? 'PERSONALIZED' : 'GENERAL'
-    response.end(JSON.stringify({ mode, facts: ['Nguồn nêu diễn biến lãi suất.'], assessment: 'Có thể ảnh hưởng chi phí vay; đây là nhận định tổng quát.', suggestedRateDelta: '-1.0', assumptions: [], citations: [{ sourceName: 'NHNN', url: 'https://example.test/rate-news' }] }))
+    response.end(JSON.stringify({ mode, facts: ['Nguồn nêu diễn biến lãi suất.'], assessment: 'Chi phí vay có thể thay đổi.',
+      actionItems: ['Đối chiếu lãi suất đang áp dụng trên hợp đồng.'], suggestedRateDelta: '-1.0' }))
     return
   }
   if (request.method === 'GET' && request.url === '/api/v1/radar/alerts') {

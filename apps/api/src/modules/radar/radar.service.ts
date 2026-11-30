@@ -20,6 +20,7 @@ import { backfillThreatTaxonomy } from '../forensic/threat-taxonomy'
 import { invalidateThreatTrends, readThreatTrends, threatTrendCacheKey } from './threat-trends'
 
 import { relevantArticleWhere, relevantHeadline } from './legal-feed'
+import { cleanArticleSummary, decodeArticleEntities, extractArticleMetaSummary, looksEnglishAnalysis, redactArticlePii } from './radar-article-insight'
 
 const categoryKeywords: Record<string, string[]> = {
   INTEREST_RATE: ['lãi suất', 'lãi vay', 'lãi suất huy động', 'rate'],
@@ -33,9 +34,26 @@ const categoryKeywords: Record<string, string[]> = {
 
 type FeedEntry = { title: string; url: string; publishedAt: Date | null; description: string; imageUrl: string | null }
 type ImpactArticle = Prisma.MarketArticleGetPayload<{ include: { sources: { include: { source: true } } } }>
-type ImpactProfile = { id: string; primaryGoal: string }
-const impactAssessment = z.object({ text: z.string() })
+type ImpactLoan = { loanCategory: string; rateType: string; annualRatePct: string; remainingTermMonths: number; promoRemainingMonths: number | null }
+type ImpactProfile = { id: string | null; userId: string; primaryGoal: string | null; loans: ImpactLoan[] }
+type ImpactResult = Pick<ArticleImpactAnalysis, 'extractedFactsJson' | 'aiAssessmentJson' | 'createdAt'> & {
+  suggestedRateDelta: string | ArticleImpactAnalysis['suggestedRateDelta']
+}
+const impactAssessment = z.object({ text: z.string(), actionItems: z.array(z.string()).max(3).optional(), contextStamp: z.string().optional() })
 const impactFacts = z.array(z.string())
+const safeImpactText = redactArticlePii
+
+function impactStamp(article: Pick<ImpactArticle, 'title' | 'summaryText'>, profile: ImpactProfile | null) {
+  return createHash('sha256').update(JSON.stringify([article.title, article.summaryText ?? null, profile?.primaryGoal ?? null, profile?.loans ?? []])).digest('hex')
+}
+
+function usableImpact(row: ArticleImpactAnalysis | null | undefined, contextStamp: string) {
+  if (!row) return false
+  const facts = impactFacts.safeParse(row.extractedFactsJson).data
+  const assessment = impactAssessment.safeParse(row.aiAssessmentJson).data
+  return Boolean(facts && assessment?.text.trim() && !looksEnglishAnalysis(facts, assessment.text, assessment.actionItems)
+    && assessment.contextStamp === contextStamp)
+}
 const dayMs = 86_400_000
 
 const VIETNAM_OFFSET = '+07:00'
@@ -98,15 +116,7 @@ function todayInVietnam(): string {
 const trackingImageUrl = /(?:1x1|pixel|spacer|blank\.gif|clear\.gif|doubleclick|scorecardresearch|beacon)/i
 
 function decodeEntities(value: string): string {
-  return value
-    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
-    .replace(/&amp;/g, '&')
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;|&apos;/g, "'")
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&#(\d+);/g, (_, n: string) => String.fromCodePoint(Number(n)))
-    .trim()
+  return decodeArticleEntities(value).trim()
 }
 
 function normalizeHttpsImageUrl(candidate: string | undefined | null, base: string): string | null {
@@ -162,15 +172,16 @@ export function articleImageUrl(block: string, endpoint: string): string | null 
 }
 
 function decodeXml(value: string): string {
-  return value.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1').replace(/<[^>]+>/g, ' ')
-    .replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'")
-    .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&#(\d+);/g, (_, n: string) => String.fromCodePoint(Number(n)))
+  return decodeArticleEntities(value.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1').replace(/<[^>]+>/g, ' '))
     .replace(/\s+/g, ' ').trim()
 }
 
+function tagValue(block: string, name: string): string {
+  return new RegExp(`<${name}(?:\\s[^>]*)?>([\\s\\S]*?)<\\/${name}>`, 'i').exec(block)?.[1] ?? ''
+}
+
 function tag(block: string, name: string): string {
-  const match = new RegExp(`<${name}(?:\\s[^>]*)?>([\\s\\S]*?)<\\/${name}>`, 'i').exec(block)
-  return match?.[1] ? decodeXml(match[1]) : ''
+  return decodeXml(tagValue(block, name))
 }
 
 export function parseFeed(text: string, sourceType: string, endpoint: string): FeedEntry[] {
@@ -181,7 +192,7 @@ export function parseFeed(text: string, sourceType: string, endpoint: string): F
     return {
       title: tag(block, 'title'), url: rawLink ? new URL(rawLink, endpoint).toString() : '',
       publishedAt: parsedDate && Number.isFinite(parsedDate.getTime()) ? parsedDate : null,
-      description: tag(block, 'description') || tag(block, 'summary') || tag(block, 'content'),
+      description: cleanArticleSummary(tagValue(block, 'description') || tagValue(block, 'summary') || tagValue(block, 'content')) ?? '',
       imageUrl: articleImageUrl(block, endpoint),
     }
   }).filter((entry) => entry.title && entry.url)
@@ -216,7 +227,8 @@ export class RadarService extends WorkerHost implements OnModuleInit {
   private readonly imageCache = new RadarImageCache()
   private readonly dailyBriefCache = new Map<string, { expiresAt: number; value: BriefBase }>()
   private readonly dailyBriefInFlight = new Map<string, Promise<BriefBase>>()
-  private readonly impactInFlight = new Map<string, Promise<ArticleImpactAnalysis>>()
+  private readonly impactInFlight = new Map<string, Promise<ImpactResult>>()
+  private readonly summaryInFlight = new Map<string, Promise<string | null>>()
 
   constructor(
     @InjectQueue('radar-ingestion') private readonly queue: Queue,
@@ -563,74 +575,123 @@ export class RadarService extends WorkerHost implements OnModuleInit {
   }
 
   async articleDetail(id: string) {
-    const article = await this.prisma.marketArticle.findUnique({ where: { id }, include: { categories: true, sources: { include: { source: true } } } })
+    const article = await this.prisma.marketArticle.findUnique({ where: { id, feedStatus: 'ACTIVE' },
+      include: { categories: true, sources: { include: { source: true } } } })
     if (!article) throw new NotFoundException('Không tìm thấy bài viết.')
-    const analyses = await this.prisma.articleImpactAnalysis.findMany({ where: { articleId: id, analysisMode: 'GENERAL', profileId: null }, orderBy: { createdAt: 'desc' }, take: 1 })
-    const analysis = analyses[0]
+    const [summaryText, analyses] = await Promise.all([this.articleSummary(article),
+      this.prisma.articleImpactAnalysis.findMany({ where: { articleId: id, analysisMode: 'GENERAL', profileId: null },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 1 })])
+    const analysis = usableImpact(analyses[0], impactStamp({ ...article, summaryText }, null)) ? analyses[0] : undefined
     return {
       ...this.articleDto(article),
+      summaryText,
       analysis: analysis ? { mode: analysis.analysisMode, facts: analysis.extractedFactsJson, assessment: analysis.aiAssessmentJson, suggestedRateDelta: analysis.suggestedRateDelta?.toString() ?? null } : null,
     }
   }
 
-  async analyzeArticle(id: string, session: { kind: 'guest'; guestSessionId: string } | { kind: 'user'; userId: string }, requestedMode: 'GENERAL' | 'PERSONALIZED' = 'GENERAL') {
-    const article = await this.prisma.marketArticle.findUnique({ where: { id }, include: { sources: { include: { source: true } } } })
+  private articleSummary(article: Pick<ImpactArticle, 'id' | 'summaryText' | 'canonicalUrl' | 'sources'>) {
+    if (article.summaryText !== null) return Promise.resolve(article.summaryText ? cleanArticleSummary(article.summaryText) : null)
+    const source = article.sources.map(item => item.sourceUrl).find(validHttpsUrl) ?? article.canonicalUrl
+    if (!source || !validHttpsUrl(source)) return Promise.resolve(null)
+    const existing = this.summaryInFlight.get(article.id)
+    if (existing) return existing
+    const work = fetchPublicDocument(source, { timeoutMs: 3500 }).then(async document => {
+      const summaryText = extractArticleMetaSummary(document.text)
+      if (!summaryText) return null
+      const updated = await this.prisma.marketArticle.updateMany({ where: { id: article.id, summaryText: null }, data: { summaryText } })
+      if (updated.count) return summaryText
+      const stored = await this.prisma.marketArticle.findUnique({ where: { id: article.id }, select: { summaryText: true } })
+      return stored?.summaryText ? cleanArticleSummary(stored.summaryText) : null
+    }).catch(() => null).finally(() => this.summaryInFlight.delete(article.id))
+    this.summaryInFlight.set(article.id, work)
+    return work
+  }
+
+  private async impactProfile(session: Extract<SessionContext, { kind: 'user' }>): Promise<ImpactProfile | null> {
+    const [profile, accounts] = await Promise.all([
+      this.profiles.getActiveProfile(session),
+      this.prisma.userLoanAccount.findMany({ where: { userId: session.userId, remainingPrincipalVnd: { gt: 0 }, remainingTermMonths: { gt: 0 } },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], take: 15,
+        select: { loanCategory: true, rateType: true, annualRatePct: true, remainingTermMonths: true, promoRemainingMonths: true } }),
+    ])
+    if (!profile && !accounts.length) return null
+    const loans = accounts.map(account => ({ ...account, annualRatePct: account.annualRatePct.toFixed() }))
+    return { id: profile?.id ?? null, userId: session.userId, primaryGoal: profile?.primaryGoal ?? null, loans }
+  }
+
+  async analyzeArticle(id: string, session: SessionContext, requestedMode: 'GENERAL' | 'PERSONALIZED' = 'GENERAL') {
+    const article = await this.prisma.marketArticle.findUnique({ where: { id, feedStatus: 'ACTIVE' }, include: { sources: { include: { source: true } } } })
     if (!article) throw new NotFoundException('Không tìm thấy bài viết.')
-    const profile = requestedMode === 'PERSONALIZED' ? await this.profiles.getActiveProfile(session) : null
-    if (requestedMode === 'PERSONALIZED' && !profile) throw new BadRequestException('Chưa có hồ sơ tài chính để cá nhân hóa. Hãy dùng phân tích tổng quát.')
+    const profile = requestedMode === 'PERSONALIZED' && session.kind === 'user' ? await this.impactProfile(session) : null
     const mode = profile ? 'PERSONALIZED' : 'GENERAL'
     const citations = article.sources.map(source => ({ sourceId: source.sourceId, url: source.sourceUrl, sourceName: source.source.name }))
     try {
-      const saved = await this.resolveImpact(article, profile)
-      const assumptions = profile ? ['Chỉ dùng mục tiêu đã lưu; kết quả không phải phép tính tài chính.']
+      const saved = await this.resolveImpact({ ...article, summaryText: await this.articleSummary(article) }, profile)
+      const assessment = impactAssessment.safeParse(saved.aiAssessmentJson).data
+      const assumptions = profile ? ['Diễn giải theo mục tiêu và các khoản vay còn lại đã cung cấp.']
         : ['Phân tích tổng quát, không dùng hồ sơ cá nhân hay phép tính khoản vay.']
       return {
         mode, facts: impactFacts.safeParse(saved.extractedFactsJson).data ?? [],
-        assessment: impactAssessment.safeParse(saved.aiAssessmentJson).data?.text ?? null,
+        assessment: assessment?.text ?? null, actionItems: assessment?.actionItems ?? [],
         suggestedRateDelta: saved.suggestedRateDelta?.toString() ?? null, assumptions, citations, createdAt: saved.createdAt,
       }
-    } catch (error) {
-      this.logger.warn(`AI impact analysis unavailable for article ${id}: ${error instanceof Error ? error.message : 'unknown error'}`)
+    } catch {
+      this.logger.warn({ event: 'radar_impact_unavailable', articleId: id })
       return { mode, facts: [], assessment: null, suggestedRateDelta: null, assumptions: ['Dịch vụ AI hiện không khả dụng.'], citations, unavailable: true }
     }
   }
 
   private resolveImpact(article: ImpactArticle, profile: ImpactProfile | null) {
-    const key = `${article.id}:${profile?.id ?? 'general'}`
-    const running = this.impactInFlight.get(key)
+    const contextStamp = impactStamp(article, profile)
+    const key = `${article.id}:${profile?.id ?? profile?.userId ?? 'general'}`
+    const inFlightKey = `${key}:${contextStamp}`
+    const running = this.impactInFlight.get(inFlightKey)
     if (running) return running
-    const work = this.loadOrCreateImpact(article, profile, key).finally(() => this.impactInFlight.delete(key))
-    this.impactInFlight.set(key, work)
+    const work = this.loadOrCreateImpact(article, profile, key, contextStamp).finally(() => this.impactInFlight.delete(inFlightKey))
+    this.impactInFlight.set(inFlightKey, work)
     return work
   }
 
-  private async loadOrCreateImpact(article: ImpactArticle, profile: ImpactProfile | null, key: string) {
+  private async loadOrCreateImpact(article: ImpactArticle, profile: ImpactProfile | null, key: string, contextStamp: string): Promise<ImpactResult> {
     const latest = {
       where: { articleId: article.id, analysisMode: profile ? 'PERSONALIZED' : 'GENERAL', profileId: profile?.id ?? null,
         ...(profile && { createdAt: { gte: new Date(Date.now() - dayMs) } }) },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     } satisfies Prisma.ArticleImpactAnalysisFindFirstArgs
-    const cached = await this.prisma.articleImpactAnalysis.findFirst(latest)
-    if (cached) return cached
+    const persist = !profile || Boolean(profile.id)
+    const cached = persist ? await this.prisma.articleImpactAnalysis.findFirst(latest) : null
+    if (cached && usableImpact(cached, contextStamp)) return cached
 
-    const output = await this.ai.generateStructured('RADAR_CLASSIFY_IMPACT', AI_TASK_SCHEMAS.RADAR_CLASSIFY_IMPACT, {
-      article: { title: article.title, publishedAt: article.publishedAt,
+    const input = {
+      article: { title: safeImpactText(article.title), summaryText: article.summaryText, publishedAt: article.publishedAt,
         sources: article.sources.map(source => ({ name: source.source.name, url: source.sourceUrl })) },
-      // Personalization uses the explicit goal alone.
-      profile: profile ? { primaryGoal: profile.primaryGoal } : null,
-      instruction: 'Classify topics and separate source-backed facts from interpretation. Cite only supplied URLs. Return no unsupported facts or indicators. Set suggestedRateDelta to the exact change in percentage points only when both rates are supplied. Otherwise return null. If personalized, consider only the explicit goal and disclose assumptions.',
-    })
-    const trustedLink = output.isFraudAlert && output.indicators.length > 0
+      profile: profile ? { primaryGoal: profile.primaryGoal, loans: profile.loans } : null,
+      instruction: 'Viết bằng tiếng Việt tự nhiên. Nêu 2–3 dữ kiện cụ thể từ tiêu đề và tóm tắt. Giải thích tác động thực tế đến lãi vay, tiết kiệm hoặc rủi ro lừa đảo, rồi đề xuất tối đa 3 việc nên làm ngay. Nếu có hồ sơ, liên hệ mục tiêu và các khoản vay còn lại được cung cấp. Chỉ trích nguồn đã cho. Không thêm dữ kiện, số liệu hoặc chỉ dấu ngoài nguồn.',
+    }
+    const generate = (instruction: string) => this.ai.generateStructured('RADAR_CLASSIFY_IMPACT', AI_TASK_SCHEMAS.RADAR_CLASSIFY_IMPACT, { ...input, instruction })
+    let output = await generate(input.instruction)
+    if (looksEnglishAnalysis(output.extractedFacts, output.aiAssessment, output.actionItems)) {
+      output = await generate(input.instruction + ' Hãy viết lại toàn bộ nội dung dành cho người dùng bằng tiếng Việt.')
+    }
+    if (looksEnglishAnalysis(output.extractedFacts, output.aiAssessment, output.actionItems) || !output.aiAssessment.trim()) {
+      throw new Error('Phân tích tiếng Việt chưa khả dụng.')
+    }
+    const facts = output.extractedFacts.slice(0, 3).map(safeImpactText)
+    const assessment = { text: safeImpactText(output.aiAssessment), topics: output.topics,
+      actionItems: (output.actionItems ?? []).map(safeImpactText), contextStamp }
+    if (!persist) return { extractedFactsJson: facts, aiAssessmentJson: assessment, suggestedRateDelta: output.suggestedRateDelta, createdAt: new Date() }
+
+    const trustedLink = !profile && output.isFraudAlert && output.indicators.length > 0
       ? article.sources.find(source => source.source.isTrustedForAlerts) : undefined
     const trusted = trustedLink ? (await this.threatMemory.get()).trusted : undefined
     return this.prisma.$transaction(async tx => {
       // Keep the provider call outside the lock and re-read after acquiring it across workers.
       await tx.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(hashtextextended(${`radar-impact:${key}`}, 0))`
       const existing = await tx.articleImpactAnalysis.findFirst(latest)
-      if (existing) return existing
+      if (existing && usableImpact(existing, contextStamp)) return existing
       const saved = await tx.articleImpactAnalysis.create({ data: {
         id: randomUUID(), articleId: article.id, profileId: latest.where.profileId, analysisMode: latest.where.analysisMode,
-        extractedFactsJson: output.extractedFacts, aiAssessmentJson: { text: output.aiAssessment, topics: output.topics },
+        extractedFactsJson: facts, aiAssessmentJson: assessment,
         suggestedRateDelta: output.suggestedRateDelta, llmProvider: 'gateway', llmModel: 'configured',
       } })
       if (trustedLink && trusted) {
@@ -638,7 +699,7 @@ export class RadarService extends WorkerHost implements OnModuleInit {
           source: { articleId: article.id, sourceId: trustedLink.sourceId, url: trustedLink.sourceUrl,
             title: article.title, publishedAt: article.publishedAt },
           draft: {
-            threatCategory: 'PHISHING', tacticSummary: (output.aiAssessment.trim() || article.title).slice(0, 800),
+            threatCategory: 'PHISHING', tacticSummary: (assessment.text.trim() || safeImpactText(article.title)).slice(0, 800),
             preventionGuidance: 'Không chia sẻ mã OTP, không chuyển phí để mở khóa khoản vay. Hãy xác minh trực tiếp qua kênh chính thức.',
             indicators: output.indicators.slice(0, 40),
           },
@@ -708,6 +769,7 @@ export class RadarService extends WorkerHost implements OnModuleInit {
     let normalizedUrl: string
     try { sourceUrl = new URL(entry.url, 'https://invalid.local').toString(); normalizedUrl = normalizeUrl(sourceUrl) } catch { return }
     if (!/^https?:$/.test(new URL(sourceUrl).protocol) || !entry.title) return
+    const summaryText = entry.description || undefined
     const hash = createHash('sha256').update(`${entry.title.trim().toLocaleLowerCase('vi')}|${entry.description.trim().toLocaleLowerCase('vi')}|${entry.publishedAt?.toISOString() ?? ''}`).digest('hex')
     const exact = await this.prisma.articleSource.findFirst({ where: { sourceId: source.id, normalizedSourceUrl: normalizedUrl } })
     const canonical = exact
@@ -720,12 +782,14 @@ export class RadarService extends WorkerHost implements OnModuleInit {
     }
     const article = canonical ?? await this.prisma.marketArticle.upsert({
       where: { canonicalUrl: normalizedUrl },
-      create: { id: randomUUID(), canonicalUrl: normalizedUrl, title: entry.title, publishedAt: entry.publishedAt, contentHash: hash, feedStatus: 'ACTIVE', imageUrl: resolvedImageUrl },
-      update: { title: entry.title, publishedAt: entry.publishedAt ?? undefined, contentHash: hash, updatedAt: new Date() },
+      create: { id: randomUUID(), canonicalUrl: normalizedUrl, title: entry.title, summaryText, publishedAt: entry.publishedAt, contentHash: hash, feedStatus: 'ACTIVE', imageUrl: resolvedImageUrl },
+      update: { title: entry.title, summaryText: summaryText ?? undefined, publishedAt: entry.publishedAt ?? undefined, contentHash: hash, updatedAt: new Date() },
     })
-    if (resolvedImageUrl && !article.imageUrl) await this.prisma.marketArticle.update({
+    const missingImage = resolvedImageUrl && !article.imageUrl ? resolvedImageUrl : undefined
+    const missingSummary = summaryText && !article.summaryText ? summaryText : undefined
+    if (missingImage || missingSummary) await this.prisma.marketArticle.update({
       where: { id: article.id },
-      data: { imageUrl: resolvedImageUrl },
+      data: { imageUrl: missingImage, summaryText: missingSummary },
     })
     const seenAt = new Date()
     await this.prisma.articleSource.upsert({
@@ -744,9 +808,9 @@ export class RadarService extends WorkerHost implements OnModuleInit {
   private async classifyIngestion(articleId: string) {
     try {
       const article = await this.prisma.marketArticle.findUnique({ where: { id: articleId }, include: { sources: { include: { source: true } } } })
-      if (article) await this.resolveImpact(article, null)
-    } catch (error) {
-      this.logger.warn(`Ingestion classification unavailable for article ${articleId}: ${error instanceof Error ? error.message : 'unknown error'}`)
+      if (article) await this.resolveImpact({ ...article, summaryText: article.summaryText ? cleanArticleSummary(article.summaryText) : null }, null)
+    } catch {
+      this.logger.warn({ event: 'radar_ingestion_impact_unavailable', articleId })
     }
   }
 

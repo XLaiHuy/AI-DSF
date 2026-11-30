@@ -29,7 +29,7 @@ const offerName = {
 }
 
 export const CopilotToolTraceItemSchema = z.strictObject({
-  tool: z.enum(['PROFILE_HEALTH', 'LOAN_SURVEY', 'INVESTMENT_SURVEY', 'REFINANCE_SIM', 'RADAR_ALERTS', 'SAFE_LOAN_LIMIT', 'GOAL_PLANNER']),
+  tool: z.enum(['PROFILE_HEALTH', 'LOAN_SURVEY', 'INVESTMENT_SURVEY', 'REFINANCE_SIM', 'RADAR_ALERTS', 'RADAR_NEWS_TODAY', 'SAFE_LOAN_LIMIT', 'GOAL_PLANNER']),
   label: z.string().max(120),
   status: z.enum(['done', 'empty', 'skipped']),
   durationMs: count,
@@ -66,6 +66,14 @@ export const CopilotRichCardSchema = z.discriminatedUnion('kind', [
     totalSwitchCostVnd: nonnegativeDecimal.nullable(), breakEvenMonth: months.nullable(), netSavingsVnd: decimalString.nullable(),
     recommendation: z.enum(['WORTH_REFINANCING', 'MARGINAL', 'KEEP_CURRENT']).nullable(),
     openSurveyHref: copilotHref('survey'),
+  }),
+  z.strictObject({
+    kind: z.literal('RADAR_NEWS_TODAY'),
+    items: z.array(z.strictObject({
+      id: z.uuid(), title: z.string().min(1).max(300), category: z.enum(['FINANCE', 'SCAM']),
+      publishedAt: z.iso.datetime(), sourceName: z.string().max(200).nullable(),
+      href: z.string(), summary: z.string().min(1).max(300),
+    }).refine(item => item.href === `/radar/${item.id}` || (item.category === 'SCAM' && item.href === `/radar/${item.id}?kind=alert`))).max(4),
   }),
   z.strictObject({
     kind: z.literal('RADAR_BRIEF'),
@@ -149,6 +157,7 @@ export const ForensicAuditFieldsSchema = z.strictObject({
   rawQrString: z.string().trim().min(1).max(4096).optional(),
   claimedEntityName: z.string().trim().min(1).max(200).optional(),
   sourceAlertId: z.uuid().optional(),
+  sourceArticleId: z.uuid().optional(),
 })
 export type ForensicAuditFields = z.infer<typeof ForensicAuditFieldsSchema>
 

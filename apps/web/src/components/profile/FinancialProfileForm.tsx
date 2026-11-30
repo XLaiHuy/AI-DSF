@@ -158,6 +158,7 @@ export function FinancialProfileForm({
       setHealth(result.health ?? null)
       queryClient.setQueryData(profileQuery.queryKey, result)
       if (initial?.userId) void queryClient.invalidateQueries({ queryKey: ['portfolio', initial.userId] })
+      if (result.profile?.userId) void queryClient.invalidateQueries({ queryKey: ['radar-spotlight', result.profile.userId] })
       setSaved(true)
     } catch (cause) {
       setError(requestError(cause, 'Chưa lưu được hồ sơ. Vui lòng thử lại.'))

@@ -6,10 +6,11 @@ import type { PrismaService } from '../../common/prisma.service'
 import { hasInternalIdentifierLeak } from '../../common/untrusted-text'
 import type { AiGatewayService } from '../ai-gateway/ai-gateway.service'
 import { SurveyCalcService } from '../survey-calc/survey-calc.service'
+import { RadarSpotlightService } from '../radar/radar-spotlight.service'
 import { CopilotToolsService } from './copilot-tools.service'
 import { routeForensicConversation } from './forensic-conversation'
 import { vnScamTaxonomy } from './vn-scam-taxonomy'
-import { copilotAmounts, copilotBankCodes, copilotRefinanceRates, copilotTerm } from './copilot-input'
+import { copilotAmounts, copilotBankCodes, copilotIntent, copilotRefinanceRates, copilotTerm } from './copilot-input'
 import { proposeCopilotAction } from './copilot-actions'
 import { maskForensicText } from './qr-evidence'
 import { extractUserMemories, rankUserMemories } from './user-memory.service'
@@ -70,6 +71,32 @@ const goodVoice = { summary: 'Với khoản vay 100 triệu đồng trong 36 th�
   tradeoffs: ['Bạn nên so tổng lãi và phí trước khi chọn kỳ hạn.'] }
 
 describe('Verified Copilot tools', () => {
+  it.each([
+    ['Hôm nay sức khỏe tài chính của tôi thế nào?', 'PROFILE'],
+    ['Sáng nay tôi muốn vay 100 triệu trong 24 tháng với lãi suất 8% thì trả bao nhiêu?', 'LOAN'],
+    ['Lãi suất thị trường hôm nay biến động thế nào?', 'RADAR_NEWS_TODAY'],
+    ['Hôm nay lãi suất khoản vay của tôi là bao nhiêu?', undefined],
+  ])('distinguishes a news digest from a personal finance question for %s', (question, intent) => {
+    expect(copilotIntent(question)).toBe(intent)
+  })
+  it.each(['Hôm nay có tin gì nóng?', 'Điểm tin thị trường hôm nay', 'Hôm nay có tin gì nóng về tài chính, lãi suất và lừa đảo?'])
+    ('answers %s with a linked digest from current Radar records', async rawText => {
+      const { prisma, survey, ai } = setup()
+      const marketArticle = { findMany: vi.fn().mockResolvedValue([{ id: alertId, title: 'Biểu lãi suất tiết kiệm mới',
+        publishedAt: new Date(), summaryText: 'Ngân hàng công bố biểu lãi suất mới.', sources: [], categories: [{ categoryCode: 'INTEREST_RATE' }],
+        impactAnalyses: [] }]) }
+      const db = { ...prisma, marketArticle, threatAlert: { findMany: vi.fn().mockResolvedValue([]) } } as unknown as PrismaService
+      const spotlight = new RadarSpotlightService(db, { getJson: vi.fn().mockResolvedValue(null), setJson: vi.fn() } as never,
+        {} as never, {} as never)
+      const tools = new CopilotToolsService(survey, db, ai as unknown as AiGatewayService, undefined, spotlight)
+      const response = await routeForensicConversation({ rawText }, false, ai, undefined, undefined,
+        input => tools.planAndExecute({ ...input, session }))
+      expect(response).toMatchObject({ richCard: { kind: 'RADAR_NEWS_TODAY',
+        items: [{ title: 'Biểu lãi suất tiết kiệm mới', href: '/radar/' + alertId }] } })
+      expect(marketArticle.findMany).toHaveBeenCalledTimes(2)
+      expect(prisma.financialProfile.findUnique).not.toHaveBeenCalled()
+      expect(ai.generateStructured).not.toHaveBeenCalled()
+    })
   it('excludes expired products from the reference rate while including the final listed day', async () => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date('2026-12-31T10:00:00Z'))

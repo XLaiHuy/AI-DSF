@@ -11,6 +11,7 @@ import { AiGatewayService } from '../ai-gateway/ai-gateway.service'
 import { calculateFinancialHealth } from '../profile-auth/financial-health.engine'
 import { PortfolioService } from '../profile-auth/portfolio.service'
 import { readThreatTrends } from '../radar/threat-trends'
+import { RadarSpotlightService } from '../radar/radar-spotlight.service'
 import { compareCatalogQuality } from '../survey-calc/product-catalog'
 import { SurveyCalcService } from '../survey-calc/survey-calc.service'
 import { copilotAmounts, copilotBankCodes, copilotGoalAmounts, copilotLoanGoal, copilotLoanUseCase, copilotProfileAmounts,
@@ -30,6 +31,7 @@ type Tool = CopilotToolTraceItem['tool']
 const labels: Record<Tool, string> = {
   PROFILE_HEALTH: 'Hồ sơ DTI', LOAN_SURVEY: 'Kho ngân hàng NHNN', INVESTMENT_SURVEY: 'Danh mục đầu tư đã xác minh',
   REFINANCE_SIM: 'Mô phỏng đổi khoản vay', RADAR_ALERTS: 'Radar cảnh báo đã xác minh',
+  RADAR_NEWS_TODAY: 'Tin tài chính và cảnh báo gần đây',
   SAFE_LOAN_LIMIT: 'Tính số tiền vay tối đa', GOAL_PLANNER: 'Tính khoản góp để đạt mục tiêu',
 }
 const investmentCategories = { SAVING: 'Tiết kiệm', ACCUMULATION: 'Tích lũy', OPEN_FUND: 'Quỹ mở' } as const
@@ -66,7 +68,7 @@ const safeResult = (trace: CopilotToolTraceItem[], result: Guidance): Guidance =
 }
 
 const toolCost: Record<CopilotIntent, number> = {
-  LOAN: 2, SAFE_LOAN_LIMIT: 2, GOAL_PLANNER: 2, INVEST: 1, SAVINGS: 1, PROFILE: 1, RADAR: 1, REFINANCE: 1,
+  LOAN: 2, SAFE_LOAN_LIMIT: 2, GOAL_PLANNER: 2, INVEST: 1, SAVINGS: 1, PROFILE: 1, RADAR: 1, RADAR_NEWS_TODAY: 1, REFINANCE: 1,
 }
 
 function derivedFigures(cards: readonly CopilotRichCard[]) {
@@ -89,7 +91,8 @@ function derivedFigures(cards: readonly CopilotRichCard[]) {
 export class CopilotToolsService {
   // Verified calculations do not need an AI provider.
   constructor(private readonly survey: SurveyCalcService, private readonly prisma: PrismaService,
-    @Optional() private readonly ai?: AiGatewayService, @Optional() private readonly portfolio?: PortfolioService) {}
+    @Optional() private readonly ai?: AiGatewayService, @Optional() private readonly portfolio?: PortfolioService,
+    @Optional() private readonly spotlight?: RadarSpotlightService) {}
 
   async planAndExecute(input: CopilotInput, options?: VoiceOptions): Promise<Guidance | undefined> {
     if (input.rawText.length > 2000) return
@@ -111,11 +114,12 @@ export class CopilotToolsService {
     const result = { ...first, richCard: cards[0], ...(cards.length && { richCards: cards }),
       message: results.map(item => item.message).join(' ') }
     const guidance = safeResult(trace, result)
-    const voice = await this.synthesize(guidance.richCards ?? [], input, options)
+    const voice = cards.some(card => card.kind === 'RADAR_NEWS_TODAY') ? undefined : await this.synthesize(guidance.richCards ?? [], input, options)
     return voice ? { ...guidance, message: voice } : guidance
   }
 
   private execute(input: CopilotInput, intent: CopilotIntent, trace: CopilotToolTraceItem[]) {
+    if (intent === 'RADAR_NEWS_TODAY') return this.radarToday(trace)
     return intent === 'SAFE_LOAN_LIMIT' ? this.safeLoanLimit(input, trace)
       : intent === 'GOAL_PLANNER' ? this.goalPlanner(input, trace)
         : intent === 'RADAR' ? this.radar(trace)
@@ -123,6 +127,18 @@ export class CopilotToolsService {
             : intent === 'LOAN' ? this.loan(input, trace)
               : intent === 'REFINANCE' ? this.refinance(input, trace)
                 : this.investment(input, intent, trace)
+  }
+
+  private async radarToday(trace: CopilotToolTraceItem[]): Promise<Guidance> {
+    const digest = await this.step(trace, 'RADAR_NEWS_TODAY', async () => {
+      if (!this.spotlight) throw new Error('Thiếu nguồn tin Radar')
+      const data = await this.spotlight.publicDigest()
+      return { data, empty: !data.items.length, summary: 'Đã đối chiếu tin công khai và cảnh báo đã xác minh.' }
+    })
+    return { intent: 'FINANCIAL_EDUCATION', message: digest?.lead ?? 'Mình chưa tải được tin Radar. Bạn có thể mở Radar để xem tin mới.',
+      ...(digest?.items.length && { richCard: { kind: 'RADAR_NEWS_TODAY',
+        items: digest.items.map(({ score: _score, ...item }, index) => ({ ...item, summary: digest.synthesis[index] ?? item.title })) } }),
+    }
   }
 
   private async synthesize(cards: readonly CopilotRichCard[], { rawText, threadContext }: CopilotInput, options?: VoiceOptions) {

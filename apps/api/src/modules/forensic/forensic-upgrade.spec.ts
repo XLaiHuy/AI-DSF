@@ -42,6 +42,32 @@ describe('Universal QR risk context', () => {
 })
 
 describe('Forensic audit lookups', () => {
+  it('keeps a Radar article out of the user evidence, rules, and risk score', async () => {
+    const prisma = new PrismaService()
+    const ai = new AiGatewayService(new ConfigService())
+    const generate = vi.spyOn(ai, 'generateWithProvider').mockRejectedValue(new Error('offline'))
+    vi.spyOn(ai, 'classifyForensicIntent').mockResolvedValue(null)
+    vi.spyOn(prisma.forensicAudit, 'create').mockResolvedValue({} as Awaited<ReturnType<typeof prisma.forensicAudit.create>>)
+    vi.spyOn(prisma.financialInstitution, 'findMany').mockResolvedValue([])
+    vi.spyOn(prisma.financialProfile, 'findFirst').mockResolvedValue(null)
+    vi.spyOn(prisma.threatIndicator, 'findMany').mockResolvedValue([])
+    const id = '11111111-1111-4111-8111-111111111111'
+    const summaryText = 'Cảnh sát cảnh báo kẻ gian viện lỗi 102 và đòi mở khóa tài khoản.'
+    const lookup = vi.spyOn(prisma.marketArticle, 'findFirst').mockResolvedValue({
+      title: 'Cảnh báo mới', summaryText, sources: [{ sourceUrl: 'https://example.test/canh-bao', source: { name: 'Radar kiểm thử' } }],
+    } as never)
+    const service = new ForensicService(prisma, ai, new ConfigService())
+    const viewer = { kind: 'guest', guestSessionId: id } as const
+    const fields = { rawText: 'Tôi chia tiền ăn với bạn.' }
+    const baseline = await service.audit(viewer, fields, [])
+    const result = await service.audit(viewer, { ...fields, sourceArticleId: id }, [])
+    expect(lookup).toHaveBeenCalledWith(expect.objectContaining({ where: { id, feedStatus: 'ACTIVE' } }))
+    expect(result).toMatchObject({ verdictLevel: baseline.verdictLevel, riskScore: baseline.riskScore, findings: baseline.findings,
+      privacyProof: { rawTextMasked: fields.rawText } })
+    const input = generate.mock.calls.filter(([task]) => task === 'FORENSIC_VERDICT_NARRATIVE').at(-1)?.[2]
+    expect(JSON.parse(input?.text ?? '{}')).toMatchObject({ comparisonArticle: { summaryText } })
+  })
+
   it.each([
     [{ rawText: 'NGÂN HÀNG TMCP Á CHÂU\nHỢP ĐỒNG VAY\nLãi suất trong hạn: 22%/năm' }, 'BANK'],
     [{ rawText: 'Bên cho vay: BIDV\n1. Lãi suất trong hạn: 20%/năm' }, 'BANK'],

@@ -74,8 +74,8 @@ export class ForensicController {
   constructor(private readonly service: ForensicService, @Optional() private readonly threads?: CopilotThreadService) {}
 
   private async screen(session: SessionContext, fields: ForensicAuditFields, files: readonly { buffer: Buffer }[], signal?: AbortSignal) {
-    const { conversationId, rawText, rawQrString, claimedEntityName, sourceAlertId } = fields
-    if (!this.threads || !conversationId || !rawText || files.length || rawQrString || claimedEntityName || sourceAlertId) {
+    const { conversationId, rawText, rawQrString, claimedEntityName, sourceAlertId, sourceArticleId } = fields
+    if (!this.threads || !conversationId || !rawText || files.length || rawQrString || claimedEntityName || sourceAlertId || sourceArticleId) {
       if (conversationId) await this.threads?.assertScreenOwner(session, conversationId)
       return this.service.screenAudit(fields, files, session, undefined, signal)
     }

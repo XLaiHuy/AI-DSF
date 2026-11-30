@@ -2,6 +2,7 @@ import { BullModule } from '@nestjs/bullmq'
 import { CommunityProposalProcessor, communityProposalQueue } from './community-proposal.processor'
 import { Module } from '@nestjs/common'
 import { SurveyCalcModule } from '../survey-calc/survey-calc.module'
+import { RadarSpotlightModule } from '../radar/radar-spotlight.module'
 import { CopilotToolsService } from './copilot-tools.service'
 import { CopilotActions } from './copilot-actions'
 import { CopilotThreadController, UserMemoryController } from './copilot-thread.controller'
@@ -13,7 +14,7 @@ import { ThreatMemoryService } from './threat-memory.service'
 import { UserMemoryService } from './user-memory.service'
 
 @Module({
-  imports: [SurveyCalcModule, BullModule.registerQueue({ name: communityProposalQueue })],
+  imports: [SurveyCalcModule, RadarSpotlightModule, BullModule.registerQueue({ name: communityProposalQueue })],
   controllers: [ForensicController, CopilotThreadController, UserMemoryController],
   providers: [ConversationSessionStore, CopilotToolsService, ForensicService, ThreatMemoryService, CommunityProposalProcessor,
     CopilotActions, CopilotThreadService, UserMemoryService],

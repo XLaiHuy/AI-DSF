@@ -3,7 +3,37 @@ import { expect, test } from '@playwright/test'
 const userId = '11111111-1111-4111-8111-111111111111'
 const loanId = '22222222-2222-4222-8222-222222222222'
 
-test('shows the loan portfolio and personal summary at 320px and 360px', async ({ page }) => {
+test('dropping memory refreshes the Home digest during client-side navigation', async ({ page }) => {
+  let enabled = true
+  await page.route('**/api/v1/auth/session', route => route.fulfill({ json: {
+    kind: 'user', user: { id: userId, email: 'memory@example.test', displayName: 'Hồ sơ thử', authProvider: 'EMAIL', role: 'USER' },
+    oauthProviders: { google: false },
+  } }))
+  await page.route('**/api/v1/profile/memories', route => route.fulfill({ json: { enabled, items: [] } }))
+  await page.route('**/api/v1/profile/memories/settings', route => {
+    enabled = route.request().postDataJSON().enabled
+    return route.fulfill({ json: { enabled } })
+  })
+  await page.route('**/api/v1/radar/spotlight', route => route.fulfill({ json: {
+    mode: enabled ? 'PERSONALIZED' : 'HOT_TREND', generatedAt: '2026-11-30T03:00:00Z',
+    lead: enabled ? 'Tin ưu tiên theo trí nhớ.' : 'Tin công khai trong ngày.',
+    personalSummary: enabled ? 'Trả nợ mỗi tháng 612.000 ₫' : null, synthesis: [], items: [],
+  } }))
+  await page.goto('/')
+  const digest = page.getByRole('complementary', { name: 'FinCopilot tổng hợp hôm nay' })
+  await expect(digest.getByText('Tin ưu tiên theo trí nhớ.')).toBeVisible()
+  await digest.getByRole('link', { name: 'Tài chính của tôi' }).click()
+  await page.getByRole('tab', { name: 'Trí nhớ & Riêng tư' }).click()
+  await page.locator('summary').filter({ hasText: 'Trí nhớ & Riêng tư' }).click()
+  const consent = page.getByRole('checkbox', { name: /Cho phép FinCopilot ghi nhớ/ })
+  await consent.click()
+  await expect(consent).not.toBeChecked()
+  await page.getByRole('link', { name: 'FinCopilot', exact: true }).click()
+  await expect(digest.getByText('Tin công khai trong ngày.')).toBeVisible()
+  await expect(digest.getByText('Tin ưu tiên theo trí nhớ.')).toHaveCount(0)
+})
+
+test('shows the loan portfolio and personal summary at 320px, 360px and 1280px', async ({ page }) => {
   await page.route('**/api/v1/auth/session', route => route.fulfill({ json: {
     kind: 'user', user: { id: userId, email: 'portfolio@example.test', displayName: 'Hồ sơ thử', authProvider: 'EMAIL', role: 'USER' },
     oauthProviders: { google: false },
@@ -19,18 +49,33 @@ test('shows the loan portfolio and personal summary at 320px and 360px', async (
       key: 'promo:' + loanId + ':2026-11-28', kind: 'PROMO_ENDING', summary: 'Vay mua nhà sắp hết ưu đãi.', monthlyDeltaVnd: '200000',
     }],
   } }))
-  for (const width of [320, 360]) {
+  await page.route('**/api/v1/radar/spotlight', route => route.fulfill({ json: {
+    mode: 'PERSONALIZED', generatedAt: '2026-11-30T03:00:00Z', lead: 'Tin tài chính đáng chú ý.',
+    synthesis: [], items: [], personalSummary: 'Trả nợ mỗi tháng 612.000 ₫ · Khoản trả có thể đổi 200.000 ₫/tháng',
+  } }))
+  for (const width of [320, 360, 1280]) {
     await page.setViewportSize({ width, height: 844 })
     await page.goto('/profile')
-    const income = page.getByRole('tab', { name: 'Hồ sơ thu chi' })
+    const income = page.getByRole('tab', { name: 'Tài chính của tôi' })
     await expect(income).toHaveAttribute('aria-selected', 'true')
+    const finance = page.getByRole('tabpanel', { name: 'Tài chính của tôi' })
+    await expect(finance).toHaveAttribute('id', (await income.getAttribute('aria-controls'))!)
     await expect(page.getByLabel('Thu nhập thực nhận mỗi tháng (VNĐ)')).toBeVisible()
     await expect(page.getByLabel('Chi tiêu cố định mỗi tháng (VNĐ)')).toBeVisible()
     await expect(page.getByLabel('Trả nợ hằng tháng (VNĐ)')).toBeVisible()
     await expect(page.getByLabel('Khoản tiết kiệm / dự phòng hiện có (VNĐ)')).toBeVisible()
     await income.focus()
     await page.keyboard.press('ArrowRight')
-    await expect(page.getByRole('tab', { name: 'Sổ vay & Trả nợ' })).toBeFocused()
+    await expect(page.getByRole('tab', { name: 'Trí nhớ & Riêng tư' })).toBeFocused()
+    await page.keyboard.press('ArrowLeft')
+    await expect(income).toBeFocused()
+    const activity = page.getByRole('tab', { name: 'Lịch sử giám định' })
+    await activity.focus()
+    await page.keyboard.press('End')
+    const survey = page.getByRole('tab', { name: 'Lịch sử khảo sát' })
+    await expect(survey).toBeFocused()
+    const surveyPanel = page.getByRole('tabpanel', { name: 'Lịch sử khảo sát' })
+    await expect(surveyPanel).toHaveAttribute('id', (await survey.getAttribute('aria-controls'))!)
     await expect(page.getByRole('heading', { name: 'Vay mua nhà', exact: true })).toBeVisible()
     await expect(page.getByLabel('Tên khoản vay / ngân hàng')).toBeVisible()
     await expect(page.getByLabel('Phí trả trước tối thiểu (VNĐ)')).toBeHidden()
@@ -39,13 +84,13 @@ test('shows the loan portfolio and personal summary at 320px and 360px', async (
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 
     await page.goto('/')
-    const strip = page.getByRole('complementary', { name: 'Tóm tắt tài chính của bạn' })
+    const strip = page.getByRole('complementary', { name: 'FinCopilot tổng hợp hôm nay' })
     await expect(strip).toBeVisible()
-    await expect(strip.getByText('Vay mua nhà sắp hết ưu đãi.', { exact: false })).toBeVisible()
+    await expect(strip.getByText(/612\.000 ₫/)).toBeVisible()
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   }
   for (const target of ['/?tab=alerts', '/?feed=saved', '/?feed=history']) {
     await page.goto(target)
-    await expect(page.getByRole('complementary', { name: 'Tóm tắt tài chính của bạn' })).toHaveCount(0)
+    await expect(page.getByRole('complementary', { name: 'FinCopilot tổng hợp hôm nay' })).toHaveCount(0)
   }
 })

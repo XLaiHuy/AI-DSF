@@ -12,7 +12,8 @@ import { useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type
 import { useWorkspaceField, useWorkspaceSession, type ForensicReply as Reply } from '@/components/layout/WorkspaceSessionContext'
 import { Alert, Button, Label } from '@/components/ui'
 import { ApiError, apiClient } from '@/lib/api-client'
-import { auditListQuery, auditQuery, formatVnd, requestError, sessionQuery } from '@/lib/workspace-data'
+import { auditListQuery, auditQuery, formatVnd, radarArticleQuery, requestError, sessionQuery } from '@/lib/workspace-data'
+import { EditorialImage } from '@/components/radar/EditorialImage'
 import { cn } from '@/lib/utils'
 import { addAttachments, AttachmentStrip } from './AttachmentStrip'
 import { CopilotRichCard } from './CopilotRichCard'
@@ -205,6 +206,9 @@ export function ForensicWorkbench({ handoff, uploadMaxMb, pdfMaxPages, threadId,
   const storedReplies = useQuery({ ...threadDetailQuery(linkedThreadId ?? '', viewer), enabled: Boolean(linkedThreadId && !threadId && !newChat) })
   const restoringReport = Boolean(restoreId && report.isPending)
   const handoffKey = JSON.stringify(handoff)
+  const articleId = handoff.from === 'radar-article' ? handoff.articleId : undefined
+  const articleContext = useQuery({ ...radarArticleQuery(articleId ?? ''), enabled: Boolean(articleId), retry: false })
+  const article = articleContext.data
   const [previousHandoff, setPreviousHandoff] = useWorkspaceField('forensic', 'handoffKey')
   const appliedHandoff = useRef<string>(null)
   const followingUp = Boolean(conversation && !files.length && !entity && !demo)
@@ -229,7 +233,7 @@ export function ForensicWorkbench({ handoff, uploadMaxMb, pdfMaxPages, threadId,
       }
       return
     }
-    if (previousHandoff === handoffKey) return
+    if (previousHandoff === handoffKey && next.from !== 'radar-article') return
     setPreviousHandoff(handoffKey)
     const navigation = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined
     if (cached?.activeAuditId && navigation?.type === 'reload' && navigation.name === window.location.href.split('#')[0]) {
@@ -255,7 +259,7 @@ export function ForensicWorkbench({ handoff, uploadMaxMb, pdfMaxPages, threadId,
     if (next.from === 'radar') setDraft([next.summary, next.indicator].filter(Boolean).join('\n'))
     else if (next.from === 'survey-apr' && next.amount && next.term && next.annualRatePct) {
       setDraft(`${next.label ? next.label + '\n' : ''}Kiểm tra khoản vay ${formatVnd(next.amount)}, kỳ hạn ${next.term} tháng, APR ${next.annualRatePct}%/năm.`)
-    } else setDraft(next.prefillText ?? '')
+    } else setDraft((next.from === 'spotlight' ? next.prompt : next.prefillText) ?? '')
   }, [viewer, conversationSession, handoffKey, previousHandoff, setConversationSession,
     setConversation, setDraft, setEntity, setPreAuditTurns, setPreviousHandoff, setSourceAlertId, update])
 
@@ -412,6 +416,7 @@ export function ForensicWorkbench({ handoff, uploadMaxMb, pdfMaxPages, threadId,
     setDemo(undefined)
     setFiles([])
     setError('')
+    if (articleId) router.replace(ROUTES.forensic)
     textarea.current?.focus()
   }
 
@@ -435,6 +440,7 @@ export function ForensicWorkbench({ handoff, uploadMaxMb, pdfMaxPages, threadId,
     void send({ ...submission, text, files: reportFiles, fields: {
       rawText: text, rawQrString, claimedEntityName: submission.fields?.claimedEntityName ?? audit.claimedEntityName ?? undefined,
       sourceAlertId: submission.fields?.sourceAlertId,
+      sourceArticleId: submission.fields?.sourceArticleId,
     } })
   }
 
@@ -493,6 +499,7 @@ export function ForensicWorkbench({ handoff, uploadMaxMb, pdfMaxPages, threadId,
             rawText: text || undefined,
             claimedEntityName: entity || demo?.entity || undefined,
             sourceAlertId: demo ? undefined : sourceAlertId,
+            sourceArticleId: demo ? undefined : article?.id,
           }),
         })
         const attachments = resubmission?.files ?? files
@@ -596,7 +603,21 @@ export function ForensicWorkbench({ handoff, uploadMaxMb, pdfMaxPages, threadId,
           </Button>
         </div>
       </header>
-      {handoff.from && <aside className="mb-2 flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-lg border bg-card px-3 py-2 text-sm">
+      {article && <aside aria-label="Tin Radar dùng để đối chiếu" className="my-2 flex min-w-0 shrink-0 items-start gap-3 rounded-lg border bg-card p-3">
+        {article.image && <div className="h-16 w-20 shrink-0 overflow-hidden rounded-md sm:h-20 sm:w-28">
+          <EditorialImage imageUrl={article.image.url} proxyUrl={article.image.proxyUrl} alt={article.image.alt} categories={article.categories} />
+        </div>}
+        <div className="min-w-0 text-sm [overflow-wrap:anywhere]">
+          <p><span className="sr-only">Tiêu đề: </span><Link className="font-semibold text-primary hover:underline" href={ROUTES.radarArticle(article.id)}>{article.title}</Link></p>
+          {article.summaryText && <p className="mt-1 line-clamp-3"><span className="sr-only">Tóm tắt: </span><span>{article.summaryText}</span></p>}
+          {article.sources[0] && <p className="mt-1 text-xs text-muted-foreground">Nguồn: {/^https:\/\//i.test(article.sources[0].url)
+            ? <a href={article.sources[0].url} className="underline underline-offset-2" target="_blank" rel="noreferrer">{article.sources[0].sourceName}</a>
+            : article.sources[0].sourceName}</p>}
+        </div>
+      </aside>}
+      {articleId && articleContext.isPending && <p role="status" className="my-2 text-sm text-muted-foreground">Đang tải tin để đối chiếu…</p>}
+      {articleId && articleContext.isError && <p role="status" className="my-2 text-sm text-muted-foreground">Chưa tải được tin Radar. Bạn vẫn có thể gửi nội dung cần kiểm tra.</p>}
+      {handoff.from && !['radar-article', 'spotlight', 'home-quick-check'].includes(handoff.from) && <aside className="mb-2 flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-lg border bg-card px-3 py-2 text-sm">
         <span>{handoff.from === 'radar' ? 'Cảnh báo từ Radar' : handoff.from === 'trust-filter' ? 'Đơn vị từ Bộ lọc Tin cậy' : 'Khoản vay APR cao từ Khảo sát'}
           {handoff.from === 'trust-filter' && handoff.claimedEntity ? ` · ${handoff.claimedEntity}` : ''}</span>
         <Link className="font-medium text-primary underline underline-offset-4" href={handoff.from === 'radar'
@@ -647,7 +668,7 @@ export function ForensicWorkbench({ handoff, uploadMaxMb, pdfMaxPages, threadId,
           <div className="flex flex-wrap gap-2" role="group" aria-label="Câu hỏi thử Copilot">
             {copilotPrompts.map(prompt => <Button key={prompt} type="button" variant="outline" size="sm"
               className="h-auto min-h-10 max-w-full justify-start whitespace-normal rounded-full text-left"
-              disabled={!conversationSession || Boolean(entity || sourceAlertId || files.length || loadingDemo || restoringReport)}
+              disabled={!conversationSession || Boolean(entity || sourceAlertId || articleId || files.length || loadingDemo || restoringReport)}
               onClick={() => { setDraft(prompt); void send(undefined, prompt) }}>{prompt}</Button>)}
           </div>
           <div className="grid gap-2.5 sm:grid-cols-2" aria-label="Mẫu giám định">
@@ -759,7 +780,7 @@ export function ForensicWorkbench({ handoff, uploadMaxMb, pdfMaxPages, threadId,
           <div className="forensic-input-mirror min-w-0 flex-1 self-center text-sm leading-6 sm:text-base" data-value={pending ? '' : draft}>
             <textarea id="forensic-text" ref={textarea} value={pending ? '' : draft} rows={1}
               maxLength={followingUp ? 2000 : 50000} disabled={Boolean(pending) || loadingDemo || restoringReport || !conversationSession || !session.isSuccess}
-              placeholder={followingUp ? 'Hỏi về báo cáo…' : 'Bạn muốn kiểm tra điều gì?'}
+              placeholder={followingUp ? 'Hỏi về báo cáo…' : article ? 'Thêm nội dung hoặc ảnh của bạn để đối chiếu…' : 'Bạn muốn kiểm tra điều gì?'}
               className="block h-auto min-h-9 max-h-36 w-full resize-none rounded-xl px-2 py-1.5 caret-primary outline-none [field-sizing:content] placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring"
               onPaste={handlePaste}
               onChange={(event) => setDraft(event.currentTarget.value)}

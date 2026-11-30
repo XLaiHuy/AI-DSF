@@ -2,6 +2,10 @@ import { randomUUID } from 'node:crypto'
 import { expect, test } from '@playwright/test'
 
 test.beforeEach(async ({ page }) => {
+  await page.route('**/api/v1/radar/spotlight', route => route.fulfill({ json: {
+    mode: 'HOT_TREND', generatedAt: '2026-11-30T03:00:00Z', lead: 'Tin tài chính đáng chú ý trong ngày.',
+    synthesis: [], personalSummary: null, items: [],
+  } }))
   await page.route(/\/api\/v1\/profile\/(loans|goals|proactive-alerts)$/, route => {
     const path = new URL(route.request().url()).pathname
     const json = path.endsWith('/loans') ? { loans: [], loanMonthlyDebtVnd: '0', otherMonthlyDebtVnd: '0', totalMonthlyDebtVnd: '0' }
@@ -34,6 +38,102 @@ for (const width of [1280, 390, 360, 320]) {
     expect(errors).toEqual([])
   })
 }
+
+for (const width of [320, 360, 1280]) {
+  test('Lưu tin, hỏi theo ngữ cảnh và chuyển bài báo sang Giám định ở ' + width, async ({ page }, info) => {
+    const id = '11111111-1111-4111-8111-111111111111'
+    const title = 'Cảnh báo cuộc gọi giả danh ngân hàng'
+    const summaryText = 'Kẻ gian gọi điện xin mã xác thực với lý do hỗ trợ tài khoản.'
+    const errors: string[] = []
+    page.on('pageerror', error => errors.push(error.message))
+    page.on('console', message => { if (message.type() === 'error') errors.push(message.text()) })
+    await page.setViewportSize({ width, height: 900 })
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await page.route('**/api/v1/radar/articles/' + id, route => route.fulfill({ json: {
+      id, title, summaryText, canonicalUrl: 'https://example.test/canh-bao', publishedAt: '2026-11-30T01:00:00Z',
+      categories: ['FINANCIAL_FRAUD'], image: { url: '/icon.svg', alt: 'Ảnh minh họa cảnh báo', credit: null, sourceUrl: null },
+      sources: [{ sourceId: id, sourceName: 'Nguồn kiểm thử', url: 'https://example.test/canh-bao', firstSeenAt: '2026-11-30T01:00:00Z',
+        lastSeenAt: '2026-11-30T01:00:00Z' }], analysis: null,
+    } }))
+    await page.goto('/')
+    const spotlight = page.getByRole('complementary', { name: 'FinCopilot tổng hợp hôm nay' })
+    await expect(spotlight).toBeVisible()
+    expect(await spotlight.getByRole('heading').evaluate(el => getComputedStyle(el).animationName)).toBe('none')
+    await spotlight.getByRole('link', { name: 'Hỏi FinCopilot về tin hôm nay' }).click()
+    await expect(page.getByRole('textbox', { name: 'Nội dung cần giám định' })).toHaveValue(/Hôm nay có tin gì nóng/)
+    await page.goto('/radar/' + id)
+    await expect(page.getByText(summaryText, { exact: true })).toBeVisible()
+    await page.getByRole('button', { name: 'Lưu tin' }).click()
+    await expect(page.getByRole('button', { name: 'Đã lưu' })).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await page.getByRole('button', { name: 'Hỏi trợ lý về tin này' }).click()
+    await expect(page.getByRole('dialog')).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await page.getByRole('button', { name: 'Phân tích tác động với tôi' }).click()
+    for (const name of ['Chuyện gì đang xảy ra?', 'Ảnh hưởng gì tới bạn?', 'Việc nên làm ngay']) {
+      await expect(page.getByRole('heading', { name })).toBeVisible()
+    }
+    await page.getByRole('link', { name: 'Đối chiếu dấu hiệu trong Giám định' }).click()
+    const preview = page.getByRole('complementary', { name: 'Tin Radar dùng để đối chiếu' })
+    await expect(preview.getByText(summaryText, { exact: true })).toBeVisible()
+    await expect(preview.getByRole('img', { name: 'Ảnh minh họa cảnh báo' })).toBeVisible()
+    await expect(preview.getByRole('link', { name: 'Nguồn kiểm thử' })).toHaveAttribute('href', 'https://example.test/canh-bao')
+    const evidence = page.getByRole('textbox', { name: 'Nội dung cần giám định' })
+    await expect(evidence).toHaveValue('')
+    await page.screenshot({ path: info.outputPath('forensic-radar-context.png') })
+    await preview.getByRole('link', { name: title }).click()
+    await page.getByRole('link', { name: 'Đối chiếu dấu hiệu trong Giám định' }).click()
+    await expect(preview).toHaveCount(1)
+    await expect(evidence).toHaveValue('')
+    let submitted: string | null = null
+    await page.route('**/api/v1/forensic/audit/stream', async route => {
+      submitted = route.request().postData()
+      await route.fulfill({ contentType: 'text/event-stream',
+        body: 'data: {"type":"error","errorCode":"ERR_VALIDATION_FAILED","message":"Kết thúc dữ liệu kiểm thử."}\n\n' })
+    })
+    await evidence.fill('Tôi chia tiền ăn với bạn.')
+    await page.getByRole('button', { name: 'Gửi giám định' }).click()
+    await expect.poll(() => submitted).toContain('name="sourceArticleId"')
+    expect(submitted).toContain(id)
+    expect(submitted).toContain('Tôi chia tiền ăn với bạn.')
+    expect(submitted).not.toContain(summaryText)
+    expect(submitted).not.toContain('https://example.test/canh-bao')
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    expect(errors).toEqual([])
+  })
+}
+
+test('Spotlight waits for the digest to reveal it and stays absent in other Home tabs', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  let releases!: () => void
+  const delay = new Promise<void>(resolve => { releases = resolve })
+  let requests = 0
+  await page.route('**/api/v1/radar/spotlight', async route => {
+    requests++
+    await delay
+    await route.fulfill({ json: { mode: 'HOT_TREND', generatedAt: '2026-11-30T03:00:00Z',
+      lead: 'Tin tài chính đáng chú ý trong ngày.', synthesis: [], personalSummary: null, items: [] } })
+  })
+  const spotlight = page.getByRole('complementary', { name: 'FinCopilot tổng hợp hôm nay' })
+  for (const path of ['/?tab=alerts', '/?feed=saved', '/?feed=history', '/radar']) {
+    await page.goto(path, { waitUntil: 'networkidle' })
+    await expect(spotlight).toHaveCount(0)
+  }
+  expect(requests).toBe(0)
+  await page.goto('/')
+  const heading = spotlight.getByRole('heading')
+  await expect(heading).toBeVisible()
+  expect(await heading.evaluate(el => getComputedStyle(el).animationName)).toBe('none')
+  releases()
+  const lead = spotlight.getByText('Tin tài chính đáng chú ý trong ngày.')
+  await expect(lead).toBeVisible()
+  expect(await lead.evaluate(el => getComputedStyle(el).animationName)).toBe('fincopilot-ink')
+  await expect.poll(() => lead.evaluate(el => {
+    const style = getComputedStyle(el)
+    return style.getPropertyValue('-webkit-text-fill-color') === style.color
+  })).toBe(true)
+})
 
 test('Ảnh chân dung còn sau đăng nhập lại và có thể xóa', async ({ context, baseURL }) => {
   await context.addCookies([{ name: 'fincopilot_e2e_mode', value: 'phase-two', url: baseURL! }])

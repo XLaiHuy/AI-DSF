@@ -1,20 +1,31 @@
 'use client'
 
-import { handoffRoutes } from '@fincopilot/shared-types'
+import { handoffRoutes, UserLoanAccountsSchema } from '@fincopilot/shared-types'
 import { useQuery } from '@tanstack/react-query'
-import { ArrowLeft, ArrowUpRight, ExternalLink, ShieldAlert, Sparkles } from 'lucide-react'
+import { ArrowLeft, ArrowUpRight, Bookmark, ExternalLink, MessageCircle, ShieldAlert, Sparkles } from 'lucide-react'
 import Link from 'next/link'
 import { useParams, useSearchParams } from 'next/navigation'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { useCopilotTrigger } from '@/components/layout/AppShell'
 import { Button } from '@/components/ui'
 import { CategoryArtwork } from '@/components/radar/CategoryArtwork'
 import { EditorialImage } from '@/components/radar/EditorialImage'
-import { recordArticleRead } from '@/components/radar/ReadingStore'
+import { getSavedArticles, readingStoreEvent, recordArticleRead, toggleSavedArticle } from '@/components/radar/ReadingStore'
 import { ApiError, apiClient } from '@/lib/api-client'
+import { profileQuery, radarArticleQuery, sessionQuery } from '@/lib/workspace-data'
 
-type ArticleDetail = { id: string; title: string; publishedAt: string | null; image?: { url: string; proxyUrl?: string | null; alt: string; credit: string | null; sourceUrl: string | null } | null; categories: string[]; sources: { sourceName: string; sourceId: string; url: string; firstSeenAt: string; lastSeenAt: string }[]; analysis: { mode: string; facts: unknown; assessment: unknown; suggestedRateDelta: string | null } | null }
 type AlertDetail = { id: string; threatCategory: string; tacticSummary: string; preventionGuidance: string; verificationStatus: string; issuedAt: string | null; publishedAt?: string | null; verifiedAt?: string | null; indicators: { indicatorType: string; indicatorText: string }[]; evidence: { articleId: string; title: string; sourceName: string; url: string; publishedAt: string | null }[] }
-type Analysis = { mode: string; facts: string[]; assessment: string | null; suggestedRateDelta: string | null; assumptions: string[]; citations: { sourceName: string; url: string }[]; unavailable?: boolean }
+type Analysis = { mode: string; facts: string[]; assessment: string | null; actionItems?: string[]; suggestedRateDelta: string | null; unavailable?: boolean }
+
+function subscribeReading(listener: () => void) {
+  window.addEventListener(readingStoreEvent, listener)
+  window.addEventListener('storage', listener)
+  return () => {
+    window.removeEventListener(readingStoreEvent, listener)
+    window.removeEventListener('storage', listener)
+  }
+}
+const unsaved = () => false
 
 const dateTimeFormat = new Intl.DateTimeFormat('vi-VN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Ho_Chi_Minh' })
 const categoryLabels: Record<string, string> = { INTEREST_RATE: 'Lãi suất', BANKING: 'Ngân hàng', MARKET: 'Thị trường', POLICY: 'Chính sách', INFLATION: 'Lạm phát', FINANCIAL_FRAUD: 'Lừa đảo tài chính' }
@@ -34,12 +45,25 @@ export default function RadarArticlePage() {
   const { id } = useParams<{ id: string }>()
   const search = useSearchParams()
   const isAlert = search.get('kind') === 'alert'
-  const [analysis, setAnalysis] = useState<Analysis | null>(null)
+  const [result, setResult] = useState<{ key: string; analysis: Analysis } | null>(null)
   const [analysisError, setAnalysisError] = useState('')
   const [analyzing, setAnalyzing] = useState(false)
   const activeAnalysis = useRef(false)
-  const article = useQuery({ queryKey: ['radar-article', id], queryFn: () => apiClient.get<ArticleDetail>(`/radar/articles/${encodeURIComponent(id)}`), enabled: !isAlert })
+  const article = useQuery({ ...radarArticleQuery(id), enabled: !isAlert })
   const alert = useQuery({ queryKey: ['radar-alert', id], queryFn: () => apiClient.get<AlertDetail>(`/radar/alerts/${encodeURIComponent(id)}`), enabled: isAlert })
+  const session = useQuery(sessionQuery)
+  const userId = session.data?.kind === 'user' ? session.data.user.id : undefined
+  const profile = useQuery({ ...profileQuery, enabled: Boolean(userId && !isAlert) })
+  const loans = useQuery({
+    queryKey: ['portfolio', userId, 'loans'], enabled: Boolean(userId && !isAlert && profile.isSuccess && !profile.data.profile),
+    queryFn: ({ signal }) => apiClient.get('/profile/loans', { schema: UserLoanAccountsSchema, signal, cache: 'no-store' }),
+  })
+  const modeLoading = Boolean(userId && (profile.isPending || (loans.fetchStatus === 'fetching' && loans.isPending)))
+  const canPersonalize = Boolean(userId && (profile.data?.profile || loans.data?.loans.length))
+  const key = `${id}:${userId ?? 'guest'}`
+  const analysis = result?.key === key ? result.analysis : null
+  const saved = useSyncExternalStore(subscribeReading, () => getSavedArticles().some(item => item.id === id), unsaved)
+  const openCopilot = useCopilotTrigger()
   useEffect(() => {
     if (!article.data || isAlert) return
     recordArticleRead({ id: article.data.id, title: article.data.title, publishedAt: article.data.publishedAt, sourceName: article.data.sources[0]?.sourceName ?? null })
@@ -50,7 +74,7 @@ export default function RadarArticlePage() {
     activeAnalysis.current = true
     setAnalyzing(true)
     setAnalysisError('')
-    try { setAnalysis(await apiClient.post<Analysis>(`/radar/articles/${encodeURIComponent(id)}/analyze`, { mode })) }
+    try { setResult({ key, analysis: await apiClient.post<Analysis>(`/radar/articles/${encodeURIComponent(id)}/analyze`, { mode }) }) }
     catch (error) { setAnalysisError(error instanceof ApiError ? error.message : 'Phân tích chưa khả dụng.') }
     finally {
       activeAnalysis.current = false
@@ -94,9 +118,15 @@ export default function RadarArticlePage() {
   }
 
   const data = article.data!
-  const assessment = analysis ?? (data.analysis?.assessment as { text?: string } | null)
-  const assessmentText = analysis?.assessment ?? (typeof assessment === 'string' ? assessment : assessment && typeof assessment === 'object' && 'text' in assessment ? String(assessment.text ?? '') : '')
-  const suggestedRateDelta = analysis?.suggestedRateDelta ?? data.analysis?.suggestedRateDelta ?? null
+  const assessmentText = analysis ? analysis.assessment : data.analysis?.assessment?.text
+  const cachedFacts = data.analysis?.facts
+  const facts: string[] = analysis?.facts ?? (Array.isArray(cachedFacts) ? cachedFacts.filter((fact): fact is string => typeof fact === 'string') : [])
+  const providedActions = analysis ? analysis.actionItems : data.analysis?.assessment?.actionItems
+  const actionItems = providedActions?.length ? providedActions : !assessmentText ? undefined : [
+    data.categories.includes('FINANCIAL_FRAUD') ? 'Đối chiếu dấu hiệu nghi ngờ và xác minh qua kênh chính thức.'
+      : 'Đối chiếu các thay đổi được công bố với điều khoản đang áp dụng cho bạn.',
+  ]
+  const suggestedRateDelta = analysis ? analysis.suggestedRateDelta : data.analysis?.suggestedRateDelta ?? null
   return <div className="radar-detail editorial-detail">
     <Link href="/radar" className="detail-back"><ArrowLeft size={15} aria-hidden="true"/> Tất cả tin và cảnh báo</Link>
     <header className="detail-header">
@@ -104,6 +134,15 @@ export default function RadarArticlePage() {
       <p className="page-kicker">BÀI VIẾT THỊ TRƯỜNG</p>
       <h1>{data.title}</h1>
       <p className="detail-time">{data.publishedAt ? <>Công bố <time dateTime={data.publishedAt}>{formatDateTime(data.publishedAt) ?? 'chưa rõ thời gian'}</time></> : 'Chưa rõ thời gian công bố'}</p>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <Button variant="outline" type="button" aria-pressed={saved} onClick={() => toggleSavedArticle({
+          id, title: data.title, publishedAt: data.publishedAt, sourceName: data.sources[0]?.sourceName ?? null,
+        })}><Bookmark size={16} fill={saved ? 'currentColor' : 'none'} aria-hidden="true" /> {saved ? 'Đã lưu' : 'Lưu tin'}</Button>
+        <Button variant="ghost" type="button" onClick={() => openCopilot({ route: '/radar', articleId: id })}>
+          <MessageCircle size={16} aria-hidden="true" /> Hỏi trợ lý về tin này
+        </Button>
+      </div>
+      {data.summaryText && <p className="mt-3 max-w-prose text-base leading-relaxed text-foreground [overflow-wrap:anywhere]">{data.summaryText}</p>}
     </header>
       {data.image && <figure className="detail-source-image"><EditorialImage imageUrl={data.image.url} proxyUrl={data.image.proxyUrl} alt={data.image.alt} credit={data.image.credit} sourceUrl={data.image.sourceUrl} categories={data.categories} /></figure>}
       {!data.image && <figure className="detail-source-image detail-image-fallback"><CategoryArtwork categories={data.categories} /><figcaption>Chưa có ảnh bài viết; đây là minh họa chủ đề, không mô tả sự kiện cụ thể.</figcaption></figure>}
@@ -113,25 +152,29 @@ export default function RadarArticlePage() {
       {data.sources.length > 0 ? <ul className="provenance-list">{data.sources.map((source) => <li key={`${source.sourceId}-${source.url}`}><a href={source.url} target="_blank" rel="noreferrer">{source.sourceName}<ExternalLink size={13} aria-hidden="true"/><span className="sr-only"> mở trong tab mới</span></a><p><span>Thu thập lần đầu</span> <time dateTime={source.firstSeenAt}>{formatDateTime(source.firstSeenAt) ?? 'chưa rõ'}</time><span className="provenance-separator">·</span><span>Gặp gần nhất</span> <time dateTime={source.lastSeenAt}>{formatDateTime(source.lastSeenAt) ?? 'chưa rõ'}</time></p></li>)}</ul> : <p className="detail-muted">Chưa có nguồn gốc được cung cấp.</p>}
     </section>
 
-    {data.categories.includes('FINANCIAL_FRAUD') && <Link className="detail-inline-link" href={handoffRoutes.homeQuickForensic({ prefillText: data.title.slice(0, 2000) })}>
+    {data.categories.includes('FINANCIAL_FRAUD') && <Link className="detail-inline-link" href={handoffRoutes.radarArticleToForensic({ articleId: id })}>
       Đối chiếu dấu hiệu trong Giám định <ArrowUpRight size={14} aria-hidden="true" />
     </Link>}
 
     <section className="analysis-section" aria-labelledby="analysis-heading">
       <div className="analysis-heading">
         <span className="analysis-mark"><Sparkles size={16} aria-hidden="true"/></span>
-        <div><p className="page-kicker">DIỄN GIẢI — KHÔNG PHẢI XÁC MINH</p><h2 id="analysis-heading">Phân tích tác động</h2></div>
+        <h2 id="analysis-heading">Góc nhìn FinCopilot AI</h2>
       </div>
-      <p className="detail-intro">Tin này có thể ảnh hưởng đến lãi suất, chi phí vay hoặc sức mua như thế nào? Phân tích tổng quát là mặc định. Nguồn Radar hiện cung cấp tiêu đề và metadata, không phải toàn văn đã đối chiếu. Cá nhân hóa là tùy chọn và chỉ dùng mục tiêu đã chọn trong hồ sơ.</p>
-      <div className="analysis-actions"><Button onClick={() => void analyze('GENERAL')} disabled={analyzing}><Sparkles size={15} aria-hidden="true"/> {analyzing ? 'Đang phân tích…' : 'Tin này có thể ảnh hưởng gì đến tôi?'}</Button><Button variant="outline" onClick={() => void analyze('PERSONALIZED')} disabled={analyzing}>Thêm mục tiêu hồ sơ vào phân tích</Button></div>
-      {analysis && <p className="assumption-note"><span>{analysis.mode === 'PERSONALIZED' ? 'Cá nhân hóa có chọn lọc' : 'Chế độ tổng quát'}</span>{analysis.mode === 'PERSONALIZED' ? 'Diễn giải dựa trên mục tiêu tài chính đã lưu; không phải khuyến nghị hay phép tính.' : 'Không dùng dữ liệu hồ sơ cá nhân.'}</p>}
+      <p className="detail-intro">Tóm tắt nhanh tác động từ bài báo. Mở nguồn gốc bên trên để xem toàn văn.</p>
+      <div className="analysis-actions">
+        <Button onClick={() => void analyze(canPersonalize ? 'PERSONALIZED' : 'GENERAL')} disabled={analyzing || modeLoading || session.isPending}>
+          <Sparkles size={15} aria-hidden="true"/> {analyzing ? 'Đang phân tích…' : 'Phân tích tác động với tôi'}
+        </Button>
+        {canPersonalize && <Button variant="ghost" onClick={() => void analyze('GENERAL')} disabled={analyzing}>Xem bản tổng quát</Button>}
+      </div>
+      {!canPersonalize && !modeLoading && <p className="detail-muted"><Link className="underline" href="/profile">Thêm khoản vay hoặc mục tiêu trong hồ sơ</Link> để xem tác động riêng.</p>}
       {analysisError && <p role="alert" className="detail-error">{analysisError}</p>}
       {analysis?.unavailable && <p role="status" className="detail-muted">AI hiện chưa khả dụng; không tạo nhận định thay thế.</p>}
-      {analysis && analysis.facts.length > 0 && <section className="analysis-copy"><h3>Dữ kiện trích xuất từ tiêu đề và metadata</h3><p className="detail-muted">Chưa đối chiếu toàn văn bài báo; các chi tiết dưới đây cần mở nguồn gốc để kiểm chứng.</p><ul>{analysis.facts.map((fact, i) => <li key={i}>{fact}</li>)}</ul></section>}
-      {assessment && assessmentText && <section className="analysis-copy assessment-copy"><h3>Nhận định AI</h3><p>{assessmentText}</p></section>}
-      {analysis?.assumptions.map((assumption) => <p key={assumption} className="assumption-note"><span>Giả định</span>{assumption}</p>)}
+      {facts.length > 0 && <section className="analysis-copy"><h3>Chuyện gì đang xảy ra?</h3><ul>{facts.map((fact, i) => <li key={i}>{fact}</li>)}</ul></section>}
+      {assessmentText && <section className="analysis-copy assessment-copy"><h3>Ảnh hưởng gì tới bạn?</h3><p>{assessmentText}</p></section>}
+      {Boolean(actionItems?.length) && <section className="analysis-copy"><h3>Việc nên làm ngay</h3><ul>{actionItems?.map((item, i) => <li key={i}>{item}</li>)}</ul></section>}
       {suggestedRateDelta !== null && <Link className="detail-inline-link" href={`/survey?shockDelta=${encodeURIComponent(suggestedRateDelta)}&articleId=${encodeURIComponent(data.id)}`}>Mô phỏng cú sốc lãi suất {suggestedRateDelta} điểm phần trăm trong Khảo sát <ArrowUpRight size={14} aria-hidden="true" /></Link>}
-      {analysis?.citations.length ? <section className="analysis-citations" aria-label="Nguồn AI trích dẫn"><p>Nguồn được AI trích dẫn</p>{analysis.citations.map((citation) => <a key={citation.url} href={citation.url} target="_blank" rel="noreferrer">{citation.sourceName}<ExternalLink size={12} aria-hidden="true"/></a>)}</section> : null}
     </section>
 
   </div>

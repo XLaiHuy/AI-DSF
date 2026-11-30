@@ -38,6 +38,7 @@ function ToolTrace({ trace }: { trace: readonly CopilotToolTraceItem[] }) {
   const traceLabel: Record<CopilotToolTraceItem['tool'], string> = {
     PROFILE_HEALTH: 'Hồ sơ', LOAN_SURVEY: 'Bảng lãi ngân hàng', INVESTMENT_SURVEY: 'Danh mục tích lũy',
     REFINANCE_SIM: 'Phương án đổi khoản vay', RADAR_ALERTS: 'Cảnh báo mới', SAFE_LOAN_LIMIT: 'Khả năng vay', GOAL_PLANNER: 'Mục tiêu',
+    RADAR_NEWS_TODAY: 'Tin tài chính và cảnh báo',
   }
   return <details className="group rounded-lg border border-border bg-muted/40 px-2.5 text-xs">
     <summary className="min-h-9 cursor-pointer py-2 font-medium [overflow-wrap:anywhere] focus-visible:outline-primary">
@@ -62,7 +63,7 @@ function ToolTrace({ trace }: { trace: readonly CopilotToolTraceItem[] }) {
 
 const cardLabels: Record<CardData['kind'], string> = {
   PROFILE_SNAPSHOT: 'Hồ sơ thu chi', SAFE_LOAN_LIMIT: 'Khả năng vay', LOAN_PLAN: 'Gói phù hợp',
-  REFINANCE_PLAN: 'Đổi khoản vay', GOAL_PLANNER: 'Mục tiêu', RADAR_BRIEF: 'Cảnh báo', INVESTMENT_PLAN: 'Tích lũy',
+  REFINANCE_PLAN: 'Đổi khoản vay', GOAL_PLANNER: 'Mục tiêu', RADAR_BRIEF: 'Cảnh báo', RADAR_NEWS_TODAY: 'Tin hôm nay', INVESTMENT_PLAN: 'Tích lũy',
 }
 
 export function CopilotRichCard({ card, cards, trace, surveyActionLabel }: {
@@ -153,6 +154,20 @@ function CardBody({ card, surveyActionLabel }: { card: CardData; surveyActionLab
           ['Tháng hòa vốn', card.breakEvenMonth ?? '—'], ['Tiết kiệm ròng', amount(card.netSavingsVnd)],
         ]} />}
         <CardAction href={card.openSurveyHref}>{surveyActionLabel ?? 'Mở mô phỏng đổi khoản vay'}</CardAction>
+      </>
+    case 'RADAR_NEWS_TODAY':
+      return <>
+        <h3 className="font-semibold">Tin tài chính và cảnh báo gần đây</h3>
+        <ul className="divide-y divide-border text-sm [overflow-wrap:anywhere]">
+          {card.items.map(item => <li key={item.id} className="space-y-1 py-2">
+            <p className="text-xs text-muted-foreground">
+              {item.category === 'SCAM' ? 'An toàn' : 'Tài chính'} · {formatVietnamTime(item.publishedAt)}
+              {item.sourceName && ' · ' + item.sourceName}
+            </p>
+            <Link href={item.href} className="font-semibold text-primary underline underline-offset-2">{item.title}</Link>
+            {item.summary !== item.title && <p>{item.summary}</p>}
+          </li>)}
+        </ul>
       </>
     case 'RADAR_BRIEF':
       return <>

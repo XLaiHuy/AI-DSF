@@ -39,6 +39,7 @@ model MarketArticle {
   id                  String                  @id @db.Uuid
   canonicalUrl        String                  @unique @map("canonical_url") @db.Text
   title               String                  @db.Text
+  summaryText         String?                 @map("summary_text") @db.Text
   imageUrl            String?                 @map("image_url") @db.Text
   publishedAt         DateTime?               @map("published_at") @db.Timestamptz(6)
   contentHash         String                  @map("content_hash") @db.VarChar(64)

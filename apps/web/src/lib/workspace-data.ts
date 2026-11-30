@@ -8,6 +8,18 @@ import { ApiError, apiClient } from './api-client'
 
 export const profileResponseSchema = FinancialProfileResponseSchema
 
+export type RadarArticleDetail = {
+  id: string; title: string; summaryText?: string | null; publishedAt: string | null; categories: string[]
+  image?: { url: string; proxyUrl?: string | null; alt: string; credit: string | null; sourceUrl: string | null } | null
+  sources: { sourceName: string; sourceId: string; url: string; firstSeenAt: string; lastSeenAt: string }[]
+  analysis: { mode: string; facts: unknown; assessment: { text?: string; actionItems?: string[] } | null; suggestedRateDelta: string | null } | null
+}
+
+export const radarArticleQuery = (id: string) => queryOptions({
+  queryKey: ['radar-article', id],
+  queryFn: ({ signal }) => apiClient.get<RadarArticleDetail>(`/radar/articles/${encodeURIComponent(id)}`, { signal }),
+})
+
 export const sessionQuery = queryOptions({
   queryKey: ['session'],
   staleTime: 2 * 60_000,

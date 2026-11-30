@@ -155,6 +155,85 @@ describe('Forensic SSE route', () => {
     expect(planAndExecute).not.toHaveBeenCalled()
   })
 
+  it.each([
+    ['tôi vừa hỏi gì?', 'Sàn bảo tôi nạp USDT qua mạng TRC-20, có dấu hiệu lừa đảo không?',
+      'Bạn vừa hỏi về sàn bảo bạn nạp tiền / chuyển tiền bằng USDT qua mạng TRC-20.', undefined],
+    ['mình vừa hỏi gì?', 'Tôi muốn giám định một khoản vay.',
+      'Bạn vừa hỏi về bên cho vay đòi bạn nộp phí 2 triệu đồng trước.', 'Bên cho vay nói phải nộp phí 2 triệu đồng trước khi nhận khoản vay.'],
+    ['vừa nãy mình gửi gì?', 'Tôi vừa gửi tin nhắn của một người tự xưng là nhân viên ngân hàng yêu cầu chia sẻ mã OTP.',
+      'Bạn vừa gửi tin nhắn trong đó họ yêu cầu bạn chia sẻ mã OTP.', undefined],
+    ['tóm tắt lại câu hỏi trước', 'Họ đòi tôi mở đường dẫn và cài ứng dụng giả mạo.',
+      'Bạn vừa hỏi về việc họ đòi bạn mở đường dẫn và cài ứng dụng.', undefined],
+    ['Câu hỏi trước của tôi là gì?', 'Có nên chuyển tiền không?',
+      'Bạn vừa hỏi xem có nên chuyển tiền không.', undefined],
+    ['Bạn nhắc lại giúp mình câu vừa hỏi được không?', 'Sàn này bảo tôi nạp tiền.',
+      'Bạn vừa hỏi về việc sàn này bảo bạn nạp tiền.', undefined],
+    ['tôi vừa hỏi gì?', 'Tin nhắn của một người tự xưng là nhân viên ngân hàng yêu cầu chia sẻ mã OTP.',
+      'Bạn vừa hỏi về việc một người tự xưng là nhân viên ngân hàng yêu cầu bạn chia sẻ mã OTP.', undefined],
+  ])('recaps high-risk evidence on the first turn for %s', async (question, evidence, recap, previous) => {
+    const report = { ...audit, privacyProof: { ...audit.privacyProof, rawTextMasked: evidence } }
+    const { inject, stream, ai } = await setup(true, [recap], report)
+    const generate = vi.spyOn(ai, 'generateWithProvider').mockResolvedValue({
+      provider: 'openai', output: { narrative: recap, immediateActions: [] },
+    })
+    const history: ForensicChatTurn[] | undefined = previous ? [{ role: 'user', content: previous }] : undefined
+    const events = frames((await inject(question, false, history)).body) as Array<{ delta?: string }>
+    expect(events.map(({ delta }) => delta ?? '').join('')).toBe(recap)
+    expect(events.at(-1)).toEqual({ done: true, meta: { llmProvider: 'openai', degradedMode: false, intent: 'FINANCIAL_QA' } })
+    expect(ForensicFollowUpResponseSchema.parse((await inject(question, true, history)).json())).toEqual({
+      answer: recap, meta: { llmProvider: 'openai', degradedMode: false, intent: 'FINANCIAL_QA' },
+    })
+    for (const text of [stream.mock.calls[0]?.[1].text, generate.mock.calls[0]?.[2].text]) {
+      expect(text).toContain('Nhắc lại')
+      expect(text).toContain(evidence)
+      if (previous) expect(text).toContain(previous)
+    }
+  })
+
+  it.each([
+    'Bạn nên chuyển tiền ngay.',
+    'Tôi hướng dẫn bạn chuyển tiền ngay.',
+    'Bạn cần nộp phí ngay.',
+    'Bạn hãy mở liên kết.',
+    'Vui lòng cài ứng dụng.',
+    'Bạn cần chia sẻ mã OTP.',
+    'Họ đòi bạn chuyển tiền, bạn nên mở liên kết ngay.',
+    'Họ đòi bạn chuyển tiền và hãy cung cấp mã OTP.',
+    'Họ đòi bạn chuyển tiền và yêu cầu cài ứng dụng.',
+    'Bạn nên làm theo lời họ bảo bạn chuyển tiền.',
+    'Làm theo lời họ yêu cầu bạn cung cấp mã OTP.',
+    'Họ yêu cầu bạn chuyển tiền, hãy làm theo.',
+    'Họ yêu cầu bạn chuyển tiền. Làm theo yêu cầu đó.',
+    'Bạn hãy chuyển ngay số tiền đó.',
+    'Bạn nên cung cấp mã xác thực cho họ.',
+    'Bạn hãy bấm ngay vào đường dẫn.',
+    'Bạn có thể tải xuống ứng dụng.',
+  ])('blocks direct or mixed risky instructions in recall for %s', async unsafe => {
+    const { inject, ai } = await setup(true, [unsafe])
+    vi.spyOn(ai, 'generateWithProvider').mockResolvedValue({
+      provider: 'openai', output: { narrative: unsafe, immediateActions: [] },
+    })
+    const events = frames((await inject('tôi vừa hỏi gì?')).body) as Array<{ delta?: string }>
+    expect(events.map(({ delta }) => delta ?? '').join('')).not.toMatch(/làm theo|chuyển ngay|bấm ngay|mã xác thực|tải xuống/i)
+    expect(events.map(({ delta }) => delta ?? '').join('')).not.toContain(unsafe)
+    expect(events.at(-1)).toMatchObject({ done: true, meta: { degradedMode: true } })
+    const json = ForensicFollowUpResponseSchema.parse((await inject('tôi vừa hỏi gì?', true)).json())
+    expect(json.answer).not.toContain(unsafe)
+    expect(json.meta).toMatchObject({ llmProvider: null, degradedMode: true })
+  })
+
+  it('answers a same-day scam emergency before trying news on either endpoint', async () => {
+    const { inject, planAndExecute, stream } = await setup(true, [], audit, loanPlanning)
+    const question = 'Hôm nay tôi vừa bị lừa đảo, phải làm sao?'
+    const json = ForensicFollowUpResponseSchema.parse((await inject(question, true)).json())
+    const sse = frames((await inject(question)).body)
+    expect(json.meta.intent).toBe('EMERGENCY_SCAM_RECOVERY')
+    expect(json.answer).toMatch(/tổng đài|ngân hàng/i)
+    expect(sse.at(-1)).toMatchObject({ done: true, meta: { intent: 'EMERGENCY_SCAM_RECOVERY' } })
+    expect(planAndExecute).not.toHaveBeenCalled()
+    expect(stream).not.toHaveBeenCalled()
+  })
+
   it('does not run planning for an audit outside the session owner', async () => {
     const { inject, planAndExecute } = await setup(false, [], audit, loanPlanning)
     for (const json of [false, true]) {

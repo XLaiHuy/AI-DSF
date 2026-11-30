@@ -18,7 +18,10 @@ export function GoalsPortfolioPanel({ userId }: { userId: string }) {
   const [error, setError] = useState('')
   const queryKey = ['portfolio', userId, 'goals']
   const query = useQuery({ queryKey, queryFn: () => apiClient.get('/profile/goals', { schema: UserFinancialGoalsSchema }) })
-  const refresh = () => cache.invalidateQueries({ queryKey })
+  const refresh = () => {
+    void cache.invalidateQueries({ queryKey: ['radar-spotlight', userId] })
+    return cache.invalidateQueries({ queryKey })
+  }
   const save = useMutation({
     mutationFn: ({ edit, data }: { edit?: string; data: UserFinancialGoalInput }) => edit
       ? apiClient.patch('/profile/goals/' + edit, data, { schema: UserFinancialGoalSchema })
@@ -42,9 +45,9 @@ export function GoalsPortfolioPanel({ userId }: { userId: string }) {
     save.mutate({ edit: selected?.id, data: checked.data })
   }
   return <div className="space-y-4">
-    <h2 className="text-xl font-semibold">Mục tiêu của tôi</h2>
+    <h3 className="text-lg font-semibold">Mục tiêu của tôi</h3>
     <Card className="p-4">
-      <h3 className="mb-3 text-base font-semibold">{selected ? 'Sửa mục tiêu' : 'Thêm mục tiêu'}</h3>
+      <h4 className="mb-3 text-base font-semibold">{selected ? 'Sửa mục tiêu' : 'Thêm mục tiêu'}</h4>
       <form key={selected?.id ?? revision} onSubmit={submit}>
         <fieldset className="space-y-3" disabled={busy}>
           <div className="grid gap-3 sm:grid-cols-2">
@@ -86,7 +89,7 @@ export function GoalsPortfolioPanel({ userId }: { userId: string }) {
     {query.data && !query.data.goals.length && <p className="text-sm text-muted-foreground">Chưa có mục tiêu.</p>}
     {query.data?.goals.map(goal => <Card key={goal.id} className="flex flex-wrap items-center justify-between gap-3 p-3">
       <div className="min-w-0 break-words">
-        <h3 className="font-semibold">{goal.title}</h3>
+        <h4 className="font-semibold">{goal.title}</h4>
         <p className="text-sm text-muted-foreground">Đã có {formatVnd(goal.currentSavedVnd)} / {formatVnd(goal.targetAmountVnd)} · {goal.targetMonths} tháng</p>
       </div>
       <PortfolioItemActions label={goal.title} busy={busy} edit={() => { setError(''); setSelected(goal) }} remove={() => remove.mutate(goal.id)} />

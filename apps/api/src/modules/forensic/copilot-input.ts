@@ -8,7 +8,7 @@ import type { ConversationThreadContext } from './forensic-conversation'
 
 export type ExtractedSlots = NonNullable<ForensicGuidance['extractedSlots']>
 export type SurveyDomain = 'LOAN' | 'INVEST' | 'SAVINGS'
-export type CopilotIntent = SurveyDomain | 'RADAR' | 'REFINANCE' | 'PROFILE' | 'SAFE_LOAN_LIMIT' | 'GOAL_PLANNER'
+export type CopilotIntent = SurveyDomain | 'RADAR' | 'RADAR_NEWS_TODAY' | 'REFINANCE' | 'PROFILE' | 'SAFE_LOAN_LIMIT' | 'GOAL_PLANNER'
 export type CopilotInput = { rawText: string; session: SessionContext; slots: ExtractedSlots; domain?: SurveyDomain; profileText?: string; threadContext?: ConversationThreadContext }
 
 const namedBanks = [
@@ -66,6 +66,9 @@ const profile = /\b(?:suc khoe tai chinh|danh gia tai chinh ca nhan)\b/
 const alertTopic = /\b(?:canh bao|thu doan|lua dao|scam)\b/
 const rateTopic = /\b(?:lai suat|mat bang lai)\b/
 const recent = /\b(?:gan day|moi nhat|moi nao|hien nay|hien tai|hom nay|bay gio|dang chu y|moi khong)\b/
+const today = /\b(?:hom nay|sang nay|trua nay|toi nay)\b/
+const newsRequest = /\b(?:diem tin|ban tin|tin tuc|tin gi|tin nong|tin moi|mat bang lai|lai suat thi truong|lai suat ngan hang|thi truong(?: tai chinh)? (?:co gi|bien dong|dien bien))\b/
+const ownRate = /\b(?:lai suat|lai vay) (?:cua )?(?:khoan vay )?(?:cua )?(?:toi|minh|em)\b/
 const cashInput = /\b(?:luong|thu nhap|chi|chi tieu|chi phi|tra no|tra gop|tiet kiem|de danh)(?: (?:hang|moi|thang|hien|tai|thuc|nhan|sinh|hoat|da|co|cua|toi|minh|la|khoang))*$/
 const contributionPrefix = /\b(?:gop|tich luy)(?: (?:them|dinh|ky|hang|moi|thang|la))*$/
 const monthlyPrefix = /\b(?:moi thang|hang thang|dinh ky)(?: (?:toi|minh|muon|gop|them|tich|luy|la))*$/
@@ -74,11 +77,12 @@ export function copilotIntent(raw: string, domain?: SurveyDomain): CopilotIntent
   if (raw.length > 2000) return undefined
   const plain = normalizeVietnamese(normalizeColloquialMoney(raw))
   if (refinance.test(plain)) return 'REFINANCE'
-  if (recent.test(plain) && (alertTopic.test(plain) || rateTopic.test(plain))) return 'RADAR'
+  if (today.test(plain) && newsRequest.test(plain)) return 'RADAR_NEWS_TODAY'
   if (safeLoan.test(plain)) return 'SAFE_LOAN_LIMIT'
   if (goalPlanner.test(plain)) return 'GOAL_PLANNER'
   if (loan.test(plain)) return 'LOAN'
   if (profile.test(plain)) return 'PROFILE'
+  if (recent.test(plain) && (alertTopic.test(plain) || (rateTopic.test(plain) && !ownRate.test(plain)))) return 'RADAR'
   if (invest.test(plain)) return 'INVEST'
   if (savings.test(plain)) return 'SAVINGS'
   if (domain) return domain

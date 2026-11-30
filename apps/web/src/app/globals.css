@@ -52,7 +52,7 @@
 
 /* Editorial surfaces shared by the reading brief and the financial profile. */
 .editorial-detail .detail-header h1,.profile-editorial h1,.profile-editorial h2,.profile-editorial h3 {
-  font-family: var(--font-editorial), Georgia, serif;
+  font-family: var(--font-editorial), var(--font-sans), serif;
   font-weight: 500;
 }
 .editorial-detail .detail-header h1 { font-size: clamp(2.25rem, 5vw, 4.3rem); line-height: 1.08; letter-spacing: -0.035em; }
@@ -591,7 +591,7 @@ body {
 .radar-threat-detail .detail-section-heading h2{color:#183c2d;font:500 1.35rem/1.2 Cambria,'Times New Roman',serif}
 .radar-threat-detail .threat-section-number{color:#9a6735;font:700 .7rem/1 Arial,sans-serif;letter-spacing:.05em}
 .radar-threat-detail .threat-step-heading{display:grid;grid-template-columns:3rem minmax(0,1fr);align-items:start;gap:1rem}
-.radar-threat-detail .threat-step-heading .threat-section-number{padding-top:.1rem;color:#a15e3e;font:400 2.2rem/1 Georgia,serif;letter-spacing:-.07em}
+.radar-threat-detail .threat-step-heading .threat-section-number{padding-top:.1rem;color:#a15e3e;font:400 2.2rem/1 var(--font-editorial), var(--font-sans), serif;letter-spacing:-.07em}
 .radar-threat-detail .threat-step-heading>div{min-width:0}
 .radar-threat-detail .threat-step-heading p{margin:0 0 .3rem;color:#66816f;font-size:.65rem;font-weight:700;letter-spacing:.13em}
 .radar-threat-detail .threat-step-heading h2{font-size:1.55rem;overflow-wrap:anywhere}
@@ -1368,11 +1368,11 @@ body:has(.desk-shell) {margin:0;background-color:#fff;isolation:isolate}
 /* Survey reading guide: keep the tool's supporting column scannable. */
 .survey-reading-guide{border-top:3px solid #205641;background:#f7f8f4;padding:1.5rem;color:#1d3428}
 .survey-guide-kicker{margin:0;color:#527761;font-size:.68rem;font-weight:750;letter-spacing:.13em}
-.survey-reading-guide h2{margin:.45rem 0 .55rem;font:500 clamp(1.65rem,2.2vw,2.05rem)/1.12 Georgia,serif;letter-spacing:-.03em}
+.survey-reading-guide h2{margin:.45rem 0 .55rem;font:500 clamp(1.65rem,2.2vw,2.05rem)/1.12 var(--font-editorial), var(--font-sans), serif;letter-spacing:-.03em}
 .survey-guide-intro{margin:0 0 1.25rem;color:#58695e;font-size:.86rem;line-height:1.55}
 .survey-guide-steps{margin:0;padding:0;list-style:none}
 .survey-guide-steps li{display:grid;grid-template-columns:2rem minmax(0,1fr);gap:.6rem;padding:.95rem 0;border-top:1px solid #d7e0d7}
-.survey-guide-steps li>span{color:#9a603d;font:500 1.12rem/1.15 Georgia,serif}
+.survey-guide-steps li>span{color:#9a603d;font:500 1.12rem/1.15 var(--font-editorial), var(--font-sans), serif}
 .survey-guide-steps h3{margin:0;color:#1a422f;font-size:.9rem;font-weight:700}
 .survey-guide-steps p{margin:.25rem 0 0;color:#526358;font-size:.8rem;line-height:1.55}
 .survey-guide-steps strong{color:#1a422f}

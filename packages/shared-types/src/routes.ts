@@ -51,6 +51,8 @@ const radarAlertHandoff = z.strictObject({
   indicator: z.string().trim().min(1).max(256).optional(),
   summary: z.string().trim().min(1).max(500).optional(),
 })
+const radarArticleHandoff = z.strictObject({ articleId: z.uuid() })
+const radarSpotlightPrompt = 'Hôm nay có tin gì nóng về tài chính, lãi suất và lừa đảo?'
 const highAprHandoff = z.strictObject({
   ...loanFields,
   annualRatePct: positiveDecimal,
@@ -71,6 +73,7 @@ export type RouteHandoffParams = {
   forensicToManual: z.infer<typeof refinanceHandoff>
   trustFilterToForensic: z.infer<typeof trustFilterHandoff>
   radarAlertToForensic: z.infer<typeof radarAlertHandoff>
+  radarArticleToForensic: z.infer<typeof radarArticleHandoff>
   surveyHighAprToForensic: z.infer<typeof highAprHandoff>
   quickSurvey: z.infer<typeof quickSurveyHandoff>
   investmentPrefill: z.infer<typeof investmentPrefill>
@@ -99,6 +102,9 @@ export const handoffRoutes = {
     withQuery(ROUTES.forensic, { ...trustFilterHandoff.parse(params), from: 'trust-filter' }),
   radarAlertToForensic: (params: RouteHandoffParams['radarAlertToForensic']) =>
     withQuery(ROUTES.forensic, { ...radarAlertHandoff.parse(params), from: 'radar' }),
+  radarArticleToForensic: (params: RouteHandoffParams['radarArticleToForensic']) =>
+    withQuery(ROUTES.forensic, { ...radarArticleHandoff.parse(params), from: 'radar-article' }),
+  spotlightToForensic: () => withQuery(ROUTES.forensic, { from: 'spotlight', prompt: radarSpotlightPrompt }),
   surveyHighAprToForensic: (params: RouteHandoffParams['surveyHighAprToForensic']) =>
     withQuery(ROUTES.forensic, { ...highAprHandoff.parse(params), from: 'survey-apr' }),
   quickSurvey: (params: RouteHandoffParams['quickSurvey']) =>
@@ -132,7 +138,9 @@ const surveyQuerySchema = z.object({
 
 export const forensicQuerySchema = z.object({
   claimedEntity: trustFilterHandoff.shape.claimedEntity.optional().catch(undefined),
-  from: z.enum(['trust-filter', 'radar', 'survey-apr', 'home-quick-check']).optional().catch(undefined),
+  from: z.enum(['trust-filter', 'radar', 'radar-article', 'spotlight', 'survey-apr', 'home-quick-check']).optional().catch(undefined),
+  articleId: radarArticleHandoff.shape.articleId.optional().catch(undefined),
+  prompt: z.literal(radarSpotlightPrompt).optional().catch(undefined),
   alertId: radarAlertHandoff.shape.alertId.optional().catch(undefined),
   indicator: radarAlertHandoff.shape.indicator.catch(undefined),
   summary: radarAlertHandoff.shape.summary.catch(undefined),

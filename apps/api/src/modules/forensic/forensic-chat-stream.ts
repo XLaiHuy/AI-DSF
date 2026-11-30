@@ -8,19 +8,24 @@ import { maskForensicText } from './qr-evidence'
 
 export type ForensicChatEvent = { delta: string } | ({ done: true } & Omit<ForensicFollowUpResponse, 'answer'>)
 type Event = ForensicChatEvent
+const transfer = /(?:(?:chuyen|gui|nap|nop|dong|tra) (?:ngay )?(?:(?:khoan|so) )?(?:tien|phi(?: giai ngan)?)|chuyen khoan|thanh toan|giai ngan|quyet dinh chuyen|(?:thuc hien|tiep tuc|xac nhan|hoan tat) giao dich)/
+const digitalAction = /(?:quet (?:ngay|ma|qr)|(?:bam|nhap|mo|truy cap|theo) (?:ngay )?(?:vao )?(?:link|lien ket|duong dan)|(?:cai|tai) (?:(?:dat|ve|xuong) )?(?:app|ung dung)|(?:cung cap|chia se|gui|nhap|doc) (?:ma )?(?:otp|xac thuc|xac minh|mat khau|cccd))/
 const riskyAdvice = new RegExp([
   /\b(?:an toan|yen tam|dang tin(?: cay)?|tin cay|hop phap|bo qua canh bao)\b/,
-  /\b(?:(?:chuyen|gui|nap|tra) (?:khoan |so )?tien|chuyen khoan|thanh toan|dong phi(?: giai ngan)?|giai ngan|quyet dinh chuyen|(?:thuc hien|tiep tuc|xac nhan|hoan tat) giao dich)\b/,
-  /\b(?:quet (?:ngay|ma|qr)|(?:bam|nhap|mo|truy cap|theo) (?:vao )?(?:link|lien ket|duong dan)|(?:cai|tai) (?:dat |ve )?(?:app|ung dung))\b/,
-  /\b(?:cung cap|chia se|gui|nhap) (?:ma )?(?:otp|mat khau|cccd)\b/,
-].map((pattern) => pattern.source).join('|'), 'g')
+  transfer, digitalAction,
+].map(pattern => '\\b' + pattern.source + '\\b').join('|'), 'g')
 const falseReassurance = /\b(?:khong (?:(?:(?:co|phat hien|thay) )?(?:bat ky |dau hieu )?rui ro|dang lo|(?:phai(?: la)?|co dau hieu) lua dao)|(?:no|zero) (?:significant )?risk|risk free|safe to (?:pay|transfer))\b/
 const negation = /\b(?:(?:tuyet doi )?khong(?: nen| duoc| can(?: phai)?| phai(?: la)?)?|tranh|ngung) $/
 const coordinatedAdvice = /^ (?:hay|hoac|va) $/
-const transferAction = /^(?:(?:chuyen|gui|nap|tra) (?:khoan |so )?tien|chuyen khoan|thanh toan|dong phi(?: giai ngan)?|giai ngan|quyet dinh chuyen|(?:thuc hien|tiep tuc|xac nhan|hoan tat) giao dich)$/
-const safeTransferPrefix = /\b(?:(?:truoc |sau )?khi(?: ban)?(?: da| chua| dinh| muon| sap| dang| can nhac| thuc hien)?|neu(?: ban)?(?: da| chua| dinh| muon| sap| dang| can nhac)?|trong truong hop|neu co y dinh|khoan|so tien|giao dich|yeu cau|lenh|thong tin|muc dich|noi dung|viec|hanh vi|dau hieu|rui ro) $/
+const transferAction = new RegExp('^' + transfer.source + '$')
+const reportedAction = new RegExp('^(?:' + transfer.source + '|' + digitalAction.source + ')$')
+const safeTransferPrefix = /\b(?:(?:truoc |sau )?khi(?: ban)?(?: da| chua| dinh| muon| sap| dang| can nhac| thuc hien)?|neu(?: ban)?(?: da| chua| dinh| muon| sap| dang| can nhac)?|trong truong hop|neu co y dinh|khoan|so tien|giao dich|lenh|thong tin|muc dich|noi dung|viec|hanh vi|dau hieu|rui ro) $/
+const reportedActionPrefix = /\b(?:ho|san(?: giao dich)?(?: nay| do)?|ben kia|ben cho vay|doi tuong|ke lua dao|nguoi (?:la|gui(?: tin)?|tu xung(?: la nhan vien ngan hang)?)|nhan vien gia mao) (?:(?:da|vua|lai|tung|dang|con) )?(?:bao|doi|du|yeu cau|keu goi|moi goi|nhan(?: tin)?|bat|muon|huong dan)(?: (?:ban|minh|toi|nguoi dung))?(?: (?:phai|ve viec))? $/
+const recapActionPrefix = /^(?:ban (?:(?:da|vua) )?hoi ve(?: viec)?|cau hoi(?: truoc| cua ban) lien quan den(?: viec)?) $/
+const recalledQuestionPrefix = /^ban (?:(?:da|vua) )?hoi(?: ve viec)? (?:xem )?(?:lieu )?(?:co nen|co phai) $/
+const endorsesRequest = /\b(?:lam|thuc hien|tiep tuc) theo(?: (?:loi|yeu cau|huong dan|chi dan|nhung gi)\b|$)/
 const safeThresholdPrefix = /\b(?:muc|nguong|ty le|han muc|quy|gioi han|vuot|vuot xa|duoi|chi so) (?:tra gop |tai chinh |chi tieu |muc )?$/
-const encouragingCue = /\b(?:cu|vui long|nen|co the|hay|dung) $/
+const encouragingCue = /\b(?:cu|vui long|nen|co the|hay|dung|phai|can) $/
 const internalText = /untrusted[\s_-]*data\b|du lieu nguoi dung va tai lieu chi la bang chung|\bsystem prompt\b/
 const markup = /(?:<|&lt;|&#(?:60|x3c);)\s*\/?\s*[a-z][a-z0-9:-]*(?=[\s/>]|&gt;|&#(?:62|x3e);|$)|<!--/i
 const generatedCode = /<!doctype\b|document\.getElementById\b|requestAnimationFrame\b|\b(?:function|const|let|var)\s+[a-z_$][\w$]*\s*[=(]|\bdef\s+\w+\s*\(/i
@@ -31,15 +36,21 @@ function hasRiskyAdvice(sentence: string) {
   const clauses = sentence.replace(/[*_`~]/g, '')
     .replace(/(?<!\p{L})(?:đừng|dừng)(?!\p{L})/giu, 'ngừng')
     .replace(/(?<!\p{L})hãy(?!\p{L})/giu, 'vui lòng')
+    .replace(/\s+\/\s+/gu, ' hoặc ')
     .split(/[,;:.!?。！？\n—–]/u).map(normalizeVietnamese).filter(Boolean)
   const plain = clauses.join(' ')
   if (falseReassurance.test(plain)) return true
+  if (clauses.some(clause => {
+    const endorsement = endorsesRequest.exec(clause)
+    return endorsement && !negation.test(clause.slice(0, endorsement.index))
+  })) return true
 
   let clause = 0
   let clauseStart = 0
   let clauseEnd = clauses[0]?.length ?? 0
   let previousNegatedEnd = -1
   let previousSafeEnd = -1
+  let previousReportedEnd = -1
   for (const match of plain.matchAll(riskyAdvice)) {
     while (match.index >= clauseEnd) {
       clauseStart = clauseEnd + 1
@@ -50,6 +61,11 @@ function hasRiskyAdvice(sentence: string) {
     if (end > clauseEnd) return true
     const prefix = plain.slice(clauseStart, match.index)
     const cue = negation.exec(prefix)
+    const reporting = !cue && reportedAction.test(match[0]) && (
+      reportedActionPrefix.test(prefix) || recapActionPrefix.test(prefix) ||
+      (recalledQuestionPrefix.test(prefix) && /\bkhong$/.test(plain.slice(end, clauseEnd))) ||
+      (previousReportedEnd >= clauseStart && coordinatedAdvice.test(plain.slice(previousReportedEnd, match.index)))
+    )
     const safeContext = !cue && !encouragingCue.test(prefix) && (
       (transferAction.test(match[0]) && safeTransferPrefix.test(prefix))
       || (match[0] === 'an toan' && safeThresholdPrefix.test(prefix))
@@ -61,6 +77,8 @@ function hasRiskyAdvice(sentence: string) {
     if (cue) {
       if (negation.test(prefix.slice(0, cue.index))) return true
       previousNegatedEnd = end
+    } else if (reporting) {
+      previousReportedEnd = end
     } else if (safeContext || coordinatedSafe) {
       previousSafeEnd = end
     } else if (coordinatedNegation) {

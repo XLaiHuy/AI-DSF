@@ -1,14 +1,20 @@
 import { relevantHeadline } from './legal-feed'
+import { createHash } from 'node:crypto'
 import { describe, expect, it, vi } from 'vitest'
 import type { Job } from 'bullmq'
 import type { PrismaService } from '../../common/prisma.service'
+import * as threatSafety from '../admin/threat-safety'
 import { fetchPublicImage } from '../admin/threat-safety'
+import { cleanArticleSummary, extractArticleMetaSummary, looksEnglishAnalysis } from './radar-article-insight'
 import { articleImageUrl, categoriesFor, dateOnly, extractOgImageUrl, parseFeed, RadarService } from './radar.service'
 
 describe('Radar analysis reuse and ingestion limits', () => {
   const session = { kind: 'guest', guestSessionId: 'guest-1' } as const
-  const article = { id: 'article-1', title: 'Lãi suất điều chỉnh', publishedAt: new Date(), sources: [] }
-  const saved = { extractedFactsJson: ['Dữ kiện nguồn'], aiAssessmentJson: { text: 'Phân tích đã lưu' },
+  const user = { kind: 'user', userId: 'user-1' } as const
+  const article = { id: 'article-1', title: 'Lãi suất điều chỉnh', summaryText: 'Ngân hàng công bố mức lãi mới.', publishedAt: new Date(), sources: [] }
+  const stamp = (goal: string | null = null) => createHash('sha256')
+    .update(JSON.stringify([article.title, article.summaryText, goal, []])).digest('hex')
+  const saved = { extractedFactsJson: ['Dữ kiện nguồn'], aiAssessmentJson: { text: 'Phân tích đã lưu', contextStamp: stamp() },
     suggestedRateDelta: '1.25', createdAt: new Date() }
   function analysisHarness() {
     const findFirst = vi.fn().mockResolvedValue(saved)
@@ -16,6 +22,7 @@ describe('Radar analysis reuse and ingestion limits', () => {
     const analysis = { findFirst, create }
     const tx = { articleImpactAnalysis: analysis, $queryRaw: vi.fn() }
     const prisma = { articleImpactAnalysis: analysis, marketArticle: { findUnique: vi.fn().mockResolvedValue(article) },
+      userLoanAccount: { findMany: vi.fn().mockResolvedValue([]) },
       $transaction: vi.fn((run: (client: typeof tx) => unknown) => run(tx)) }
     const generateStructured = vi.fn().mockResolvedValue({ extractedFacts: ['Dữ kiện nguồn'], aiAssessment: 'Phân tích đã lưu', topics: [], isFraudAlert: false })
     const getActiveProfile = vi.fn().mockResolvedValue({ id: 'profile-1', primaryGoal: 'BORROW_SAFE' })
@@ -38,10 +45,62 @@ describe('Radar analysis reuse and ingestion limits', () => {
     expect(create).not.toHaveBeenCalled()
   })
 
+  it('replaces an English cache row and supplies the Vietnamese article lead to the model', async () => {
+    const { service, findFirst, create, generateStructured } = analysisHarness()
+    findFirst.mockResolvedValue({ ...saved, extractedFactsJson: ['There is a scam involving livestream.'],
+      aiAssessmentJson: { text: 'The bank has changed its lending rate this month.' } })
+    await expect(service.analyzeArticle(article.id, session)).resolves.toMatchObject({ assessment: 'Phân tích đã lưu' })
+    expect(generateStructured).toHaveBeenCalledWith('RADAR_CLASSIFY_IMPACT', expect.anything(), expect.objectContaining({
+      article: expect.objectContaining({ summaryText: article.summaryText }),
+      instruction: expect.stringContaining('tiếng Việt'),
+    }))
+    expect(create).toHaveBeenCalledOnce()
+  })
+
+  it('rejects terse English in legacy facts and new provider output', async () => {
+    const { service, findFirst, create, generateStructured } = analysisHarness()
+    const english = ['Police arrest suspects.', 'Victims lost money.']
+    const assessment = 'Customers lost money after opening fraudulent links.'
+    const actions = ['Contact local authorities immediately.']
+    findFirst.mockResolvedValue({ ...saved, extractedFactsJson: english, aiAssessmentJson: { text: assessment, actionItems: actions } })
+    generateStructured.mockResolvedValue({ extractedFacts: english, aiAssessment: assessment, actionItems: actions })
+    await expect(service.analyzeArticle(article.id, session)).resolves.toMatchObject({ assessment: null, unavailable: true })
+    expect(generateStructured).toHaveBeenCalledTimes(2)
+    expect(create).not.toHaveBeenCalled()
+  })
+
+  it('refreshes a cached Vietnamese assessment when a legacy article gains a summary', async () => {
+    const { service, prisma, create, generateStructured } = analysisHarness()
+    const updateMany = vi.fn().mockResolvedValue({ count: 1 })
+    Object.assign(prisma.marketArticle, { updateMany })
+    Object.assign(service, { summaryInFlight: new Map() })
+    prisma.marketArticle.findUnique.mockResolvedValue({ ...article, summaryText: null, canonicalUrl: 'https://publisher.example/article' })
+    const fetchDocument = vi.spyOn(threatSafety, 'fetchPublicDocument').mockResolvedValue({
+      url: 'https://publisher.example/article', text: '<head><meta name="description" content="Ngân hàng hạ lãi suất cho vay thêm nửa điểm."></head>',
+    } as Awaited<ReturnType<typeof threatSafety.fetchPublicDocument>>)
+    try {
+      await expect(service.analyzeArticle(article.id, session)).resolves.toMatchObject({ assessment: 'Phân tích đã lưu' })
+      expect(fetchDocument).toHaveBeenCalledWith('https://publisher.example/article', { timeoutMs: 3500 })
+      expect(updateMany).toHaveBeenCalledWith({ where: { id: article.id, summaryText: null },
+        data: { summaryText: 'Ngân hàng hạ lãi suất cho vay thêm nửa điểm.' } })
+      expect(generateStructured).toHaveBeenCalledWith('RADAR_CLASSIFY_IMPACT', expect.anything(), expect.objectContaining({
+        article: expect.objectContaining({ summaryText: 'Ngân hàng hạ lãi suất cho vay thêm nửa điểm.' }),
+      }))
+      expect(create).toHaveBeenCalledOnce()
+    } finally { fetchDocument.mockRestore() }
+  })
+
+  it('uses the general path for a guest who requests the personalized mode', async () => {
+    const { service, getActiveProfile } = analysisHarness()
+    await expect(service.analyzeArticle(article.id, session, 'PERSONALIZED')).resolves.toMatchObject({ mode: 'GENERAL' })
+    expect(getActiveProfile).not.toHaveBeenCalled()
+  })
+
   it('checks the most recent 24 hours for the active profile only', async () => {
     const { service, findFirst, generateStructured } = analysisHarness()
+    findFirst.mockResolvedValue({ ...saved, aiAssessmentJson: { ...saved.aiAssessmentJson, contextStamp: stamp('BORROW_SAFE') } })
     const start = Date.now()
-    await service.analyzeArticle(article.id, session, 'PERSONALIZED')
+    await service.analyzeArticle(article.id, user, 'PERSONALIZED')
     expect(findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: {
       articleId: article.id, analysisMode: 'PERSONALIZED', profileId: 'profile-1', createdAt: { gte: expect.any(Date) },
     } }))
@@ -66,17 +125,37 @@ describe('Radar analysis reuse and ingestion limits', () => {
   it('creates a replacement for an expired personalized analysis once', async () => {
     const { service, findFirst, create, generateStructured, tx } = analysisHarness()
     findFirst.mockResolvedValue(null)
-    await expect(service.analyzeArticle(article.id, session, 'PERSONALIZED')).resolves.toMatchObject({
+    await expect(service.analyzeArticle(article.id, user, 'PERSONALIZED')).resolves.toMatchObject({
       mode: 'PERSONALIZED', facts: saved.extractedFactsJson,
     })
     expect(findFirst).toHaveBeenCalledTimes(2)
     expect(generateStructured).toHaveBeenCalledWith('RADAR_CLASSIFY_IMPACT', expect.anything(), expect.objectContaining({
-      profile: { primaryGoal: 'BORROW_SAFE' },
+      profile: { primaryGoal: 'BORROW_SAFE', loans: [] },
     }))
     expect(tx.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(create.mock.invocationCallOrder[0])
     expect(create).toHaveBeenCalledExactlyOnceWith({ data: expect.objectContaining({
       articleId: article.id, profileId: 'profile-1', analysisMode: 'PERSONALIZED',
     }) })
+  })
+
+  it('strips encoded HTML and personal numbers from RSS and page metadata', () => {
+    const description = '&lt;p&gt;Lãi vay mới&lt;/p&gt; &lt;script&gt;ẩn&lt;/script&gt; STK: 1234567'
+    expect(cleanArticleSummary(description)).toBe('Lãi vay mới STK: [ĐÃ CHE]')
+    expect(extractArticleMetaSummary(`<head><script>'<meta name="description" content="Sai">'</script><meta content='${description}' property="og:description"></head>`))
+      .toBe('Lãi vay mới STK: [ĐÃ CHE]')
+    const [item] = parseFeed(`<rss><item><title>Tin tài chính</title><link>https://publisher.example/tin</link><description>${description}</description></item></rss>`,
+      'RSS', 'https://publisher.example')
+    expect(item.description).toBe('Lãi vay mới STK: [ĐÃ CHE]')
+  })
+
+  it('removes person names and labeled home addresses without losing financial amounts', () => {
+    expect(cleanArticleSummary('Trần Minh An bị yêu cầu nộp 2,5 triệu đồng. Địa chỉ cư trú: 8 đường Mẫu, phường Ví Dụ.'))
+      .toBe('[ĐÃ CHE] bị yêu cầu nộp 2,5 triệu đồng. Địa chỉ cư trú: [ĐÃ CHE].')
+  })
+
+  it('detects English prose embedded in an otherwise Vietnamese analysis', () => {
+    expect(looksEnglishAnalysis(['Ngân hàng announces a lending rate hike.'], 'Lãi suất sau ưu đãi có thể thay đổi.')).toBe(true)
+    expect(looksEnglishAnalysis(['NHNN điều chỉnh lãi suất.'], 'Lãi suất sau ưu đãi có thể thay đổi.', ['Đối chiếu APR và phí.'])).toBe(false)
   })
 
   it('uses the app-wide BullMQ retention options for manual scans', async () => {

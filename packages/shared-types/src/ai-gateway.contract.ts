@@ -30,6 +30,7 @@ export const AI_TASK_SCHEMAS = {
     topics: z.array(z.string()),
     extractedFacts: z.array(z.string()),
     aiAssessment: z.string(),
+    actionItems: z.array(z.string().trim().min(1).max(300)).max(3).optional(),
     // Only return a delta when a source explicitly states the before/after rate values.
     suggestedRateDelta: decimalString.nullable(),
     isFraudAlert: z.boolean(),

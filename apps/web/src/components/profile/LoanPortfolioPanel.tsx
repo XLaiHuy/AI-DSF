@@ -154,22 +154,27 @@ export function LoanPortfolioPanel({ userId, auditId }: { userId: string; auditI
     }, retry: false })
   const queryKey = ['portfolio', userId, 'loans']
   const query = useQuery({ queryKey, queryFn: () => apiClient.get('/profile/loans', { schema: UserLoanAccountsSchema }) })
-  const refresh = () => Promise.all([cache.invalidateQueries({ queryKey: ['portfolio', userId] }), cache.invalidateQueries({ queryKey: profileQuery.queryKey })])
+  const refresh = () => {
+    void cache.invalidateQueries({ queryKey, exact: true })
+    void cache.invalidateQueries({ queryKey: ['portfolio', userId, 'alerts'] })
+    void cache.invalidateQueries({ queryKey: ['radar-spotlight', userId] })
+    void cache.invalidateQueries({ queryKey: profileQuery.queryKey })
+  }
   const save = useMutation({
     mutationFn: ({ edit, data }: { edit?: string; data: UserLoanAccountInput }) => edit
       ? apiClient.patch('/profile/loans/' + edit, data, { schema: UserLoanAccountSchema })
       : apiClient.post('/profile/loans', data, { schema: UserLoanAccountSchema }),
-    onSuccess: async (_, { data }) => { setImportedAudit(data.sourceAuditId ?? importedAudit); setEditing(undefined); setRevision(value => value + 1); await refresh() },
+    onSuccess: (_, { data }) => { setImportedAudit(data.sourceAuditId ?? importedAudit); setEditing(undefined); setRevision(value => value + 1); refresh() },
   })
   const remove = useMutation({ mutationFn: (id: string) => apiClient.delete('/profile/loans/' + id),
-    onSuccess: async (_, id) => { if (editing?.id === id) setEditing(undefined); await refresh() } })
+    onSuccess: (_, id) => { if (editing?.id === id) setEditing(undefined); refresh() } })
   const busy = save.isPending || remove.isPending
   const loans = query.data?.loans ?? []
   const resultsKey = loans.map(loan => loan.id + loan.updatedAt).join(',')
 
   return <div className="space-y-4">
     <div className="space-y-1">
-      <h2 className="text-xl font-semibold">Sổ vay & Mục tiêu của tôi</h2>
+      <h3 className="text-lg font-semibold">Sổ vay</h3>
       {query.data && <p className="text-sm text-muted-foreground">{loans.length}/15 khoản vay · Nghĩa vụ tháng này {formatVnd(query.data.totalMonthlyDebtVnd)}</p>}
     </div>
     {query.isPending && <p role="status" className="text-sm">Đang tải Sổ vay…</p>}
@@ -186,12 +191,19 @@ export function LoanPortfolioPanel({ userId, auditId }: { userId: string; auditI
     {query.data && !loans.length && <p className="text-sm text-muted-foreground">Chưa có khoản vay đang theo dõi.</p>}
     {loans.map(loan => <Card key={loan.id} className="flex flex-wrap items-center justify-between gap-3 p-3">
       <div className="min-w-0 break-words">
-        <h3 className="font-semibold">{loan.label}</h3>
+        <h4 className="font-semibold">{loan.label}</h4>
         <p className="text-sm text-muted-foreground">{formatVnd(loan.remainingPrincipalVnd)} · {loan.annualRatePct.replace('.', ',')}%/năm · {loan.remainingTermMonths} tháng</p>
       </div>
       <PortfolioItemActions label={loan.label} busy={busy} edit={() => setEditing(loan)} remove={() => remove.mutate(loan.id)} />
     </Card>)}
-    {loans.length > 0 && <DebtPayoffOptimizerCard key={'payoff:' + resultsKey} />}
-    {query.data && <PortfolioStressCard key={'stress:' + resultsKey} />}
+    {query.data && <details className="rounded-xl border border-border bg-card p-3">
+      <summary className="cursor-pointer rounded-md px-1 py-2 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-ring">
+        {loans.length ? 'Tính phương án trả nợ và thử sức chịu đựng' : 'Thử sức chịu đựng khi biến động'}
+      </summary>
+      <div className="mt-3 space-y-3">
+        {loans.length > 0 && <DebtPayoffOptimizerCard key={'payoff:' + resultsKey} />}
+        <PortfolioStressCard key={'stress:' + resultsKey} />
+      </div>
+    </details>}
   </div>
 }

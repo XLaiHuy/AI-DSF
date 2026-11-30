@@ -15,8 +15,8 @@ import { DeskDialog } from '@/components/radar/DeskDialog'
 import { ThreatTrendBoard } from '@/components/radar/ThreatTrendBoard'
 import { EditorialImage } from '@/components/radar/EditorialImage'
 import { getReadingHistory, getSavedArticles, readingStoreEvent, toggleSavedArticle, type ReadingEntry } from '@/components/radar/ReadingStore'
-import { QuickSurvey, RecentActivity, ProfileStatus } from '@/components/home/OverviewWidgets'
-import { PersonalFinanceStrip } from '@/components/home/PersonalFinanceStrip'
+import { RecentActivity, ProfileStatus } from '@/components/home/OverviewWidgets'
+import { FinCopilotSpotlight } from '@/components/home/FinCopilotSpotlight'
 import { RadarDailyBrief, type DailyBriefResponse } from '@/components/radar/RadarDailyBrief'
 import { ApiError, apiClient } from '@/lib/api-client'
 import { marketOverviewQuery, sessionQuery } from '@/lib/workspace-data'
@@ -116,15 +116,22 @@ function DeskPicture({ article, cover = false }: {article: Article; cover?: bool
 function DeskThumb({ article }: {article: Article}) {
   return <div className="desk-thumb"><DeskPicture article={article}/></div>
 }
+function StoryBookmark({ title, saved, onSave }: { title: string; saved: boolean; onSave: () => void }) {
+  return <button type="button" className="desk-save" aria-label={saved ? `Bỏ lưu ${title}` : `Lưu ${title}`} aria-pressed={saved} onClick={onSave}>
+    <Bookmark size={16} fill={saved ? 'currentColor' : 'none'} aria-hidden="true" /><span>{saved ? 'Đã lưu' : 'Lưu tin'}</span>
+  </button>
+}
 function FeatureStory({ article, index, saved, onSave }: { article: Article; index: number; saved: boolean; onSave: () => void }) {
   return <article className="desk-feature"><DeskPicture article={article} cover />
     <span className="desk-badge"><b><Zap size={14} aria-hidden="true"/></b>Xu hướng #{index+1}</span>
-    <button className="desk-save desk-save-feature" aria-label={saved ? `Bỏ lưu ${article.title}` : `Lưu ${article.title}`} aria-pressed={saved} onClick={onSave}><Bookmark size={17} fill={saved ? 'currentColor' : 'none'}/></button>
-    <div className="desk-cover-copy"><Byline article={article}/><h2><Link href={`/radar/${article.id}`}>{article.title}</Link></h2><Published article={article}/>{article.readMinutes && <small>{article.readMinutes} phút đọc</small>}</div>
+    <div className="desk-cover-copy"><Byline article={article}/><h2><Link href={`/radar/${article.id}`}>{article.title}</Link></h2>
+      <div className="desk-story-footer"><Published article={article}/>{article.readMinutes && <small>{article.readMinutes} phút đọc</small>}
+        <StoryBookmark title={article.title} saved={saved} onSave={onSave} /></div>
+    </div>
   </article>
 }
 
-function RecommendationStory({ article, reason, lead = false }: { article: Article; reason: string; lead?: boolean }) {
+function RecommendationStory({ article, reason, lead = false, saved, onSave }: { article: Article; reason: string; lead?: boolean; saved: boolean; onSave: () => void }) {
   return <article className={`radar-recommendation-row ${lead ? 'is-lead' : ''}`}>
     <div className="radar-recommendation-thumb"><div className="desk-thumb"><EditorialImage imageUrl={article.image?.url} proxyUrl={article.image?.proxyUrl} alt={article.image?.alt || article.title} credit={article.image?.credit} sourceUrl={article.image?.sourceUrl} categories={article.categories} /></div></div>
     <div className="radar-recommendation-copy">
@@ -135,6 +142,7 @@ function RecommendationStory({ article, reason, lead = false }: { article: Artic
       </div>
       {article.categories.includes('FINANCIAL_FRAUD') && <p className="radar-recommendation-verification">Bài viết cùng chủ đề · Chưa có trạng thái xác minh cảnh báo</p>}
       <p className="radar-recommendation-reason"><strong>Vì sao hiển thị</strong> {reason}</p>
+      <StoryBookmark title={article.title} saved={saved} onSave={onSave} />
     </div>
   </article>
 }
@@ -396,7 +404,7 @@ function RadarWorkspace() {
   const isGuest = session.data?.kind === 'guest'
   const hasPersonalStories = personalizationEnabled && recommendations.length > 0
 
-  const panelTitles = {brief: 'Bản tin trong ngày', topics: 'Chủ đề & thời gian', quick: 'Khảo sát nhanh', history: 'Hoạt động gần đây', profile: 'Tổng quan hồ sơ', preferences: 'Tùy chỉnh gợi ý'}
+  const panelTitles = {brief: 'Bản tin trong ngày', topics: 'Chủ đề & thời gian', history: 'Hoạt động gần đây', profile: 'Tổng quan hồ sơ', preferences: 'Tùy chỉnh gợi ý'}
   const showTopics = (entries: [string,string][]) => entries.map(([code,label]) =>
     <button key={code} type="button" aria-pressed={category===code} onClick={()=>chooseTopic(code)}>{label}</button>)
   const preferenceControls = <section className="radar-v2-personal" aria-labelledby="radar-v2-personal-title">
@@ -439,8 +447,8 @@ function RadarWorkspace() {
             <input aria-label="Nội dung cần giám định" value={quickCheck} maxLength={2000} onChange={(event) => setQuickCheck(event.target.value)} placeholder="Tên tổ chức, lời mời vay hoặc tin nhắn…" required />
             <button type="submit">Giám định <ArrowUpRight size={14} /></button>
           </form></header>
-        {tab === 'articles' && readRadarTab(searchParams) === 'articles' && session.data?.kind === 'user' &&
-          <PersonalFinanceStrip userId={session.data.user.id} />}
+        {pathname === '/' && tab === 'articles' && readRadarTab(searchParams) === 'articles' &&
+          <FinCopilotSpotlight ready={!session.isPending} userId={session.data?.kind === 'user' ? session.data.user.id : undefined} />}
         <div className="desk-tools"><div className="desk-actions">
           <label className="desk-search"><Search size={22} aria-hidden="true"/><input type="search" aria-label="Tìm tin theo tiêu đề" placeholder="Tìm kiếm tin tức" value={search} onChange={e=>{setSearch(e.target.value); if (tab !== 'articles') selectView('articles')}} /></label>
           <button className="desk-bell" aria-label="Xem cảnh báo lừa đảo" onClick={()=>selectView('alerts')}><Bell size={20}/></button></div>
@@ -461,8 +469,8 @@ function RadarWorkspace() {
             {otherArticles.length > 0 && <div className="desk-rows">{otherArticles.map((article) => <article key={article.id} className="desk-row">
               <DeskThumb article={article} />
               <div className="desk-row-copy"><Byline article={article} /><h3><Link href={`/radar/${article.id}`}>{article.title}</Link></h3>
-                <Published article={article} /></div>
-              <button className="desk-save desk-save-row" aria-label={savedEntries.some((item) => item.id === article.id) ? `Bỏ lưu ${article.title}` : `Lưu ${article.title}`} aria-pressed={savedEntries.some((item) => item.id === article.id)} onClick={() => saveArticle(article)}><Bookmark size={17} fill={savedEntries.some((item) => item.id === article.id) ? 'currentColor' : 'none'} /></button>
+                <div className="desk-story-footer"><Published article={article} /><StoryBookmark title={article.title}
+                  saved={savedEntries.some(item => item.id === article.id)} onSave={() => saveArticle(article)} /></div></div>
             </article>)}</div>}
             {articlesQuery.hasNextPage && <div className="radar-load-more">
               {articlesQuery.isFetchNextPageError && <p role="alert">Không tải thêm được tin. Bạn có thể thử lại.</p>}
@@ -522,10 +530,12 @@ function RadarWorkspace() {
       {articlesQuery.isError && publicStories.length === 0 && <div className="radar-state-message radar-error-state"><p role="alert">Không tải được tin thị trường.</p><Button variant="outline" size="sm" onClick={() => void articlesQuery.refetch()}>Thử lại</Button></div>}
       {hasPersonalStories ? <>
         <p className="radar-personal-list-label">TIN PHÙ HỢP VỚI LỰA CHỌN CỦA BẠN</p>
-        <div className="radar-recommendation-list">{recommendations.map(({ article, reason }, index) => <RecommendationStory key={article.id} article={article} reason={reason} lead={index === 0} />)}</div>
+        <div className="radar-recommendation-list">{recommendations.map(({ article, reason }, index) => <RecommendationStory key={article.id} article={article} reason={reason} lead={index === 0}
+          saved={savedEntries.some(item => item.id === article.id)} onSave={() => saveArticle(article)} />)}</div>
       </> : <>
         {!articlesQuery.isPending && <p className="radar-personal-explanation">{personalizationEnabled ? interests.length || consentedSignalCount ? 'Chưa có bài phù hợp trong các tin đã tải. Dưới đây là tin công khai; Radar không suy đoán thêm sở thích.' : 'Chưa có tín hiệu cá nhân được phép dùng. Dưới đây là tin công khai theo tiêu chí của Radar.' : 'Gợi ý cá nhân đang tắt. Các tin dưới đây là tin công khai, không dựa trên dữ liệu cá nhân của bạn.'}</p>}
-        {publicStories.length > 0 && <><p className="radar-personal-list-label">TIN THỊ TRƯỜNG CÔNG KHAI</p><div className="radar-recommendation-list">{publicStories.map((article, index) => <RecommendationStory key={article.id} article={article} reason={publicReason(article)} lead={index === 0} />)}</div></>}
+        {publicStories.length > 0 && <><p className="radar-personal-list-label">TIN THỊ TRƯỜNG CÔNG KHAI</p><div className="radar-recommendation-list">{publicStories.map((article, index) => <RecommendationStory key={article.id} article={article} reason={publicReason(article)} lead={index === 0}
+          saved={savedEntries.some(item => item.id === article.id)} onSave={() => saveArticle(article)} />)}</div></>}
         {!articlesQuery.isPending && !articlesQuery.isError && publicStories.length === 0 && <p role="status" className="radar-recommendation-empty">Hiện chưa có tin công khai để hiển thị. Bạn có thể xem lại sau.</p>}
       </>}
     </section>}
@@ -561,7 +571,7 @@ function RadarWorkspace() {
     {panel && <DeskDialog title={panelTitles[panel]} close={()=>setPanel(null)}>
       {panel==='preferences' && preferenceControls}
       {panel==='brief' && <RadarDailyBrief data={dailyBriefQuery.data} isPending={dailyBriefQuery.isPending} isError={dailyBriefQuery.isError} onRetry={()=>void dailyBriefQuery.refetch()}/>}
-      {panel==='quick' && <QuickSurvey/>}{panel==='history' && <RecentActivity/>}{panel==='profile' && <ProfileStatus/>}
+      {panel==='history' && <RecentActivity/>}{panel==='profile' && <ProfileStatus/>}
       {panel==='topics' && <><div className="desk-cloud">{showTopics(Object.entries(categoryLabels))}</div><div className="radar-date-controls">
             <label><span className="sr-only">Lọc thời gian</span><select aria-label="Lọc thời gian" value={period} onChange={(event) => setPeriod(event.target.value as typeof period)}>
               <option value="all">Mọi thời gian</option><option value="today">Hôm nay</option><option value="7d">7 ngày qua</option><option value="month">Tháng này</option><option value="year">Lưu trữ theo năm</option><option value="custom">Chọn ngày</option>

@@ -168,6 +168,7 @@ export function guidanceEligible(raw: string, aliases?: readonly TeencodeAlias[]
   const isCivilLimit = /\b(?:tran lai suat|dieu 468|lai suat dan su)\b/.test(plain)
   const checked = isCivilLimit ? normalizedMoney.replace(/(?<![\d.,])20\s*%\s*(?:\/\s*năm)?/giu, ' ') : normalizedMoney
   const remainder = checked.replace(amountToken, ' ').replace(termToken, ' ').replace(rateToken, ' ')
+  const radar = copilot === 'RADAR' || copilot === 'RADAR_NEWS_TODAY'
   const financeCompany = /\b(?:fe credit|home credit|mcredit)\b/.test(plain)
   const contractMention = /\bhop dong\b/.test(plain)
   const loanCalculation = (copilot === 'LOAN' || copilot === 'SAFE_LOAN_LIMIT' || copilot === 'REFINANCE') &&
@@ -179,12 +180,12 @@ export function guidanceEligible(raw: string, aliases?: readonly TeencodeAlias[]
   const { includeBanks, excludeBanks } = copilotBankCodes(raw)
   const mentionsBank = includeBanks.length > 0 || excludeBanks.length > 0 || /\bngan hang\b/.test(plain)
   const personalPlan = !isAssertion(raw) || /\b(?:muon|can|du dinh|ke hoach|so sanh|tinh thu|mo phong|tu van)\b/.test(plain)
-  const bankPlanning = isPlanningIntent(copilot) && mentionsBank && (copilot === 'RADAR' || personalPlan)
+  const bankPlanning = isPlanningIntent(copilot) && mentionsBank && (radar || personalPlan)
   if (hasConcreteFinancialEvidence(remainder, aliases) || termsOffered || hasSuspiciousContext(plain)) return false
   if (copilot && /\b(?:ben cho vay|ben kia|nguoi la|loi moi|tin nhan|chao moi|bao giai ngan|nguoi nhan|nhan vien|tu xung|phi truoc|phi tra truoc(?! han\b)|phi thu truoc|thu phi truoc|tra truoc phi|phi mo khoa|phi xu ly ho so|phi giu lai|phi bao lanh|phi kich hoat|tien coc|dat coc|otp|gui ma xac thuc|doc ma xac thuc|qr|link|ep mua bao hiem|ep bao hiem|yeu cau chuyen|chuyen vao|tai khoan ca nhan|mo khoa)\b/.test(plain)) return false
   if (copilot && !namedLoanCalculation && /\blai phang\b/.test(plain)) return false
   if (copilot && /\b(?:chuyen|nop|dong|tra|gui)\b.{0,60}\b(?:de(?: duoc)?|truoc khi) (?:giai ngan|nhan (?:tien|khoan vay)|mo khoa)\b/.test(plain)) return false
-  if (copilot !== 'RADAR' && bankPlanning && /\b(?:lua dao|scam|kiem tra giup|co uy tin khong)\b/.test(plain)) return false
+  if (!radar && bankPlanning && /\b(?:lua dao|scam|kiem tra giup|co uy tin khong)\b/.test(plain)) return false
   if (/\b(?:cong ty|to chuc|cong an|ke toan|shipper|dien luc|hai quan|sep|hoa don|don hang|link la|duong dan|vneid|stk|so tai khoan|sdt|so dien thoai|phi giai ngan|loi 102|dong bang von|mao danh|gia mao|cam ket loi nhuan|yeu cau nop|chao lai|bao lai|bao phi|hen giai ngan|uy thac|bao loi|usdt|btc|eth|crypto)\b/.test(plain)) return false
   if (financeCompany || contractMention) return namedLoanCalculation && !/\b(?:lua dao|scam|kiem tra giup|co uy tin khong)\b/.test(plain)
   if (bankPlanning) return true
@@ -230,7 +231,7 @@ export async function routeForensicConversation(
   signal?: AbortSignal,
 ) {
   signal?.throwIfAborted()
-  const { rawText, rawQrString, sourceAlertId, claimedEntityName, preAuditHistory = [] } = fields
+  const { rawText, rawQrString, sourceAlertId, sourceArticleId, claimedEntityName, preAuditHistory = [] } = fields
   if (hasFiles || rawQrString || !rawText) return null
 
   const inspection = inspectForensicInput(rawText, aliases)
@@ -240,7 +241,7 @@ export async function routeForensicConversation(
     const describedCase = /\b(?:hop dong|giao dich|hoa don|yeu cau chuyen|bao phi|loi 102)\b/.test(expandTeencode(evidence, aliases).normalized)
     return hasConcreteFinancialEvidence(evidence, aliases) || describedCase ? null : forensicRefusal
   }
-  if (claimedEntityName || sourceAlertId) return null
+  if (claimedEntityName || sourceAlertId || sourceArticleId) return null
   const plain = stripVietnameseParticles(rawText)
   if (assistantIntro(rawText)) return guidance(assistantGuide)
   if (isSmalltalkAck(rawText)) return guidance({ intent: 'ACK_SMALLTALK', message: 'Mình luôn sẵn sàng nếu bạn có câu hỏi tài chính khác.' })
@@ -251,7 +252,7 @@ export async function routeForensicConversation(
 
   if (genericScam.test(plain) || evidenceInvitation.test(plain)) return guidance(recoveryCheck)
   const toolIntent = runCopilot && copilotIntent(rawText)
-  if ((toolIntent === 'RADAR' || toolIntent === 'REFINANCE' || toolIntent === 'PROFILE' ||
+  if ((toolIntent === 'RADAR' || toolIntent === 'RADAR_NEWS_TODAY' || toolIntent === 'REFINANCE' || toolIntent === 'PROFILE' ||
     toolIntent === 'SAFE_LOAN_LIMIT' || toolIntent === 'GOAL_PLANNER') &&
     guidanceEligible(rawText, aliases, toolIntent)) {
     const result = await runCopilot?.({ rawText, slots: {} })

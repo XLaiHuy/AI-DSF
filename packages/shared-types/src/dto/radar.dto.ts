@@ -167,3 +167,24 @@ export const HomeMarketResponseSchema = z.strictObject({
   marketRates: z.array(MarketRateBenchmarkSchema).optional(),
 })
 export type HomeMarketResponse = z.infer<typeof HomeMarketResponseSchema>
+
+export const RadarSpotlightItemSchema = z.strictObject({
+  id: z.uuid(),
+  title: z.string().min(1).max(300),
+  category: z.enum(['FINANCE', 'SCAM']),
+  score: z.number().int().min(0).max(100),
+  href: z.string(),
+  publishedAt: z.iso.datetime(),
+  sourceName: z.string().max(200).nullable(),
+}).refine(item => item.href === `/radar/${item.id}` || (item.category === 'SCAM' && item.href === `/radar/${item.id}?kind=alert`))
+
+export const RadarSpotlightResponseSchema = z.strictObject({
+  mode: z.enum(['HOT_TREND', 'PERSONALIZED']),
+  generatedAt: z.iso.datetime(),
+  lead: z.string().min(1).max(300),
+  synthesis: z.array(z.string().min(1).max(300)).max(4),
+  personalSummary: z.string().max(300).nullable(),
+  items: z.array(RadarSpotlightItemSchema).max(4),
+}).refine(result => result.mode === 'PERSONALIZED' || result.personalSummary === null)
+export type RadarSpotlightItem = z.infer<typeof RadarSpotlightItemSchema>
+export type RadarSpotlightResponse = z.infer<typeof RadarSpotlightResponseSchema>

@@ -1,5 +1,6 @@
 import Decimal from 'decimal.js'
 import type { FinancialHealthRequest, ForensicAuditResponse, ForensicFollowUpRequest, ForensicFollowUpResponse } from '@fincopilot/shared-types'
+import { stripSpoofedBoundaryTags } from '../../common/untrusted-text'
 import { copilotIntent, isPlanningIntent, type SurveyDomain } from './copilot-input'
 import { normalizeVietnamese } from './data/trusted-institutions'
 import { educationGuide, emergencyGuide, guidanceEligible, isSmalltalkAck, surveyDomain } from './forensic-conversation'
@@ -19,6 +20,7 @@ const explicitSignal = /\b(?:ben kia|ben cho vay|nguoi nhan|ho|san)\b.{0,28}\b(?
 const newCue = /\b(?:bo sung|quen noi|thong tin moi|vua bao|moi bao|thuc ra)\b/
 const purpose = /(?:^|[,;\s])(?:nội dung|ghi chú)\s*(?:là\s+|[:=]\s*)?([^,;.!?\n]{1,160})/iu
 const ack = /^(?:ok|oke|okay|u|uh|vang|da|cam on|thank you|thanks|hieu roi|ro roi|minh hieu roi|tot roi)(?: (?:nhe|nha|a|ban|roi|nhieu|lam|cam on)){0,2}$/
+const recallQuestion = /^(?:(?:vua nay|luc nay|ban nay) )?(?:(?:toi|minh|em) )?(?:vua )?(?:hoi|gui|noi) (?:gi|cau gi)(?: (?:vua roi|a|nhi|vay|nhe))?$|^(?:ban )?(?:tom tat|nhac) lai (?:giup (?:toi|minh) )?(?:cau hoi|cau|noi dung) (?:truoc|vua hoi|vua roi|truoc do)(?: (?:giup (?:toi|minh)|duoc khong|nhe))?$|^cau hoi (?:truoc|vua roi) cua (?:toi|minh|em) la gi$/
 
 const facts = (question: string) => {
   const text = question.normalize('NFKC')
@@ -42,6 +44,7 @@ export function classifyFollowUpIntent(question: string, audit: ForensicAuditRes
   const plain = normalizeVietnamese(question)
   if (isSmalltalkAck(question) || !/[?？]/u.test(question) && plain.split(' ').length <= 4 && ack.test(plain)) return 'ACK'
   if (isOffTopicPrompt(question) || shouldRefuseForensicPrompt(question, aliases)) return 'OFF_TOPIC'
+  if (recallQuestion.test(plain)) return 'FINANCIAL_QA'
   if (assistantIntro(question)) return 'ASSISTANT_INFO'
   const emergency = emergencyGuide(question)
   if (emergency) return 'EMERGENCY_SCAM_RECOVERY'
@@ -85,6 +88,7 @@ const directAnswers = {
 }
 
 export function followUpTool(question: string, audit: ForensicAuditResponse, aliases?: readonly TeencodeAlias[]) {
+  if (emergencyGuide(question)) return
   const intent = copilotIntent(question)
   if (!isPlanningIntent(intent) || !guidanceEligible(question, aliases, intent)) return
   const plain = expandTeencode(question, aliases).normalized
@@ -98,14 +102,19 @@ export function followUpTool(question: string, audit: ForensicAuditResponse, ali
 export function prepareFollowUp(audit: ForensicAuditResponse, input: ForensicFollowUpRequest, profile: FinancialHealthRequest | null,
   aliases?: readonly TeencodeAlias[], threadContext?: import('./forensic-conversation').ConversationThreadContext) {
   const intent = classifyFollowUpIntent(input.question, audit, aliases)
+  const recall = intent === 'FINANCIAL_QA' && recallQuestion.test(normalizeVietnamese(input.question))
   const recovery = intent === 'EMERGENCY_SCAM_RECOVERY' ? emergencyGuide(input.question) : null
   const directAnswer = recovery ? [recovery.message, ...(recovery.checklist ?? [])].join('\n\n')
     : intent === 'FINANCIAL_EDUCATION' ? educationGuide(input.question)
     : intent === 'ACK' || intent === 'ASSISTANT_INFO' || intent === 'OFF_TOPIC' || intent === 'NEEDS_DETAILS' ? directAnswers[intent] : null
   const question = maskForensicText(input.question)
+  const history = input.history?.map(({ role, content }) => ({ role, content: maskForensicText(content) }))
+  const previousQuestion = recall ? history?.slice().reverse().find(({ role, content }) =>
+    role === 'user' && !recallQuestion.test(normalizeVietnamese(content)))?.content : undefined
+  const caseText = recall ? maskForensicText(stripSpoofedBoundaryTags(audit.privacyProof.rawTextMasked ?? '')).trim() : undefined
   const newContext = intent === 'NEW_CONTEXT' ? recheckFollowUpContext(input.question, audit, profile) : null
   const highRisk = audit.verdictLevel === 'HIGH_RISK'
-  const guard = highRisk || newContext?.hasNewMaterialRisk === true
+  const guard = recall || highRisk || newContext?.hasNewMaterialRisk === true
   const contextGuidance = newContext && [
     newContext.hasNewMaterialRisk ? 'Thông tin bạn vừa bổ sung chưa nằm trong lần giám định ban đầu, nên mức đánh giá cũ chưa phản ánh tình tiết này.' : '',
     newContext.personalImpact?.plainSummary ?? (newContext.amountVnd ? 'Số tiền bổ sung là ' + formatCaseAmount(newContext.amountVnd) + '.' : ''),
@@ -117,23 +126,28 @@ export function prepareFollowUp(audit: ForensicAuditResponse, input: ForensicFol
   const header = 'Mức nguy hiểm cao (' + audit.riskScore + '/100).'
   const seenAnchor = highRisk && input.history?.some(({ role, content }) =>
     role === 'assistant' && content.split(/\n\s*\n/u).some(paragraph => paragraph.trimStart().startsWith(header)))
-  const prefix = [contextGuidance, !seenAnchor || newContext?.hasNewMaterialRisk ? anchor : ''].filter(Boolean).join('\n\n')
-  const fallback = guard
+  const prefix = recall ? '' : [contextGuidance, !seenAnchor || newContext?.hasNewMaterialRisk ? anchor : ''].filter(Boolean).join('\n\n')
+  const fallback = recall
+    ? 'Mình chưa thể nhắc lại chính xác câu hỏi vừa rồi. Bạn có thể xem nội dung đã gửi ở đầu cuộc trò chuyện.'
+    : guard
     ? 'Nếu đã chuyển tiền, hãy gọi tổng đài chính thức của ngân hàng và giữ lại biên lai. Nếu chưa chuyển, hãy dừng lại để xác minh.'
     : 'Bạn có thể đối chiếu thông tin trên báo cáo với ứng dụng hoặc hỏi lại người nhận qua kênh chính thức.'
   return {
     directAnswer, prefix, guard, fallback,
     isGrounded: financialNumericGrounding([audit.mathBreakdown, audit.personalImpact, audit.qrPayloads, newContext], [
-      question, audit.privacyProof.rawTextMasked ?? '', ...audit.findings.map(({ evidenceQuote }) => evidenceQuote),
+      question, previousQuestion ?? '', audit.privacyProof.rawTextMasked ?? '', ...audit.findings.map(({ evidenceQuote }) => evidenceQuote),
     ]),
     meta: { intent, ...(newContext ? { suggestReaudit: true, reAuditAppendText: question.slice(0, 2000) } : {}) },
     modelInput: {
       text: JSON.stringify({
-        task: newContext
+        ...(recall && { recall: true }),
+        task: recall
+          ? 'Nhắc lại trực tiếp câu hỏi hoặc nội dung người dùng vừa gửi trong một hoặc hai câu. Ưu tiên lượt người dùng gần nhất trong history trước yêu cầu nhắc lại. Nếu history chưa có lượt trước đó, dùng caseText và các chi tiết của hồ sơ trong dossier. Nêu rõ yêu cầu chuyển tiền, mở liên kết, cài ứng dụng hoặc cung cấp mã là lời của bên thứ ba nếu hồ sơ cho thấy điều đó. Bỏ điểm rủi ro và hướng dẫn xử lý.'
+          : newContext
           ? 'Trả lời trực tiếp câu hỏi về hồ sơ. Không lặp lại nguyên văn các con số tỷ lệ đã nêu ở đoạn đầu; tập trung hướng dẫn xác minh người nhận, chứng từ và bước xử lý an toàn.'
           : 'Trả lời trực tiếp câu hỏi về hồ sơ. Dùng phần đối chiếu mới nếu có và chỉ dẫn cách xác minh. Tránh lặp điểm rủi ro đã nêu trong lịch sử.',
-        dossier: buildForensicDossier(audit), question, newContext: newContext && { ...newContext, hasFraudSignal: undefined }, hasNewMaterialRisk: newContext?.hasNewMaterialRisk ?? false,
-        history: input.history?.map(({ role, content }) => ({ role, content: maskForensicText(content) })),
+        dossier: buildForensicDossier(audit), caseText, question, newContext: newContext && { ...newContext, hasFraudSignal: undefined }, hasNewMaterialRisk: newContext?.hasNewMaterialRisk ?? false,
+        history,
         threadContext,
       }),
     },

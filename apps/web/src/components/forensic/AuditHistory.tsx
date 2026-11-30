@@ -12,14 +12,16 @@ const subscribePopoverSupport = () => () => {}
 const supportsPopover = () => 'popover' in HTMLElement.prototype
 const serverPopoverSupport = () => false
 
-export function AuditHistory({ collapsible = false, dropdown = false }: { collapsible?: boolean; dropdown?: boolean }) {
+export function AuditHistory({ collapsible = false, dropdown = false, embedded = false }: {
+  collapsible?: boolean; dropdown?: boolean; embedded?: boolean
+}) {
   const [open, setOpen] = useState(!collapsible && !dropdown)
   const nativePopover = useSyncExternalStore(subscribePopoverSupport, supportsPopover, serverPopoverSupport)
   const session = useQuery({ ...sessionQuery, enabled: open })
   const history = useQuery({ ...auditListQuery, enabled: open })
   const historyTitle = 'Lịch sử giám định'
   const content = (
-    <div className={dropdown ? 'px-4 pb-3' : 'px-5 pb-5 sm:px-6 sm:pb-6'}>
+    <div className={embedded ? undefined : dropdown ? 'px-4 pb-3' : 'px-5 pb-5 sm:px-6 sm:pb-6'}>
       {session.isError || history.isError ? (
         <div role="alert" className="space-y-2">
           <p className="text-sm text-destructive">Chưa tải được lịch sử giám định.</p>
@@ -50,6 +52,8 @@ export function AuditHistory({ collapsible = false, dropdown = false }: { collap
       )}
     </div>
   )
+
+  if (embedded) return content
 
   if (dropdown && nativePopover) return (
     <>

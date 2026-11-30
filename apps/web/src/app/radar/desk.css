@@ -26,7 +26,7 @@
 .desk-shell .desk-nav-filter:hover,.desk-shell .desk-nav-filter:focus-visible{border-color:#477659;background:#eaf2e9}
 .desk-shell .desk-activity-entry{margin-top:24px;padding-top:18px;border-top:1px solid var(--line)}
 .desk-shell .desk-activity-entry .desk-section-kicker{margin:0 0 7px;color:#667b6b;font-size:10px;font-weight:700;letter-spacing:.13em}
-.desk-shell .desk-activity-entry h2{margin:0;color:#173d2d;font:500 20px/1.25 Georgia,serif}
+.desk-shell .desk-activity-entry h2{margin:0;color:#173d2d;font:500 20px/1.25 var(--font-editorial), var(--font-sans), serif}
 .desk-shell .desk-activity-entry>p:not(.desk-section-kicker){margin:8px 0 12px;color:#627268;font-size:12px;line-height:1.5}
 .desk-shell .desk-activity-entry button{display:inline-flex;align-items:center;gap:5px;min-height:36px;color:#19543e;font-size:12px;font-weight:700}
 .desk-main{min-width:0;min-height:0}.desk-body{display:grid;grid-template-columns:minmax(0,806fr) minmax(0,362fr);height:100%}
@@ -116,7 +116,7 @@
 
 
 .desk-shell{font-family:var(--font-sans),Arial,sans-serif}
-.desk-shell :is(h1,h2,h3){font-family:var(--font-editorial),Georgia,serif}
+.desk-shell :is(h1,h2,h3){font-family:var(--font-editorial), var(--font-sans), serif}
 .desk-nav-priority[aria-current]{color:#9b392e!important;font-weight:700!important;background:#fff4ef!important}
 .desk-quick-check{min-height:112px;flex-wrap:wrap}
 .desk-quick-check .desk-banner-copy{flex:1 1 180px}
@@ -142,14 +142,51 @@
 .desk-feature::before{z-index:1}
 .desk-feature .desk-cover-copy{position:relative;z-index:2}
 .desk-feature .desk-badge{position:absolute;top:16px;left:16px;z-index:3}
-.desk-feature .desk-save-feature{position:absolute;z-index:3}
 .desk-feature .editorial-image-credit{top:6px;right:6px;bottom:auto}
 .desk-thumb>.editorial-image{height:100%}
-.desk-feature .desk-save-feature{position:absolute;right:12px;bottom:14px}
-.desk-save{display:grid!important;place-items:center;width:32px;height:32px;border:1px solid #d7dbd8!important;border-radius:5px;background:white!important;color:#1b2925!important}
-.desk-save-feature{background:#fffdf5dd!important}
-.desk-save-row{position:absolute;right:0;bottom:22px}
-.desk-row{position:relative;padding-right:38px}
+.desk-story-footer{display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px}
+.desk-save{display:inline-flex!important;align-items:center;justify-content:center;gap:4px;width:max-content;min-height:40px;padding:0 7px;border:1px solid #d7dbd8!important;border-radius:5px;background:white!important;color:#1b2925!important;font-size:11px;font-weight:600}
+.desk-save:focus-visible,.fincopilot-spotlight a:focus-visible,.fincopilot-spotlight button:focus-visible{outline:2px solid #4338ca;outline-offset:3px}
+.fincopilot-spotlight{display:grid;grid-template-columns:105px minmax(0,1fr);gap:14px;margin:12px 0 18px;padding:16px;border:1px solid #d7def0;border-radius:14px;background:linear-gradient(115deg,#eef2ff,#fff 60%);color:#1e293b}
+.fincopilot-spotlight-mark{display:flex;flex-direction:column;align-items:center;gap:5px}
+.fincopilot-spotlight-mark svg{display:block;width:min(100%,84px);height:auto}
+.fincopilot-spotlight-mode,.fincopilot-spotlight-category{border-radius:999px;padding:3px 7px;background:#e0e7ff;color:#312e81;font-size:.69rem;font-weight:650;white-space:nowrap}
+.fincopilot-spotlight-category[data-category=scam]{background:#fce7f3;color:#831843}
+.fincopilot-spotlight-copy{min-width:0;overflow-wrap:anywhere}
+.fincopilot-spotlight .fincopilot-spotlight-title{margin:0 0 4px;color:#3730a3;font-size:clamp(1.25rem,3vw,1.75rem);line-height:1.25}
+.fincopilot-spotlight-lead,.fincopilot-spotlight-state{margin:0;font-size:.88rem}
+.fincopilot-spotlight-stories{margin:8px 0;padding:0;list-style:none}
+.fincopilot-spotlight-stories li+li{margin-top:5px}
+.fincopilot-spotlight-stories a{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:6px;font-size:.84rem;font-weight:650}
+.fincopilot-spotlight-stories a:hover,.fincopilot-spotlight-ask:hover{text-decoration:underline}
+.fincopilot-spotlight-stories p{margin:2px 0 0;font-size:.75rem;color:#475569}
+.fincopilot-spotlight-personal{display:flex;flex-wrap:wrap;gap:3px 8px;margin:7px 0 0;font-size:.8rem}
+.fincopilot-spotlight-personal a{font-weight:650;text-decoration:underline}
+.fincopilot-spotlight-ask,.fincopilot-spotlight-state button{display:inline-flex;align-items:center;gap:6px;min-height:40px;color:#3730a3;font-size:.84rem;font-weight:700}
+@supports (background-clip:text){
+  .fincopilot-spotlight .fincopilot-spotlight-title{background:linear-gradient(90deg,#2563eb 0%,#6366f1 35%,#9333ea 65%,#2563eb 100%);background-size:220% 100%;background-clip:text;-webkit-text-fill-color:transparent}
+}
+@media (prefers-reduced-motion:no-preference){
+  .fincopilot-spotlight[data-ready=true] .fincopilot-spotlight-title{animation:fincopilot-shimmer 2.25s ease-in-out 2}
+  .fincopilot-spotlight-digest{animation:fincopilot-reveal .48s ease-out both}
+  .fincopilot-spotlight[data-ready=true] .fincopilot-spotlight-mark svg{animation:fincopilot-shield-pulse 2.25s ease-in-out 2}
+  @supports (background-clip:text){
+    .fincopilot-spotlight-lead,.fincopilot-spotlight-stories p{background:linear-gradient(90deg,#2563eb,#6366f1 35%,#9333ea 65%,#2563eb);background-size:220% 100%;background-clip:text;animation:fincopilot-ink .9s ease-out both}
+  }
+}
+@keyframes fincopilot-shimmer{from{background-position:100% 50%}to{background-position:-100% 50%}}
+@keyframes fincopilot-reveal{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:translateY(0)}}
+@keyframes fincopilot-ink{from{background-position:100% 50%;-webkit-text-fill-color:transparent}to{background-position:0 50%;-webkit-text-fill-color:currentColor}}
+@keyframes fincopilot-shield-pulse{50%{transform:scale(1.045)}}
+@media (max-width:540px){
+  .fincopilot-spotlight{grid-template-columns:minmax(0,1fr);gap:4px;padding:12px}
+  .fincopilot-spotlight-mark{flex-direction:row;gap:8px}
+  .fincopilot-spotlight-mark svg{width:45px}
+}
+@media (forced-colors:active){
+  .fincopilot-spotlight .fincopilot-spotlight-title{background:none;-webkit-text-fill-color:currentColor}
+  .fincopilot-spotlight-lead,.fincopilot-spotlight-stories p{background:none;animation:none}
+}
 .desk-market-feed{margin-top:26px;border-top:1px solid var(--line);padding-top:24px}
 .desk-market-feed .radar-daily-brief{margin-top:20px}
 .desk-reading-list>h2{font-size:24px;border-bottom:1px solid var(--line);padding-bottom:12px}
@@ -382,7 +419,7 @@
 .desk-shell .radar-personal-feed{color:#1a2821}
 .desk-shell .radar-personal-feed-head{display:flex;align-items:flex-end;justify-content:space-between;gap:24px;padding:5px 0 25px;border-bottom:1px solid #dce5dc}
 .desk-shell .radar-personal-feed-head .radar-context-kicker{color:#2d6047;font-size:11px;font-weight:700;letter-spacing:.12em}
-.desk-shell .radar-personal-feed-head h2{margin:8px 0 6px;color:#183c2d;font:500 clamp(30px,3vw,38px)/1.08 var(--font-editorial),Georgia,serif;letter-spacing:-.035em}
+.desk-shell .radar-personal-feed-head h2{margin:8px 0 6px;color:#183c2d;font:500 clamp(30px,3vw,38px)/1.08 var(--font-editorial), var(--font-sans), serif;letter-spacing:-.035em}
 .desk-shell .radar-personal-feed-head p:last-child{max-width:57ch;color:#59685e;font-size:13px;line-height:1.55}
 .desk-shell .radar-personal-feed-head button{display:inline-flex;align-items:center;justify-content:center;gap:6px;flex:none;min-height:42px;padding:9px 15px;border:1px solid #9bb7a2;border-radius:5px;background:#fff;color:#19543e;font-size:13px;font-weight:700}
 .desk-shell .radar-personal-feed-head button:hover{border-color:#19543e;background:#eef4ee}
@@ -396,7 +433,7 @@
 .desk-shell .radar-recommendation-row.is-lead .desk-thumb{aspect-ratio:1.25}
 .desk-shell .radar-recommendation-copy{min-width:0}
 .desk-shell .radar-recommendation-category{margin:0 0 7px;color:#336548;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase}
-.desk-shell .radar-recommendation-row h3{margin:0;color:#1d2922;font:500 18px/1.28 var(--font-editorial),Georgia,serif;letter-spacing:-.015em;text-wrap:pretty}
+.desk-shell .radar-recommendation-row h3{margin:0;color:#1d2922;font:500 18px/1.28 var(--font-editorial), var(--font-sans), serif;letter-spacing:-.015em;text-wrap:pretty}
 .desk-shell .radar-recommendation-row.is-lead h3{font-size:clamp(21px,2.15vw,26px);line-height:1.2}
 .desk-shell .radar-recommendation-row h3 a{color:inherit;text-decoration:none}
 .desk-shell .radar-recommendation-row h3 a:hover{text-decoration:underline;text-decoration-color:#7b9c82;text-underline-offset:3px}

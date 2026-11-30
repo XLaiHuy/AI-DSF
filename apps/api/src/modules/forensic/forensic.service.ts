@@ -14,6 +14,7 @@ import { maskAccount } from '../../common/pii-masker'
 import { PrismaService } from '../../common/prisma.service'
 import { AiGatewayService } from '../ai-gateway/ai-gateway.service'
 import { ProfileAuthService } from '../profile-auth/profile-auth.service'
+import { cleanArticleSummary, redactArticlePii } from '../radar/radar-article-insight'
 import { extractAuditEvidence, type ForensicExtractionObservation, type Upload } from './forensic-extraction'
 import { buildForensicDossier, buildNarrativeInput, completeNarrativePayment, deterministicNarrative, isGroundedForensicNarrative, mentionsCasePayment } from './forensic-narrative'
 import { evaluateHardRules } from './hard-rules.engine'
@@ -212,7 +213,7 @@ export class ForensicService {
     stage('RULES', 'running')
     const evidenceText = [...evidence.evidence, ...evidence.visionQuotes].join('\n')
     const iocs = this.threatMemory ? extractThreatIocs(evidenceText, evidence.qrPayloads) : []
-    const [learning, institutions, profile, sourceAlert] = await Promise.all([
+    const [learning, institutions, profile, sourceAlert, sourceArticle] = await Promise.all([
       this.threatMemory?.get().then(async ({ aliases }) => {
         const suspicious = hasSuspiciousContext(expandTeencode(evidenceText, aliases).normalized)
         const shouldEmbed = Boolean(files.length || evidence.qrPayloads.length || evidenceText.length > 160 || iocs.length || suspicious)
@@ -222,6 +223,11 @@ export class ForensicService {
       this.loadFinancialProfile(session),
       fields.sourceAlertId ? this.prisma.threatAlert.findFirst({
         where: { id: fields.sourceAlertId, verificationStatus: 'VERIFIED', publishedAt: { not: null } }, select: { id: true, threatCategory: true },
+      }) : null,
+      fields.sourceArticleId ? this.prisma.marketArticle.findFirst({
+        where: { id: fields.sourceArticleId, feedStatus: 'ACTIVE' },
+        select: { title: true, summaryText: true, sources: { where: { source: { isActive: true } }, orderBy: { sourceId: 'asc' }, take: 1,
+          select: { sourceUrl: true, source: { select: { name: true } } } } },
       }) : null,
     ])
     const memory = learning?.memory
@@ -375,9 +381,15 @@ export class ForensicService {
     const narrativeTask = 'FORENSIC_VERDICT_NARRATIVE'
     stage('NARRATIVE', 'running')
     const narrativeInput = buildNarrativeInput(dossier)
+    const articleField = (value: string, limit: number) => redactArticlePii(value).slice(0, limit)
+    const comparisonArticle = sourceArticle ? {
+      title: articleField(sourceArticle.title, 300), summaryText: cleanArticleSummary(sourceArticle.summaryText ?? ''),
+      sourceName: articleField(sourceArticle.sources[0]?.source.name ?? '', 200),
+      sourceUrl: articleField(sourceArticle.sources[0]?.sourceUrl ?? '', 500),
+    } : undefined
     const generateNarrative = async (qualitativeOnly: boolean) => {
       const generated = await this.ai.generateWithProvider(narrativeTask, AI_TASK_SCHEMAS[narrativeTask], {
-        text: JSON.stringify({ dossier: narrativeInput, ...(qualitativeOnly && { qualitativeOnly }) }),
+        text: JSON.stringify({ dossier: narrativeInput, comparisonArticle, ...(qualitativeOnly && { qualitativeOnly }) }),
       }).catch(() => null)
       if (!generated) return null
       const original = generated.output.narrative

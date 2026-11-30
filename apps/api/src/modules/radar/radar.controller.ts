@@ -5,6 +5,7 @@ import { GuestSessionGuard } from '../../common/guest-session.guard'
 import { publicRadarCacheControl } from '../../common/public-cache-keys'
 import { ZodValidationPipe } from '../../common/zod-validation.pipe'
 import { RadarService } from './radar.service'
+import { RadarSpotlightService } from './radar-spotlight.service'
 
 @Controller('radar')
 export class RadarMediaController {
@@ -37,7 +38,14 @@ export class RadarMediaController {
 
 @Controller('radar')
 export class RadarController {
-  constructor(private readonly service: RadarService) {}
+  constructor(private readonly service: RadarService, private readonly spotlightService: RadarSpotlightService) {}
+
+  @Get('spotlight')
+  @Header('Cache-Control', 'private, no-store')
+  @UseGuards(GuestSessionGuard)
+  spotlight(@Req() request: FastifyRequest) {
+    return this.spotlightService.forViewer(request.session)
+  }
 
   @Get('articles')
   @Header('Cache-Control', publicRadarCacheControl)
