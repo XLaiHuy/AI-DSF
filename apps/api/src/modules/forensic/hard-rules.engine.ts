@@ -170,7 +170,7 @@ const upfrontFee = /\b(phi (?:bao hiem|giai ngan|mo khoa|ho so|xac minh|loi 102)
 const negation = /\b(khong (?:can|phai|co|nen|duoc|yeu cau|thu|nop|chuyen|cung cap)|mien phi)\b/
 const feeDemand = /\b(nop|dong|chuyen|tra|thanh toan|truoc|loi 102|mo khoa|dat coc)\b/
 const explicitAdvanceFee = /\b(?:phi (?:mo khoa(?! rut\b)|(?:thu )?truoc)|(?:ck|chuyen(?: khoan)?)\b.{0,40}\bphi giai ngan)\b/
-const disbursementTiming = /\b(?:(?:truoc khi|de (?:duoc )?|moi) (?:giai ngan|nhan (?:khoan vay|tien)|mo khoa)|giai ngan sau khi|truoc(?:$| (?:roi|thi|moi)\b))/
+const disbursementTiming = /\b(?:(?:truoc khi|de (?:duoc )?|moi) (?:giai ngan|nhan (?:khoan vay|tien)|mo khoa)|giai ngan sau khi|(?<!tat toan |tra no )truoc(?:$| (?:roi|thi|moi)\b))/
 const paymentVerb = /\b(?:doi|yeu cau|bat|buoc|ck|chuyen(?: khoan)?|gui|tra(?: truoc)?|nop|(?<!\d |trieu |nghin |ngan |ty |ti )dong|thanh toan|dat) (?:(?:them|ngay) )?(?:(?:\d+(?: \d+)* ?(?:trieu|tr|nghin|ngan|k|dong|ti|ty)(?: dong)?|tien) )?(?:phi|coc ho so)\b/
 const collectFee = /(?<!phi )\bthu (?:(?:them|ngay) )?phi\b/
 const prize = /\b(?:trung thuong|nhan thuong|qua tang)\b/
@@ -179,6 +179,10 @@ const englishAdvanceFee = /\b(?:asks?|requires?|demands?|told|must|need to)\b.{0
 const negatedAdvance = /\b(?:no advance fee|do not pay|does not (?:ask|charge)|without (?:an? )?(?:advance )?fee|(?:dung|cho|khong|chua) (?:nop|chuyen|dong|tra|thanh toan)|khong (?:trung thuong|mat phi)|(?:khau tru|tru thang|giu lai) (?:tu|vao|tren) (?:khoan vay|tien giai ngan|tien vay|tien goc|so tien (?:vay|giai ngan)))\b/
 const deferredFee = /\b(?:vao (?:ngay thanh toan )?ky (?:tra gop|dau tien)|sau khi\b.{0,30}\bgiai ngan)\b/
 const feeDisclosure = /\b(?:cong bo|niem yet|bieu phi|bang phi|bieu muc phi)\b/
+const prepaymentClause = /\b(?:tat toan|tra no) truoc(?: han)?\b/
+const legitimateCollateralFee = /\bphi (?:tham dinh|cong chung|dang ky giao dich bao dam|bao hiem chay no bat buoc)\b/
+const explicitScamChannelOrFee = /\b(?:phi (?:giai ngan|mo khoa|ho so|xac minh|loi 102)|tai khoan ca nhan|stk ca nhan|chuyen khoan ca nhan)\b/
+const licensedBankInText = /\b(?:vietcombank|vcb|bidv|vietinbank|ctg|agribank|techcombank|tcb|vpbank|mb ?bank|mbb|acb|vib|tp ?bank|sacombank)\b/
 const beforeUserResponse = (text: string) => text.split(/\bnhung (?:toi|minh|em) (?:chua|khong|da tu choi)\b/, 1)[0].trimEnd()
 const freeze = /\b(loi 102|dong bang (?:tai khoan|khoan vay|so tien|tien|von)|mo khoa (?:khoan vay|tai khoan|giai ngan))\b/
 const normalizeRuleText = (quote: string) => normalizeVietnamese(quote).replace(/\bl\s*[o0]\s*i\s*1\s*0\s*2\b/g, 'loi 102')
@@ -303,10 +307,16 @@ export function evaluateHardRules(input: HardRuleInput) {
     'RULE_02_ERROR_102_FREEZE_TRAP', 'CRITICAL', 90, 'Kịch bản lỗi 102 hoặc đóng băng vốn',
     'Bên kia viện lỗi hoặc đóng băng khoản vay để thúc bạn nộp tiền “mở khóa”. Sau lần chuyển đầu, kẻ gian có thể dựng thêm lỗi hoặc yêu cầu khoản phí mới để lấy thêm tiền.', trap,
   )
+  const personal = findQuote((text) => personalAccount.test(text) && !negation.test(text))
+  const hasLicensedBank = entityLicense?.status === 'LICENSED' || (!entity && licensedBankInText.test(context))
   if (!(fee && primaryQr) && !trap) {
     const textFee = normalized.find(({ text: quote }, index) => {
       const text = beforeUserResponse(quote)
       if (negation.test(text) || negatedAdvance.test(text) || scamTactics.recovery.topic.test(text) || deferredFee.test(text)) return false
+      if (prepaymentClause.test(text) && !explicitAdvanceFee.test(text) && !/\b(?:giai ngan|mo khoa)\b/.test(text)) return false
+      if (hasLicensedBank && legitimateCollateralFee.test(text) && !explicitScamChannelOrFee.test(text) && !personal) return false
+      if (feeDisclosure.test(text) && !personal && !/\b(?:phi (?:giai ngan|mo khoa|loi 102)|tai khoan ca nhan|stk ca nhan|loi 102)\b/.test(text) &&
+        (hasLicensedBank || !/\b(?:doi|bat|buoc|chuyen khoan|ck)\b/.test(text))) return false
       const next = normalized[index + 1]?.text ?? ''
       const previous = normalized[index - 1]?.text ?? ''
       return englishAdvanceFee.test(text) || prizeAdvance.test(text) && (prize.test(text) ||
@@ -320,7 +330,6 @@ export function evaluateHardRules(input: HardRuleInput) {
   }
 
   const claimedCompany = entity && (entityLicense !== null || organizationName.test(normalizeVietnamese(entity)) || !!loanQuote)
-  const personal = findQuote((text) => personalAccount.test(text) && !negation.test(text))
   const mismatchedQrs = claimedCompany && entity ? qrPayloads.filter((qr) => {
     if (qr.serviceCode !== 'QRIBFTTA') return false
     const beneficiary = qr.visionBeneficiaryName

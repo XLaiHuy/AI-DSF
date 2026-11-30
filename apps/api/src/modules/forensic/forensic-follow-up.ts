@@ -36,8 +36,12 @@ function offlineAnswer(plain: string, audit: ForensicAuditResponse) {
   const reasoning = (audit.reasoningFindings ?? []).map(({ title, explanation }) => ({
     title: isGrounded(title) ? title : '', description: isGrounded(explanation) ? explanation : '',
   }))
-  const reasons = [...audit.findings, ...reasoning].map(({ title, description }) =>
-    [title, description].map(value => screened(stripSpoofedBoundaryTags(value), true)).filter(Boolean).join('. ')).filter(Boolean)
+  const reasons = [
+    ...audit.findings.map(({ title, description }) =>
+      [title, description].map(value => screened(stripSpoofedBoundaryTags(value), false)).filter(Boolean).join('. ')),
+    ...reasoning.map(({ title, description }) =>
+      [title, description].map(value => screened(stripSpoofedBoundaryTags(value), true)).filter(Boolean).join('. ')),
+  ].filter(Boolean)
   return [`Kết quả giám định là ${verdictLabels[audit.verdictLevel]} (${audit.riskScore}/100).`, ...reasons].join('\n\n')
 }
 

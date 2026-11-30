@@ -81,13 +81,13 @@ Sau khi kiểm tra HTTPS, điền địa chỉ công khai vào bản HTML của 
 - Cấp `DATABASE_URL`, `REDIS_URL`, `JWT_SECRET`, `ADMIN_SEED_PASSWORD` và `APP_BASE_URL` cho API qua biến dịch vụ. `API_INTERNAL_URL` là địa chỉ HTTP nội bộ của API và phải được cấp khi **build web**. Cài đặt `UPLOAD_MAX_MB` và `PDF_MAX_PAGES` đồng nhất giữa hai dịch vụ.
 - Chuẩn bị dữ liệu ở một API instance với `RUN_MIGRATIONS_ON_START=true`, rồi kiểm tra `/api/v1/health` qua HTTPS của web. Chạy thử đăng nhập BGK và một mẫu Giám định qua URL công khai trước khi nộp.
 
-## Kiểm chứng V2.3
+## Kiểm chứng V2.3.1
 
-| Cổng kiểm tra | Kết quả V2.3 | Lệnh |
+| Cổng kiểm tra | Kết quả V2.3.1 | Lệnh |
 | --- | --- | --- |
 | Toán tài chính | 85 ca đạt | `pnpm --filter @fincopilot/financial-math test` |
 | Bộ đọc nguồn ngân hàng | 15 ca đạt | `node --test scripts/bank-parsers/*.test.mjs` |
-| API và benchmark FERS | 925 ca mặc định và 1 ca tích hợp Postgres/Redis khi bật `RUN_LOAN_RATE_INTEGRATION` | `pnpm --filter api exec vitest run src --pool=threads --maxWorkers=4 --testTimeout=15000` |
+| API và benchmark FERS | 1008 ca mặc định và 1 ca tích hợp Postgres/Redis khi bật `RUN_LOAN_RATE_INTEGRATION` | `pnpm --filter api exec vitest run src --pool=threads --maxWorkers=4 --testTimeout=15000` |
 | Trình duyệt Chromium | 132 ca đạt | `pnpm test:e2e -- --workers=2` |
 | Chất lượng mã và bản build | TypeScript cho API và web, ESLint và bản build đều đạt | `pnpm lint` và `pnpm build` |
 

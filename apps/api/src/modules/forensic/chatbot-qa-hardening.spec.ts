@@ -362,5 +362,35 @@ describe('V2.3.1 offline chatbot QA', () => {
     const explanation = prepareFollowUp(report, { question: prompts[18] }, null)
     expect(explanation.isGrounded(`Điểm rủi ro là ${report.riskScore}/100.`)).toBe(true)
     expect(explanation.isGrounded(`Điểm rủi ro là ${report.riskScore - 10}/100.`)).toBe(false)
+    expect(answers[0]).toContain(report.findings[0].description)
+  })
+
+  it.each([
+    { rawText: 'Ngân hàng thu phí trả nợ trước hạn 2% nếu khách hàng tất toán trước.' },
+    { rawText: 'Khách hàng phải thanh toán phí tất toán trước.' },
+    { rawText: 'Ngân hàng thu phí phạt khi khách hàng tất toán trước.' },
+    { rawText: 'Vietcombank thu phí thẩm định tài sản bảo đảm 2 triệu đồng trước khi giải ngân.', claimedEntityName: 'Vietcombank' },
+    { rawText: 'Hợp đồng vay mua nhà BIDV yêu cầu khách hàng thanh toán phí công chứng và phí đăng ký giao dịch bảo đảm trước khi giải ngân.', claimedEntityName: 'BIDV' },
+    { rawText: 'Hợp đồng vay mua nhà BIDV yêu cầu khách hàng thanh toán phí công chứng và phí đăng ký giao dịch bảo đảm trước khi giải ngân.' },
+    { rawText: 'Biểu phí Vietcombank quy định ngân hàng thu phí thẩm định trước khi giải ngân.', claimedEntityName: 'Vietcombank' },
+    { rawText: 'Khách hàng phải trả phí thu trước 2 triệu đồng theo biểu phí ngân hàng.', claimedEntityName: 'Vietcombank' },
+  ])('does not misclassify legitimate bank fee or prepayment clauses: $rawText', async ({ rawText, claimedEntityName }) => {
+    const { audit } = fixture()
+    const result = await audit({ rawText, ...(claimedEntityName ? { claimedEntityName } : {}) })
+    expect(result.findings).not.toContainEqual(expect.objectContaining({ ruleCode: 'RULE_01_UPFRONT_FEE_QR' }))
+    expect(result.verdictLevel).not.toBe('HIGH_RISK')
+  })
+
+  it.each([50, 79] as const)('preserves deterministic finding reasons in offline why-high-risk follow-up for QA #%i', async id => {
+    const { audit } = fixture()
+    const report = await audit({ rawText: prompts[id] })
+    const reply = prepareFollowUp(report, { question: prompts[18] }, null)
+    let output = ''
+    for await (const event of followUpEvents(ai, reply, new AbortController().signal)) {
+      if ('delta' in event) output += event.delta
+    }
+    expect(output).toContain(report.findings[0].title)
+    expect(output).toContain(report.findings[0].description)
+    expect(output).not.toContain('0901234567')
   })
 })
