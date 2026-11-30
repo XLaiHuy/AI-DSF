@@ -12,6 +12,9 @@
   "dependencies": {
     "@fincopilot/financial-math": "workspace:*",
     "@fincopilot/shared-types": "workspace:*",
+    "@fontsource-variable/newsreader": "^5.3.0",
+    "@fontsource/be-vietnam-pro": "^5.3.0",
+    "@fontsource/jetbrains-mono": "^5.3.0",
     "@tanstack/react-query": "^5.90.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",

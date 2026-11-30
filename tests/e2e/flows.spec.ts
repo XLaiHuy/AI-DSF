@@ -64,12 +64,30 @@ for (const viewport of viewports) {
     })
 
     test.describe('Survey & financial calculator', () => {
-      test('renders the three survey modes', async ({ page }) => {
+      test('groups the five survey modes and remembers the selected mode in each group', async ({ page }) => {
         await page.goto('/survey')
         await expect(page.getByRole('heading', { name: 'Mình cùng tìm phương án phù hợp nhé' })).toBeVisible()
-        await expect(page.getByRole('button', { name: 'Khảo sát vay' })).toBeVisible()
-        await expect(page.getByRole('button', { name: 'Đầu tư / tích lũy' })).toBeVisible()
-        await expect(page.getByRole('button', { name: 'Tự nhập so sánh' })).toBeVisible()
+        const groups = page.getByRole('tablist', { name: 'Nhóm công cụ tính toán' })
+        const borrowing = groups.getByRole('tab', { name: 'Vay & Đảo nợ' })
+        const wealth = groups.getByRole('tab', { name: 'Tích lũy & Mục tiêu' })
+        const modes = page.getByRole('group', { name: 'Chế độ khảo sát' })
+        await expect(groups.getByRole('tab')).toHaveCount(2)
+        await expect(borrowing).toHaveAttribute('aria-selected', 'true')
+        await expect(modes.getByRole('button')).toHaveText(['Khảo sát vay', 'Đổi khoản vay / Đảo nợ', 'Tự nhập so sánh'])
+        await modes.getByRole('button', { name: 'Tự nhập so sánh' }).click()
+        await borrowing.focus()
+        await page.keyboard.press('ArrowRight')
+        await expect(wealth).toBeFocused()
+        await expect(wealth).toHaveAttribute('aria-selected', 'true')
+        await expect(modes.getByRole('button')).toHaveText(['Đầu tư / tích lũy', 'Lập kế hoạch mục tiêu'])
+        await expect(modes.getByRole('button', { name: 'Đầu tư / tích lũy' })).toHaveAttribute('aria-pressed', 'true')
+        await modes.getByRole('button', { name: 'Lập kế hoạch mục tiêu' }).click()
+        await wealth.focus()
+        await page.keyboard.press('ArrowLeft')
+        await expect(borrowing).toBeFocused()
+        await expect(modes.getByRole('button', { name: 'Tự nhập so sánh' })).toHaveAttribute('aria-pressed', 'true')
+        await page.keyboard.press('ArrowRight')
+        await expect(modes.getByRole('button', { name: 'Lập kế hoạch mục tiêu' })).toHaveAttribute('aria-pressed', 'true')
       })
 
       test('switches to manual comparison inputs', async ({ page }) => {
@@ -81,11 +99,30 @@ for (const viewport of viewports) {
 
       test('switches to investment inputs', async ({ page }) => {
         await page.goto('/survey')
+        await page.getByRole('tab', { name: 'Tích lũy & Mục tiêu' }).click()
         await page.getByRole('button', { name: 'Đầu tư / tích lũy' }).click()
         await expect(page.getByLabel(/Vốn ban đầu/i)).toBeVisible()
         await expect(page.getByLabel(/Góp thêm mỗi tháng/i)).toBeVisible()
       })
     })
+  })
+}
+
+for (const width of [320, 360, 1280]) {
+  test(`Direct survey handoffs select the right group at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 })
+    const handoffs = [
+      ['loan', 'Vay & Đảo nợ', 'Khảo sát vay'], ['invest', 'Tích lũy & Mục tiêu', 'Đầu tư / tích lũy'],
+      ['goal', 'Tích lũy & Mục tiêu', 'Lập kế hoạch mục tiêu'], ['refinance', 'Vay & Đảo nợ', 'Đổi khoản vay / Đảo nợ'],
+      ['manual', 'Vay & Đảo nợ', 'Tự nhập so sánh'],
+    ]
+    for (const [mode, group, label] of handoffs) {
+      await page.goto(`/survey?mode=${mode}`)
+      await expect(page.getByRole('tab', { name: group })).toHaveAttribute('aria-selected', 'true')
+      const panel = page.getByRole('tabpanel', { name: group })
+      await expect(panel.getByRole('button', { name: label, exact: true })).toHaveAttribute('aria-pressed', 'true')
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    }
   })
 }
 
@@ -242,6 +279,7 @@ for (const viewport of [...viewports, { width: 320, height: 844 }]) {
     await expect(chart('Lịch trả nợ theo dòng tiền').locator('svg.recharts-surface')).toBeVisible()
     await noOverflow()
 
+    await page.getByRole('tab', { name: 'Tích lũy & Mục tiêu' }).click()
     await page.getByRole('button', { name: 'Đầu tư / tích lũy' }).click()
     await submit.click()
     await expect(page.getByRole('heading', { name: /Tiết kiệm kỳ hạn/ })).toBeVisible()

@@ -20,15 +20,18 @@ function stripHiddenHtml(value: string) {
 const labeledIdentity = /(?<!\p{L})(họ(?:\s+và)?\s+tên|tên\s+người\s+vay|địa\s+chỉ(?:\s+(?:cư\s+trú|nhà\s+riêng|thường\s+trú|tạm\s+trú))?)\s*[:=]\s*[^.!?;\r\n]+/giu
 const vietnameseFullName = /(?<!\p{L})(?:Nguyễn|Trần|Lê|Phạm|Hoàng|Huỳnh|Phan|Vũ|Võ|Đặng|Bùi|Đỗ|Hồ|Ngô|Dương|Lý|Đào|Đinh|Lưu|Mai|Trương|Tạ)(?:[ \t]+\p{Lu}\p{Ll}{1,}){2,4}(?!\p{L})/gu
 
-export function redactArticlePii(value: string) {
-  return maskPii(stripSpoofedBoundaryTags(value.normalize('NFC')), true)
+type ArticlePiiOptions = { maskNames?: boolean }
+
+export function redactArticlePii(value: string, options?: ArticlePiiOptions) {
+  const masked = maskPii(stripSpoofedBoundaryTags(value.normalize('NFC')), true)
     .replace(labeledIdentity, '$1: [ĐÃ CHE]')
-    .replace(vietnameseFullName, name => name === 'Hồ Chí Minh' ? name : '[ĐÃ CHE]')
+  return options?.maskNames === false ? masked
+    : masked.replace(vietnameseFullName, name => name === 'Hồ Chí Minh' ? name : '[ĐÃ CHE]')
 }
 
-export function cleanArticleSummary(value: string) {
+export function cleanArticleSummary(value: string, { maskNames = false }: ArticlePiiOptions = {}) {
   const text = stripHiddenHtml(decodeArticleEntities(decodeArticleEntities(value))).replace(/<[^>]*>/g, ' ')
-  return redactArticlePii(text).replace(/\s+/gu, ' ').trim().slice(0, 1200) || null
+  return redactArticlePii(text, { maskNames }).replace(/\s+/gu, ' ').trim().slice(0, 1200) || null
 }
 
 export function extractArticleMetaSummary(html: string) {

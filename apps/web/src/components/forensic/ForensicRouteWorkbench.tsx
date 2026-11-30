@@ -4,7 +4,7 @@ import { parseForensicHandoff, type RouteSearchParams } from '@fincopilot/shared
 import { useSearchParams } from 'next/navigation'
 import { z } from 'zod'
 import { useWorkspaceSession } from '@/components/layout/WorkspaceSessionContext'
-import { ForensicWorkbench } from './ForensicWorkbench'
+import { ForensicWorkbench, isForensicSampleSlug } from './ForensicWorkbench'
 
 export function ForensicRouteWorkbench(props: { uploadMaxMb: number; pdfMaxPages: number }) {
   const params = useSearchParams()
@@ -18,8 +18,11 @@ export function ForensicRouteWorkbench(props: { uploadMaxMb: number; pdfMaxPages
   const threadId = z.uuid().safeParse(params.get('threadId')).data
   const after = z.iso.datetime().safeParse(params.get('after')).data
   const selectedAuditId = z.uuid().safeParse(params.get('auditId')).data
+  const newChat = params.get('chat') === '1'
+  const rawSample = params.get('sample')
+  const sample = !threadId && !selectedAuditId && !newChat && isForensicSampleSlug(rawSample) ? rawSample : undefined
   return <ForensicWorkbench key={`${viewerKey}:${selectedAuditId ?? ''}`} threadId={threadId} after={after} selectedAuditId={selectedAuditId}
-    newChat={params.get('chat') === '1'} handoff={{
+    sample={sample} newChat={newChat} handoff={{
     ...handoff, from: handoff.from ?? (handoff.claimedEntity ? 'trust-filter' : undefined),
   }} {...props} />
 }

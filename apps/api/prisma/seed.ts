@@ -7,6 +7,7 @@ import { hashPassword } from '../src/modules/profile-auth/password'
 import { stableUuid } from '../src/common/stable-uuid'
 import { seedProducts } from './seed-products'
 import { seedRadarAlerts } from './seed-radar-alerts'
+import { seedDemoJudge } from './seed-demo-judge'
 
 const prisma = new PrismaClient()
 const sourceConfig = parse(readFileSync(resolve(__dirname, '../../../config/sources.yaml'), 'utf8')) as {
@@ -59,6 +60,7 @@ async function seed() {
 
     await seedProducts(prisma)
     await seedRadarAlerts(prisma)
+    await seedDemoJudge(prisma)
   } finally {
     await prisma.$disconnect()
   }

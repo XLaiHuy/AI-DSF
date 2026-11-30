@@ -31,6 +31,7 @@ export function refinanceDraft(contract?: Partial<SurveyRefinanceContract>) {
 
 export type SurveySession = {
   tab: SurveyTab
+  lastModes: Record<'borrowing' | 'wealth', SurveyTab>
   form: Record<'principal' | 'initial' | 'contribution' | 'loan' | 'invest' | 'entity' | 'shock' | 'disbursementDate' | 'firstPaymentDate' | 'gracePeriodMonths' | 'customPurposeNote', string>
   source: { sourceArticleId?: string; sourceAuditId?: string }
   touched: { amount: boolean; term: boolean }
@@ -49,6 +50,7 @@ export type SurveySession = {
 
 export function createSurveySession(): SurveySession {
   return {
+    lastModes: { borrowing: 'loan', wealth: 'invest' },
     tab: 'loan', form: { principal: '50000000', initial: '20000000', contribution: '3000000', loan: '24', invest: '12', entity: '', shock: '0', disbursementDate: new Date().toISOString().slice(0, 10), firstPaymentDate: '', gracePeriodMonths: '', customPurposeNote: '' },
     source: {}, touched: { amount: false, term: false }, loanUseCase: 'UNSECURED_SALARY', category: 'UNSECURED_LOAN',
     priority: 'LOWEST_APR', investmentFilter: 'ALL', manualOffers: [manualDraft(0), manualDraft(1)],

@@ -35,6 +35,7 @@ const copilotPrompts = [
 
 const examples = [
   {
+    slug: 'loi-102',
     label: 'Bẫy lỗi 102',
     description: 'Yêu cầu chuyển phí giải ngân qua VietQR',
     icon: ShieldAlert,
@@ -44,6 +45,7 @@ const examples = [
     image: 'demo-loi-102-vietqr.png',
   },
   {
+    slug: 'lai-phang',
     label: 'Lãi phẳng và phí giữ lại',
     description: 'Hợp đồng 12 tháng có phí trừ khi nhận tiền',
     icon: FileText,
@@ -53,6 +55,7 @@ const examples = [
     image: 'demo-lai-phang-hopdong.png',
   },
   {
+    slug: 'momo-canhan',
     label: 'Chuyển khoản cá nhân',
     description: 'Kiểm tra mã nhận tiền qua MoMo',
     icon: QrCode,
@@ -62,6 +65,7 @@ const examples = [
     image: 'demo-momo-canhan.png',
   },
   {
+    slug: 'lai-bacthang',
     label: 'Lãi ưu đãi gài điều kiện',
     description: 'So sánh đóng đúng hạn và mất ưu đãi',
     icon: ChartNoAxesCombined,
@@ -77,6 +81,7 @@ const examples = [
     image: 'demo-lai-bacthang-dieukien.png',
   },
   {
+    slug: 'usdt-trc20',
     label: 'Ví tiền mã hóa · USDT TRC-20',
     description: 'Kiểm tra ví nhận tiền để mở khóa rút lãi',
     icon: Wallet,
@@ -85,7 +90,13 @@ const examples = [
     text: 'Bên sàn đầu tư gửi mã ví USDT TRC-20 này bảo mình nạp 1 500 USDT để mở khóa rút lãi, kiểm tra giúp mình ví này nhé.',
     image: 'demo-crypto-usdt-trc20.png',
   },
-]
+] as const
+
+type ForensicSampleSlug = typeof examples[number]['slug']
+
+export function isForensicSampleSlug(value: string | null): value is ForensicSampleSlug {
+  return examples.some(example => example.slug === value)
+}
 
 type Submission = { text: string; files: File[]; context: string; fields?: ForensicAuditFields }
 type Pending = { kind: 'audit'; submission: Submission; stages: ForensicAuditStage[] }
@@ -156,7 +167,7 @@ function AgentBubble({ answer, streamed, complete = true, degraded, status, stag
   )
 }
 
-export function ForensicWorkbench({ handoff, uploadMaxMb, pdfMaxPages, threadId, selectedAuditId, newChat, after }: {
+export function ForensicWorkbench({ handoff, uploadMaxMb, pdfMaxPages, threadId, selectedAuditId, newChat, after, sample }: {
   handoff: ForensicHandoff
   uploadMaxMb: number
   pdfMaxPages: number
@@ -164,6 +175,7 @@ export function ForensicWorkbench({ handoff, uploadMaxMb, pdfMaxPages, threadId,
   selectedAuditId?: string
   newChat?: boolean
   after?: string
+  sample?: ForensicSampleSlug
 }) {
   const [entity, setEntity] = useWorkspaceField('forensic', 'entity')
   const [sourceAlertId, setSourceAlertId] = useWorkspaceField('forensic', 'sourceAlertId')
@@ -190,6 +202,8 @@ export function ForensicWorkbench({ handoff, uploadMaxMb, pdfMaxPages, threadId,
   const lastScrollTop = useRef(0)
   const activeRequest = useRef<AbortController>(null)
   const demoRequest = useRef<AbortController>(null)
+  const runningSample = useRef<AbortController>(null)
+  const triggeredSample = useRef<ForensicSampleSlug>(null)
   const queryClient = useQueryClient()
   const router = useRouter()
   const session = useQuery(sessionQuery)
@@ -313,6 +327,14 @@ export function ForensicWorkbench({ handoff, uploadMaxMb, pdfMaxPages, threadId,
     followScroll.current = false
   }, [scrollRoot, savedScrollTop])
 
+  useLayoutEffect(() => {
+    const sampleRequest = runningSample.current
+    if (!sampleRequest || (!threadId && !newChat)) return
+    sampleRequest.abort()
+    if (demoRequest.current === sampleRequest) setLoadingDemo(false)
+    if (activeRequest.current === sampleRequest) setPending(undefined)
+  }, [newChat, threadId])
+
   useEffect(() => () => {
     activeRequest.current?.abort()
     demoRequest.current?.abort()
@@ -343,9 +365,8 @@ export function ForensicWorkbench({ handoff, uploadMaxMb, pdfMaxPages, threadId,
     }
   }, [scrollRoot])
 
-  async function selectDemo(example: typeof examples[number]) {
+  async function selectDemo(example: typeof examples[number], controller = new AbortController()) {
     demoRequest.current?.abort()
-    const controller = new AbortController()
     demoRequest.current = controller
     setLoadingDemo(true)
     setError('')
@@ -359,16 +380,19 @@ export function ForensicWorkbench({ handoff, uploadMaxMb, pdfMaxPages, threadId,
         setError(result.error)
         return
       }
-      setDemo(example)
-      setDraft(example.text)
-      setFiles(result.files)
-      setEntity('')
+      if (controller !== runningSample.current) {
+        setDemo(example)
+        setDraft(example.text)
+        setFiles(result.files)
+        setEntity('')
+      }
+      return result.files
     } catch {
       if (!controller.signal.aborted) setError('Chưa tải được ảnh mẫu. Hãy bấm lại để thử tiếp.')
     } finally {
-      if (!controller.signal.aborted) {
+      if (demoRequest.current === controller) {
         demoRequest.current = null
-        setLoadingDemo(false)
+        if (!controller.signal.aborted) setLoadingDemo(false)
       }
     }
   }
@@ -444,10 +468,11 @@ export function ForensicWorkbench({ handoff, uploadMaxMb, pdfMaxPages, threadId,
     } })
   }
 
-  async function send(resubmission?: Submission, quickQuestion?: string) {
+  async function send(resubmission?: Submission, quickQuestion?: string, {
+    clearDraft = !resubmission, controller = new AbortController(),
+  } = {}) {
     if (restoringReport || activeRequest.current || demoRequest.current || !conversationSession || conversationSession.owner !== viewer || resetting) return
     const text = (quickQuestion ?? draft).trim()
-    const controller = new AbortController()
     const options = { signal: controller.signal }
     const isChat = !resubmission && followingUp && conversation
     setError('')
@@ -522,13 +547,14 @@ export function ForensicWorkbench({ handoff, uploadMaxMb, pdfMaxPages, threadId,
             return { ...current, stages: [...otherStages, stage] }
           })
         }, () => setPending({ kind: 'audit', submission, stages: [] }))
+        if (controller.signal.aborted) return
         if ('type' in audit) {
           if (audit.type === 'guidance' || !sameSession) setConversationSession({
             owner: conversationSession.owner, id, expiresAt: conversationCacheExpiry(),
           })
           setPreAuditTurns((previous) => [...previous, { question: submission.text, answer: audit.message, guidance: audit.type === 'guidance' ? audit : undefined }])
           if (audit.type === 'guidance' && audit.threadId) void queryClient.invalidateQueries({ queryKey: ['copilot', 'threads', viewer] })
-          if (!resubmission) setDraft('')
+          if (clearDraft) setDraft('')
           return
         }
         followScroll.current = false
@@ -546,7 +572,7 @@ export function ForensicWorkbench({ handoff, uploadMaxMb, pdfMaxPages, threadId,
         queryClient.setQueryData(auditQuery(audit.auditId).queryKey, audit)
         void queryClient.invalidateQueries({ queryKey: auditListQuery.queryKey })
       }
-      if (!resubmission) setDraft('')
+      if (clearDraft) setDraft('')
     } catch (cause) {
       if (controller.signal.aborted) return
       const fileErrors = {
@@ -557,13 +583,50 @@ export function ForensicWorkbench({ handoff, uploadMaxMb, pdfMaxPages, threadId,
       const fileError = cause instanceof ApiError && cause.errorCode in fileErrors
         ? fileErrors[cause.errorCode as keyof typeof fileErrors] : null
       setError(fileError ?? requestError(cause, isChat ? 'Chưa trả lời được. Bạn có thể gửi lại câu hỏi.'
-        : resubmission ? 'Chưa giám định lại được. Bạn có thể bấm thử lại trong câu trả lời.'
+        : resubmission && clearDraft ? 'Chưa chạy được mẫu. Bạn có thể chọn lại mẫu để thử tiếp.'
+          : resubmission ? 'Chưa giám định lại được. Bạn có thể bấm thử lại trong câu trả lời.'
           : 'Chưa thể giám định. Dữ liệu vẫn ở ô nhập để bạn gửi lại.'))
     } finally {
-      activeRequest.current = null
-      if (!controller.signal.aborted) setPending(undefined)
+      if (activeRequest.current === controller) {
+        activeRequest.current = null
+        if (!controller.signal.aborted) setPending(undefined)
+      }
     }
   }
+
+  async function runExample(slug: ForensicSampleSlug) {
+    if (triggeredSample.current === slug || activeRequest.current || demoRequest.current) return
+    const example = examples.find(item => item.slug === slug)
+    const url = new URL(window.location.href)
+    if (!example || url.searchParams.get('sample') !== slug) return
+
+    triggeredSample.current = slug
+    url.searchParams.delete('sample')
+    window.history.replaceState(null, '', url)
+    const controller = new AbortController()
+    runningSample.current = controller
+    try {
+      const attachments = await selectDemo(example, controller)
+      if (attachments && !controller.signal.aborted) await send({
+        text: example.text, files: attachments, context: 'Mẫu: ' + example.label,
+        fields: { rawText: example.text, claimedEntityName: example.entity || undefined },
+      }, undefined, { clearDraft: true, controller })
+    } finally {
+      if (runningSample.current === controller) runningSample.current = null
+    }
+  }
+
+  useEffect(() => {
+    if (!sample) {
+      triggeredSample.current = null
+      return
+    }
+    if (threadId || newChat || !session.isSuccess || !viewer || conversationSession?.owner !== viewer ||
+      restoringReport || resetting || pending || loadingDemo) return
+    // Schedule from the latest committed session and cancel Strict Mode's initial setup.
+    const frame = requestAnimationFrame(() => { void runExample(sample) })
+    return () => cancelAnimationFrame(frame)
+  })
 
   const replies: Reply[] = conversation?.replies ?? []
   const visibleReplies = pending?.kind === 'chat'

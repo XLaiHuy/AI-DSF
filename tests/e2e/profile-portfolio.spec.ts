@@ -1,7 +1,46 @@
 import { expect, test } from '@playwright/test'
+import { ForensicAuditListResponseSchema, ForensicAuditResponseSchema, UserLoanAccountSchema } from '../../packages/shared-types/src'
 
 const userId = '11111111-1111-4111-8111-111111111111'
 const loanId = '22222222-2222-4222-8222-222222222222'
+
+test('the seeded judge can open both audits, read the portfolio and import the annual quote', async ({ page, context, baseURL }) => {
+  await context.addCookies([{ name: 'fincopilot_e2e_mode', value: 'phase-two', url: baseURL! }])
+  const login = await page.request.post('/api/v1/auth/login', { data: {
+    email: process.env.DEMO_JUDGE_EMAIL ?? 'demo@fincopilot.vn',
+    password: process.env.DEMO_JUDGE_PASSWORD ?? 'Demo@FinCopilot2026!',
+  } })
+  expect(login.ok()).toBe(true)
+  const loans = await page.request.get('/api/v1/profile/loans')
+  expect(loans.ok()).toBe(true)
+  expect(UserLoanAccountSchema.array().parse((await loans.json()).loans)).toContainEqual(expect.objectContaining({
+    label: 'Vay tiêu dùng tín chấp (Mẫu demo)', calcMethod: 'REDUCING_BALANCE', remainingPrincipalVnd: '120000000',
+  }))
+  const history = await page.request.get('/api/v1/forensic/audits')
+  expect(history.ok()).toBe(true)
+  const { audits } = ForensicAuditListResponseSchema.parse(await history.json())
+  const samples = [92, 78].map(score => audits.find(audit => audit.riskScore === score && audit.claimedEntityName === 'Công ty Tài chính ABC'))
+  expect(samples.every(Boolean)).toBe(true)
+  for (const sample of samples) {
+    const id = sample!.auditId
+    const report = await page.request.get(`/api/v1/forensic/audits/${id}`)
+    expect(report.ok()).toBe(true)
+    const audit = ForensicAuditResponseSchema.parse(await report.json())
+    expect(audit.findings.length).toBeGreaterThan(0)
+    await page.goto(`/forensic/${id}`)
+    await expect(page.getByRole('link', { name: 'Xuất báo cáo JSON' })).toBeVisible()
+    if (audit.riskScore === 92) expect(audit.qrPayloads[0]?.qrScheme).toBe('VIETQR_NAPAS')
+    else {
+      expect(audit.mathBreakdown?.effectiveAprPct).toBe('43.2000')
+      await page.getByText('Soi kỹ điều khoản hợp đồng', { exact: true }).click()
+      await expect(page.getByText('Câu hỏi cần làm rõ trước khi ký')).toBeVisible()
+      await page.getByRole('link', { name: 'So sánh hợp đồng này với ngân hàng' }).click()
+      await expect(page).toHaveURL(/\/survey\?mode=refinance/)
+      await expect(page.getByLabel('Số tiền gốc còn nợ (VNĐ)')).toHaveValue('50 000 000')
+      await expect(page.getByLabel('Lãi suất hiện tại (%/năm)')).toHaveValue('10.8')
+    }
+  }
+})
 
 test('dropping memory refreshes the Home digest during client-side navigation', async ({ page }) => {
   let enabled = true

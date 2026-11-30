@@ -12,6 +12,7 @@ import type { findInstitution } from './data/trusted-institutions'
 export const storedContractSchema = z.object({
   mathBreakdown: ForensicAuditResponseSchema.shape.mathBreakdown,
   repaymentMethod: z.enum(['FLAT', 'DECLINING_EQUAL_PRINCIPAL', 'DECLINING_ANNUITY']).optional(),
+  quotedRateBasis: z.literal('ANNUAL').optional(),
   extractedContractTerms: ExtractedContractTermsSchema.optional(),
   contractLenderType: ContractLenderTypeSchema.optional(),
 })
@@ -39,7 +40,11 @@ export function manualContractHandoff(auditId: string, row: AuditContract): Manu
   const terms = stored?.extractedContractTerms ?? {}
   const phaseRate = math?.phaseBreakdown?.[0]?.quotedRateLabel.match(/^(\d+(?:\.\d+)?)%\/tháng$/u)?.[1]
   const phaseFee = math?.phaseBreakdown?.[0]?.recurringFeeVnd
-  const monthly = row.quotedRatePct?.toFixed() ?? phaseRate
+  const quotedRate = row.quotedRatePct?.toFixed()
+  // Persisted live audits use monthly quotes. An imported annual quote declares its basis.
+  const annualRate = quotedRate != null
+    ? annualizeLoanRatePct(quotedRate, stored?.quotedRateBasis === 'ANNUAL' ? 'YEAR' : 'MONTH')
+    : phaseRate ? annualizeLoanRatePct(phaseRate, 'MONTH') : terms.inTermAnnualRatePct?.value
   const calcMethod = row.quotedRatePct || stored?.repaymentMethod === 'FLAT' ? 'FLAT_RATE'
     : stored?.repaymentMethod === 'DECLINING_EQUAL_PRINCIPAL' ? 'DECLINING_PRINCIPAL'
     : stored?.repaymentMethod === 'DECLINING_ANNUITY' ? 'REDUCING_BALANCE' : undefined
@@ -47,7 +52,7 @@ export function manualContractHandoff(auditId: string, row: AuditContract): Manu
     label: row.claimedEntityName?.slice(0, 120),
     principalVnd: math?.principalNominalVnd,
     termMonths: math?.termMonths ?? undefined,
-    annualRatePct: monthly ? annualizeLoanRatePct(monthly, 'MONTH') : terms.inTermAnnualRatePct?.value,
+    annualRatePct: annualRate,
     calcMethod,
     interestBasis: terms.interestBasis?.value,
     disbursementDate: terms.disbursementDate?.value,

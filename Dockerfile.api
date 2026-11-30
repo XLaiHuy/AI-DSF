@@ -1,0 +1,35 @@
+FROM node:24-slim AS base
+ENV COREPACK_HOME=/opt/corepack
+RUN corepack enable
+RUN corepack install --global pnpm@10.33.2
+RUN set -eu; apt-get update; apt-get install -y --no-install-recommends openssl ca-certificates; rm -rf /var/lib/apt/lists/*
+WORKDIR /app
+
+FROM base AS build
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY apps/api/package.json apps/api/
+COPY apps/web/package.json apps/web/
+COPY packages/shared-types/package.json packages/shared-types/
+COPY packages/financial-math/package.json packages/financial-math/
+RUN pnpm install --frozen-lockfile --filter api...
+COPY tsconfig.base.json ./
+COPY apps/api apps/api
+COPY packages packages
+RUN pnpm --filter @fincopilot/shared-types build
+RUN pnpm --filter @fincopilot/financial-math build
+# The API build generates Prisma Client before compiling TypeScript.
+RUN pnpm --filter api build
+
+FROM base AS runtime
+ENV NODE_ENV=production API_PORT=4000
+COPY --from=build /app/package.json /app/pnpm-workspace.yaml /app/tsconfig.base.json ./
+COPY --from=build /app/node_modules node_modules
+COPY --from=build /app/apps/api apps/api
+COPY --from=build /app/packages packages
+COPY config config
+USER node
+EXPOSE 4000
+HEALTHCHECK --interval=15s --timeout=4s --start-period=90s --retries=4 \
+  CMD node -e "fetch('http://127.0.0.1:4000/api/v1/health').then(r => { if (!r.ok) process.exitCode = 1 }).catch(() => process.exitCode = 1)"
+ENTRYPOINT ["/bin/sh", "-ec", "if [ \"${RUN_MIGRATIONS_ON_START:-false}\" = true ]; then pnpm --filter api exec prisma migrate deploy; pnpm db:seed; fi; exec \"$@\"", "--"]
+CMD ["node", "apps/api/dist/main.js"]

@@ -38,9 +38,10 @@ const config: NextConfig = {
   experimental: { optimizePackageImports: ['lucide-react', 'recharts'] },
   onDemandEntries: { maxInactiveAge: 15 * 60_000, pagesBufferLength: 10 },
   async rewrites() {
+    const apiOrigin = (process.env.API_INTERNAL_URL || `http://localhost:${process.env.API_PORT ?? '4000'}`).replace(/\/+$/, '')
     return [{
       source: '/api/v1/:path*',
-      destination: `http://localhost:${process.env.API_PORT ?? '4000'}/api/v1/:path*`,
+      destination: `${apiOrigin}/api/v1/:path*`,
     }]
   },
 }

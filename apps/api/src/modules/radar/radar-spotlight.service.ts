@@ -18,6 +18,9 @@ const hour = 3_600_000
 const cacheKey = radarSpotlightCacheKey
 const financeTopics = ['INTEREST_RATE', 'BANKING', 'POLICY']
 const marketTopics = ['INFLATION', 'MARKET']
+const scamHeadline = /\b(?:lua dao|chiem doat|gia mao|truy na|lua ngan hang|canh bao thu doan|tin dung den|bay lua|lua tien)\b/u
+const fictitiousContractHeadline = /(?<!\p{L})hợp\s+đồng\s+khống(?!\p{L})/iu
+const redactionMarker = /\[(?:ĐÃ CHE|Ä\u0090Ãƒ CHE)\]/giu
 const editorialFeeds = new Set(['cafef', 'vneconomy', 'vietstock'])
 const stopWords = new Set('mot cac nhung cho cua voi nay hom trong dang theo nhat tren tu den viec vao hay khi'.split(' '))
 const goalTopics: Record<string, string[]> = { BORROW_SAFE: ['INTEREST_RATE', 'BANKING'], OPTIMIZE_DEBT: ['INTEREST_RATE'], SAVE_INVEST: ['MARKET', 'INFLATION'] }
@@ -54,7 +57,7 @@ function storyWords(title: string) {
 }
 
 function publicStory(article: Article, publishedAt: Date | null = article.publishedAt, verified = false): Story | undefined {
-  const title = cleanPublic(article.title, 300)
+  const title = cleanPublic(article.title, { headline: true })
   if (!title || !publishedAt) return
   const domains = article.sources.filter(({ source }) => source.isTrustedForAlerts || editorialFeeds.has(source.sourceKey))
     .map(({ source }) => URL.parse(source.endpointUrl)?.hostname.toLowerCase().replace(/^www\./u, '')).filter((domain): domain is string => Boolean(domain))
@@ -64,18 +67,22 @@ function publicStory(article: Article, publishedAt: Date | null = article.publis
     hasRateDelta: article.impactAnalyses[0]?.suggestedRateDelta != null }
 }
 
-function cleanPublic(value?: string | null, maxLength = 170) {
-  const text = cleanArticleSummary(value ?? '') ?? ''
+function cleanPublic(value?: string | null, { headline = false, maskNames = false } = {}) {
+  const summary = cleanArticleSummary(value ?? '', { maskNames }) ?? ''
+  const text = summary.replace(redactionMarker, '…')
+  // A synthesis fallback reads more naturally than an excerpt with missing words.
+  if (text === '…' || (!headline && text !== summary)) return ''
+  const maxLength = headline ? 300 : 170
   if (text.length <= maxLength) return text
   const abbreviated = text.slice(0, maxLength - 1)
   const boundary = abbreviated.lastIndexOf(' ')
   return (boundary > maxLength - 22 ? abbreviated.slice(0, boundary) : abbreviated).trimEnd() + '…'
 }
 
-function storySynthesis(story: Story) {
+function storySynthesis(story: Story, scam: boolean) {
   if (story.summary && !looksEnglishAnalysis([], story.summary)) return story.summary
   if (story.verified) return 'Xem thông tin xác minh và cách phòng tránh trong cảnh báo.'
-  if (story.categories.includes('FINANCIAL_FRAUD')) return 'Xem tình huống được ghi nhận và dấu hiệu cần lưu ý trong bài viết.'
+  if (scam) return 'Xem tình huống được ghi nhận và dấu hiệu cần lưu ý trong bài viết.'
   if (story.hasRateDelta || story.categories.includes('INTEREST_RATE')) return 'Xem mức lãi suất và thời điểm áp dụng được nêu trong bài viết.'
   return 'Mở bài viết để xem chi tiết thông tin được công bố.'
 }
@@ -93,7 +100,8 @@ function digest(stories: readonly Story[], now: Date, personal?: PersonalContext
     }
     const age = (+now - published) / hour
     const recency = age <= 6 ? 25 : age <= 24 ? 18 : age <= 48 ? 10 : 5
-    const scam = story.verified || story.categories.includes('FINANCIAL_FRAUD')
+    const scam = story.verified || story.categories.includes('FINANCIAL_FRAUD') ||
+      scamHeadline.test(normalizeVietnamese(story.title)) || fictitiousContractHeadline.test(story.title)
     const impact = scam || story.hasRateDelta ? 25 : story.categories.some(topic => financeTopics.includes(topic)) ? 20
       : story.categories.some(topic => marketTopics.includes(topic)) ? 12 : 0
     const relevant = personal && ((scam && personal.topics.includes('FINANCIAL_FRAUD')) ||
@@ -122,7 +130,7 @@ function digest(stories: readonly Story[], now: Date, personal?: PersonalContext
       : 'Chưa có tin tài chính hoặc cảnh báo phù hợp trong 72 giờ qua.',
     items: selected.map(({ story, score, scam }) => ({ id: story.id, title: story.title, href: ROUTES.radarArticle(story.id) + (story.verified ? '?kind=alert' : ''),
       category: scam ? 'SCAM' : 'FINANCE', score, publishedAt: story.publishedAt, sourceName: story.sourceName })),
-    synthesis: selected.map(({ story }) => storySynthesis(story)),
+    synthesis: selected.map(({ story, scam }) => storySynthesis(story, scam)),
     personalSummary: personal?.summary ?? null,
   })
 }
@@ -163,9 +171,9 @@ export class RadarSpotlightService {
       return story ? [[story.id, story] as const] : []
     }))
     for (const alert of alerts) {
-      const title = cleanPublic(alert.tacticSummary, 300)
+      const title = cleanPublic(alert.tacticSummary, { headline: true, maskNames: true })
       if (!title || !alert.publishedAt) continue
-      stories.set(alert.id, { id: alert.id, title, summary: cleanPublic(alert.preventionGuidance), publishedAt: alert.publishedAt.toISOString(),
+      stories.set(alert.id, { id: alert.id, title, summary: cleanPublic(alert.preventionGuidance, { maskNames: true }), publishedAt: alert.publishedAt.toISOString(),
         categories: ['FINANCIAL_FRAUD'], domains: [], sourceName: alert.evidence[0]?.articleSource.source?.name?.trim().slice(0, 200) ?? null,
         hasRateDelta: false, verified: true })
     }

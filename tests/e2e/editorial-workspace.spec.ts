@@ -135,6 +135,116 @@ test('Spotlight waits for the digest to reveal it and stays absent in other Home
   })).toBe(true)
 })
 
+test('Spotlight previews both categories and restores API order on expansion', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 })
+  const publishedAt = '2026-11-30T03:00:00Z'
+  const titles = ['Ngân hàng cập nhật lãi suất', 'Diễn biến giá tiêu dùng', 'Cảnh báo hợp đồng khống', 'Bản tin thị trường']
+  const synthesis = titles.map(title => 'Thông tin bổ sung cho tin ' + title)
+  const items = titles.map((title, index) => {
+    const id = `11111111-1111-4111-8111-11111111111${index}`
+    return { id, title, href: '/radar/' + id, category: index === 2 ? 'SCAM' : 'FINANCE', score: 80 - index, publishedAt, sourceName: null }
+  })
+  await page.route('**/api/v1/radar/spotlight', route => route.fulfill({ json: {
+    mode: 'HOT_TREND', generatedAt: publishedAt, lead: 'Có 4 tin đáng chú ý.', items, synthesis, personalSummary: null,
+  } }))
+  await page.goto('/')
+  const spotlight = page.getByRole('complementary', { name: 'FinCopilot tổng hợp hôm nay' })
+  const list = spotlight.locator('#fincopilot-spotlight-list')
+  const toggle = spotlight.getByRole('button', { name: 'Xem thêm 2 tin' })
+  await expect(list.getByRole('listitem')).toHaveCount(2)
+  await expect(list.locator('.fincopilot-spotlight-story-title')).toHaveText([titles[0], titles[2]])
+  await expect(list.locator('[data-category="SCAM"]')).toHaveText('An toàn')
+  await expect(list.locator('p')).toHaveCount(0)
+  const collapsedHeight = (await spotlight.boundingBox())!.height
+  await expect(toggle).toHaveAttribute('aria-controls', 'fincopilot-spotlight-list')
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  await toggle.click()
+  await expect(spotlight.getByRole('button', { name: 'Thu gọn' })).toHaveAttribute('aria-expanded', 'true')
+  await expect(list.locator('.fincopilot-spotlight-story-title')).toHaveText(titles)
+  await expect(list.locator('p')).toHaveText(synthesis)
+  expect(collapsedHeight).toBeLessThan((await spotlight.boundingBox())!.height * 0.65)
+  await spotlight.getByRole('button', { name: 'Thu gọn' }).press('Enter')
+  await expect(list.getByRole('listitem')).toHaveCount(2)
+  const feed = page.getByRole('region', { name: 'Tin nổi bật theo thời gian công bố' }).or(page.locator('.desk-features'))
+  await expect(feed).toBeVisible()
+  expect((await feed.boundingBox())!.y).toBeLessThan(800)
+})
+
+const quickSamples = [
+  { width: 320, slug: 'loi-102', label: 'Thử mẫu: Bẫy lỗi 102 (VietQR)', filename: 'demo-loi-102-vietqr.png' },
+  { width: 360, slug: 'lai-phang', label: 'Thử mẫu: Hợp đồng lãi phẳng', filename: 'demo-lai-phang-hopdong.png' },
+  { width: 1280, slug: 'usdt-trc20', label: 'Thử mẫu: Ví USDT lừa đảo', filename: 'demo-crypto-usdt-trc20.png' },
+]
+for (const { width, slug, label, filename } of quickSamples) {
+  test(`Home auto-runs ${slug} once at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 })
+    const auditId = '11111111-1111-4111-8111-111111111111'
+    const audit = { auditId, verdictLevel: 'HIGH_RISK', riskScore: 92, deterministicOverride: true, claimedEntityName: null,
+      mathBreakdown: null, qrPayloads: [], findings: [], privacyProof: { sourceFilesPurgedAt: '2026-11-30T03:00:00Z', rawTextMasked: null },
+      aiNarrative: 'Báo cáo mẫu.', immediateActions: ['Đối chiếu thông tin.'], handoffPayload: null, meta: { llmProvider: null, degradedMode: false } }
+    const submissions: (string | null)[] = []
+    await page.route('**/api/v1/forensic/audit/stream', route => {
+      submissions.push(route.request().postData())
+      const events = [{ type: 'stage', stage: { step: 'EXTRACT', status: 'running', label: 'Đọc bằng chứng' } },
+        { type: 'result', audit }, { type: 'done' }]
+      return route.fulfill({ contentType: 'text/event-stream', body: events.map(event => `data: ${JSON.stringify(event)}\n\n`).join('') })
+    })
+    await page.route(`**/api/v1/forensic/audits/${auditId}`, route => route.fulfill({ json: audit }))
+    await page.goto('/')
+    const sample = page.getByRole('link', { name: label })
+    await expect(sample).toHaveAttribute('href', `/forensic?sample=${slug}`)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    await sample.click()
+    await expect(page).toHaveURL(/\/forensic$/)
+    const report = page.getByRole('link', { name: 'Xuất báo cáo JSON' })
+    await expect(report).toBeVisible()
+    expect(submissions).toHaveLength(1)
+    expect(submissions[0]).toContain(`filename="${filename}"`)
+    await page.reload()
+    await expect(report).toBeVisible()
+    expect(submissions).toHaveLength(1)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  })
+}
+
+for (const requestPath of ['demo-qr/demo-loi-102-vietqr.png', 'api/v1/forensic/audit/stream']) {
+  test(`Switching to a Copilot chat cancels ${requestPath} for the Home sample`, async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 })
+    let release!: () => void
+    const wait = new Promise<void>(resolve => { release = resolve })
+    let submissions = 0
+    page.on('request', request => { if (request.url().endsWith('/forensic/audit/stream')) submissions++ })
+    await page.addInitScript(path => {
+      const originalFetch = window.fetch.bind(window)
+      window.fetch = (input, init) => {
+        const url = input instanceof Request ? input.url : String(input)
+        if (url.endsWith('/' + path)) init?.signal?.addEventListener('abort', () => {
+          document.documentElement.dataset.homeSampleAborted = path
+        }, { once: true })
+        return originalFetch(input, init)
+      }
+    }, requestPath)
+    await page.route('**/' + requestPath, async route => {
+      await wait
+      await route.abort().catch(() => undefined)
+    })
+    try {
+      await page.goto('/')
+      const started = page.waitForRequest('**/' + requestPath)
+      await page.getByRole('link', { name: 'Thử mẫu: Bẫy lỗi 102 (VietQR)' }).click()
+      await started
+      await expect(page).toHaveURL(/\/forensic$/)
+      await page.locator('summary').filter({ hasText: 'Lịch sử trò chuyện' }).click()
+      await page.getByRole('button', { name: 'Cuộc trò chuyện mới' }).click()
+      await expect(page.getByRole('heading', { name: 'Trò chuyện với FinCopilot' })).toBeVisible()
+      await expect(page.locator('html')).toHaveAttribute('data-home-sample-aborted', requestPath)
+      expect(submissions).toBe(requestPath.endsWith('/stream') ? 1 : 0)
+    } finally {
+      release()
+    }
+  })
+}
+
 test('Ảnh chân dung còn sau đăng nhập lại và có thể xóa', async ({ context, baseURL }) => {
   await context.addCookies([{ name: 'fincopilot_e2e_mode', value: 'phase-two', url: baseURL! }])
   const api = context.request

@@ -19,7 +19,7 @@ import { extractAuditEvidence, type ForensicExtractionObservation, type Upload }
 import { buildForensicDossier, buildNarrativeInput, completeNarrativePayment, deterministicNarrative, isGroundedForensicNarrative, mentionsCasePayment } from './forensic-narrative'
 import { evaluateHardRules } from './hard-rules.engine'
 import { findInstitution, type CatalogInstitution } from './data/trusted-institutions'
-import { buildContractXRay, classifyContractLender } from './contract-xray.engine'
+import { buildContractXRay, classifyContractLender, storedContractSchema } from './contract-xray.engine'
 import { maskedQrLink, maskForensicText } from './qr-evidence'
 import { threatIndicatorFilters } from './threat-indicator-lookup'
 import { classifyAuditComplexity, hasSuspiciousContext } from './complexity-router'
@@ -57,7 +57,8 @@ const reportExtras = ForensicAuditResponseSchema.pick({
   complexityTier: true, reasoningFindings: true, personalImpact: true, legalCitations: true,
 }).extend({
   qrMetadata: z.record(z.uuid(), ForensicQrMetadataSchema).optional(),
-  repaymentMethod: z.enum(['FLAT', 'DECLINING_EQUAL_PRINCIPAL', 'DECLINING_ANNUITY']).optional(),
+  repaymentMethod: storedContractSchema.shape.repaymentMethod,
+  quotedRateBasis: storedContractSchema.shape.quotedRateBasis,
   extractedContractTerms: ExtractedContractTermsSchema.optional(),
   contractLenderType: ContractLenderTypeSchema.optional(),
 })
@@ -383,7 +384,7 @@ export class ForensicService {
     const narrativeInput = buildNarrativeInput(dossier)
     const articleField = (value: string, limit: number) => redactArticlePii(value).slice(0, limit)
     const comparisonArticle = sourceArticle ? {
-      title: articleField(sourceArticle.title, 300), summaryText: cleanArticleSummary(sourceArticle.summaryText ?? ''),
+      title: articleField(sourceArticle.title, 300), summaryText: cleanArticleSummary(sourceArticle.summaryText ?? '', { maskNames: true }),
       sourceName: articleField(sourceArticle.sources[0]?.source.name ?? '', 200),
       sourceUrl: articleField(sourceArticle.sources[0]?.sourceUrl ?? '', 500),
     } : undefined
@@ -642,7 +643,7 @@ export class ForensicService {
 }
 
 function reportFields({
-  qrMetadata: _qrMetadata, repaymentMethod: _repaymentMethod,
+  qrMetadata: _qrMetadata, repaymentMethod: _repaymentMethod, quotedRateBasis: _quotedRateBasis,
   extractedContractTerms: _extractedContractTerms, contractLenderType: _contractLenderType, ...fields
 }: z.infer<typeof reportExtras>) {
   return fields

@@ -4,10 +4,12 @@ import { RadarSpotlightResponseSchema, handoffRoutes } from '@fincopilot/shared-
 import { useQuery } from '@tanstack/react-query'
 import { ArrowUpRight, MessageCircle } from 'lucide-react'
 import Link from 'next/link'
+import { useState } from 'react'
 import { apiClient } from '@/lib/api-client'
 import { FinCopilotMascot } from './FinCopilotMascot'
 
 export function FinCopilotSpotlight({ ready, userId }: { ready: boolean; userId?: string }) {
+  const [expanded, setExpanded] = useState(false)
   const spotlight = useQuery({
     queryKey: ['radar-spotlight', userId ?? 'guest'],
     enabled: ready,
@@ -20,8 +22,13 @@ export function FinCopilotSpotlight({ ready, userId }: { ready: boolean; userId?
     },
   })
   const data = spotlight.data
+  const stories = (data?.items ?? []).map((item, index) => ({ item, synthesis: data?.synthesis[index] }))
+  const first = stories[0]
+  const second = first && (stories.find(({ item }) => item.category !== first.item.category) ?? stories[1])
+  const preview = !first ? [] : second ? [first, second] : [first]
+  const remaining = stories.length - preview.length
 
-  return <aside className="fincopilot-spotlight" data-ready={Boolean(data)} aria-labelledby="fincopilot-spotlight-title">
+  return <aside className="fincopilot-spotlight" data-ready={Boolean(data)} data-expanded={expanded} aria-labelledby="fincopilot-spotlight-title">
     <div className="fincopilot-spotlight-mark">
       <FinCopilotMascot />
       {data && <span className="fincopilot-spotlight-mode">
@@ -37,25 +44,31 @@ export function FinCopilotSpotlight({ ready, userId }: { ready: boolean; userId?
       </div>}
       {data && <div className="fincopilot-spotlight-digest">
         <p className="fincopilot-spotlight-lead">{data.lead}</p>
-        {data.items.length > 0 && <ul className="fincopilot-spotlight-stories">
-          {data.items.map((item, index) => <li key={item.id}>
+        {stories.length > 0 && <ul className="fincopilot-spotlight-stories" id="fincopilot-spotlight-list">
+          {(expanded ? stories : preview).map(({ item, synthesis }) => <li key={item.id}>
             <Link href={item.href} prefetch={false}>
               <span className="fincopilot-spotlight-category" data-category={item.category}>
                 {item.category === 'SCAM' ? 'An toàn' : 'Tài chính'}
               </span>
-              <span>{item.title}</span>
+              <span className="fincopilot-spotlight-story-title">{item.title}</span>
               <ArrowUpRight size={14} aria-hidden="true" />
             </Link>
-            {data.synthesis[index] && data.synthesis[index] !== item.title && <p>{data.synthesis[index]}</p>}
+            {expanded && synthesis && synthesis !== item.title && <p>{synthesis}</p>}
           </li>)}
         </ul>}
         {data.mode === 'PERSONALIZED' && data.personalSummary && <p className="fincopilot-spotlight-personal">
           <Link href="/profile">Tài chính của tôi</Link><span>{data.personalSummary}</span>
         </p>}
       </div>}
-      <Link className="fincopilot-spotlight-ask" href={handoffRoutes.spotlightToForensic()}>
-        <MessageCircle size={16} aria-hidden="true" /> Hỏi FinCopilot về tin hôm nay
-      </Link>
+      <div className="fincopilot-spotlight-footer">
+        <Link className="fincopilot-spotlight-ask" href={handoffRoutes.spotlightToForensic()}>
+          <MessageCircle size={16} aria-hidden="true" /> Hỏi FinCopilot về tin hôm nay
+        </Link>
+        {remaining > 0 && <button type="button" className="fincopilot-spotlight-toggle" aria-expanded={expanded}
+          aria-controls="fincopilot-spotlight-list" onClick={() => setExpanded(value => !value)}>
+          {expanded ? 'Thu gọn' : `Xem thêm ${remaining} tin`}
+        </button>}
+      </div>
     </div>
   </aside>
 }

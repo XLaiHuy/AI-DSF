@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PrismaService } from '../../common/prisma.service'
 import type { RedisService } from '../../common/redis.service'
+import { radarSpotlightCacheKey } from '../../common/public-cache-keys'
 import type { PortfolioService } from '../profile-auth/portfolio.service'
 import type { ProactiveAlertsService } from './proactive-alerts.service'
 import { RadarSpotlightService } from './radar-spotlight.service'
@@ -158,9 +159,33 @@ describe('Radar Spotlight', () => {
       summaryText: 'Trần Minh An nhận được một cuộc gọi mạo danh. ' + 'Kẻ gian yêu cầu người nghe cung cấp mã xác thực. '.repeat(8) }])
     const result = await spotlight.publicDigest()
     const excerpt = result.synthesis[0]
-    expect(excerpt).not.toContain('Trần Minh An')
+    expect(excerpt).toContain('Trần Minh An')
     expect(excerpt.length).toBeLessThanOrEqual(170)
     expect(excerpt).toMatch(/…$/)
+  })
+
+  it('classifies a banking fraud headline and bypasses an old digest and redacted excerpts', async () => {
+    const { spotlight, db, cache } = fixture()
+    const headline = 'Hai chủ công ty lừa ngân hàng 12 tỷ đồng từ hợp đồng khống'
+    const neutralHeadline = 'Ngân hàng triển khai hợp đồng không cần chữ ký giấy'
+    await cache.setJson('fincopilot:radar:spotlight:v3', { response: { synthesis: ['[ĐÃ CHE]'] } }, 900)
+    db.marketArticle.findMany.mockResolvedValue([
+      { ...article(1, headline, 2, 'BANKING'), summaryText: '[ĐÃ CHE] bị truy tố.' },
+      { ...article(2, 'Ngân hàng công bố biểu phí mới', 2, 'BANKING'), summaryText: 'Chi tiết qua STK: 22223333.' },
+      article(3, neutralHeadline, 2, 'BANKING'),
+      article(4, 'Phát hiện hợp đồng khống trong bộ hồ sơ tín dụng', 9, 'BANKING'),
+    ])
+    const digest = await spotlight.publicDigest()
+    expect(digest.items.map(({ title, category }) => [title, category])).toEqual([
+      [headline, 'SCAM'], ['Ngân hàng công bố biểu phí mới', 'FINANCE'], [neutralHeadline, 'FINANCE'],
+      ['Phát hiện hợp đồng khống trong bộ hồ sơ tín dụng', 'SCAM'],
+    ])
+    expect(digest.synthesis).toEqual([
+      'Xem tình huống được ghi nhận và dấu hiệu cần lưu ý trong bài viết.', 'Mở bài viết để xem chi tiết thông tin được công bố.',
+      'Mở bài viết để xem chi tiết thông tin được công bố.', 'Xem tình huống được ghi nhận và dấu hiệu cần lưu ý trong bài viết.',
+    ])
+    expect(cache.getJson).toHaveBeenCalledWith(radarSpotlightCacheKey)
+    expect(cache.getJson).not.toHaveBeenCalledWith('fincopilot:radar:spotlight:v3')
   })
 
   it('uses structured rate memories and the legacy other-debt fallback without exposing private memory text', async () => {

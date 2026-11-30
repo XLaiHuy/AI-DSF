@@ -31,10 +31,15 @@ const LoanAmortizationChart = dynamic(() => import('@/components/charts/LoanAmor
 const LoanAprDtiChart = dynamic(() => import('@/components/charts/LoanAprDtiChart').then(module => module.LoanAprDtiChart), { ssr: false })
 
 type Handoff = ReturnType<typeof parseSurveyHandoff>
-const tabs = [
-  ['loan', 'Khảo sát vay'], ['invest', 'Đầu tư / tích lũy'], ['manual', 'Tự nhập so sánh'], ['refinance', 'Đổi khoản vay / Đảo nợ'],
-  ['goal', 'Lập kế hoạch mục tiêu'],
+const surveyGroups = [
+  { id: 'borrowing', label: 'Vay & Đảo nợ', modes: [
+    ['loan', 'Khảo sát vay'], ['refinance', 'Đổi khoản vay / Đảo nợ'], ['manual', 'Tự nhập so sánh'],
+  ] },
+  { id: 'wealth', label: 'Tích lũy & Mục tiêu', modes: [
+    ['invest', 'Đầu tư / tích lũy'], ['goal', 'Lập kế hoạch mục tiêu'],
+  ] },
 ] as const
+type SurveyGroup = typeof surveyGroups[number]['id']
 const manualPresets = [
   {
     label: 'So sánh Dư nợ giảm dần 14,5% vs Lãi phẳng 12% + phí 1 tr',
@@ -85,6 +90,10 @@ const hasHighApr = (value: string) => {
 export default function SurveyWorkspace({ handoff }: { handoff: Handoff }) {
   const { update } = useWorkspaceSession()
   const [tab, setTab] = useWorkspaceField('survey', 'tab')
+  const activeGroup = tab === 'invest' || tab === 'goal' ? surveyGroups[1] : surveyGroups[0]
+  const inactiveGroup = activeGroup.id === 'wealth' ? surveyGroups[0] : surveyGroups[1]
+  const [lastModes, setLastModes] = useWorkspaceField('survey', 'lastModes')
+  const groupButtons = useRef<Partial<Record<SurveyGroup, HTMLButtonElement | null>>>({})
   const [form, setForm] = useWorkspaceField('survey', 'form')
   const [category, setCategory] = useWorkspaceField('survey', 'category')
   const [loanUseCase, setLoanUseCase] = useWorkspaceField('survey', 'loanUseCase')
@@ -122,6 +131,10 @@ export default function SurveyWorkspace({ handoff }: { handoff: Handoff }) {
   const set = (key: keyof typeof form, value: string) => setForm((old) => ({ ...old, [key]: value }))
 
   useEffect(() => () => request.current?.abort(), [])
+
+  useEffect(() => {
+    if (!restoring && lastModes[activeGroup.id] !== tab) setLastModes({ ...lastModes, [activeGroup.id]: tab })
+  }, [activeGroup.id, lastModes, restoring, setLastModes, tab])
 
   useEffect(() => {
     const { mode, sessionId, auditId, articleId, amount, contribution, term, shockDelta } = handoff
@@ -326,10 +339,25 @@ export default function SurveyWorkspace({ handoff }: { handoff: Handoff }) {
     <header><h1 className="text-3xl font-bold tracking-tight sm:text-4xl">Mình cùng tìm phương án phù hợp nhé</h1></header>
     <div className="grid min-w-0 gap-6 lg:grid-cols-[minmax(0,1fr)_18rem]">
       <div className="min-w-0 space-y-4">
-        <div role="group" aria-label="Chế độ khảo sát" className="grid grid-cols-2 rounded-xl border border-border bg-card p-1 sm:grid-cols-5">
-          {tabs.map(([id, label]) => <button type="button" key={id} aria-pressed={tab === id}
+        <div role="tablist" aria-label="Nhóm công cụ tính toán" className="grid grid-cols-2 gap-1 rounded-xl border border-border bg-card p-1">
+          {surveyGroups.map(({ id, label }) => <button type="button" key={id} role="tab" id={`survey-tab-${id}`}
+            aria-selected={activeGroup.id === id} aria-controls={`survey-panel-${id}`} tabIndex={activeGroup.id === id ? 0 : -1}
+            ref={button => { groupButtons.current[id] = button }} disabled={restoring} onClick={() => changeTab(lastModes[id])}
+            onKeyDown={event => {
+              if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+              event.preventDefault()
+              const next = id === 'borrowing' ? 'wealth' : 'borrowing'
+              changeTab(lastModes[next])
+              groupButtons.current[next]?.focus()
+            }}
+            className={`min-h-11 rounded-lg px-2 py-2 text-sm font-semibold ${activeGroup.id === id ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted'}`}>{label}</button>)}
+        </div>
+        <div role="tabpanel" id={`survey-panel-${inactiveGroup.id}`} aria-labelledby={`survey-tab-${inactiveGroup.id}`} hidden />
+        <div role="tabpanel" id={`survey-panel-${activeGroup.id}`} aria-labelledby={`survey-tab-${activeGroup.id}`} className="min-w-0 space-y-4">
+        <div role="group" aria-label="Chế độ khảo sát" className="flex gap-1 rounded-xl border border-border bg-card p-1 sm:gap-2">
+          {activeGroup.modes.map(([id, label]) => <button type="button" key={id} aria-pressed={tab === id}
             disabled={restoring} onClick={() => changeTab(id)}
-            className={`rounded-lg px-2 py-3 text-sm font-semibold ${tab === id ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted'}`}>{label}</button>)}
+            className={`min-h-11 min-w-0 flex-1 rounded-lg px-1 py-1.5 text-xs font-semibold sm:px-2 sm:text-sm sm:whitespace-nowrap ${tab === id ? 'bg-primary/10 text-primary' : 'text-muted-foreground hover:bg-muted'}`}>{label}</button>)}
         </div>
         {restoring ? <p role="status" className="min-h-48 text-sm text-muted-foreground">Đang mở lại phiên khảo sát…</p>
           : tab === 'refinance' ? <RefinanceWorkspace
@@ -337,7 +365,7 @@ export default function SurveyWorkspace({ handoff }: { handoff: Handoff }) {
           : tab === 'goal' ? <LifeGoalWorkspace />
           : <form onSubmit={submit}>
           <fieldset className="min-w-0 space-y-4">
-          <legend className="sr-only">{tabs.find(([id]) => id === tab)?.[1]}</legend>
+          <legend className="sr-only">{activeGroup.modes.find(([id]) => id === tab)?.[1]}</legend>
           {tab === 'loan' && <>
             {(form.shock !== '0' || source.sourceArticleId) && <p role="status" className="rounded-xl border border-border bg-accent/50 p-4 text-sm">
               Đã nhận cú sốc lãi suất từ Radar{form.shock !== '0' && <> · <strong>{form.shock} điểm phần trăm</strong></>}
@@ -449,6 +477,7 @@ export default function SurveyWorkspace({ handoff }: { handoff: Handoff }) {
         {result?.data.meta?.savedToHistory === false && <p role="status" className="text-sm text-muted-foreground">Kết quả chưa lưu được vào lịch sử.</p>}
         {result?.tab === 'loan' && result.data.meta?.catalogMatchNote && <p className="text-sm text-muted-foreground">{result.data.meta.catalogMatchNote}</p>}
         {result && <Results key={result.data.sessionId} result={result} investmentFilter={investmentFilter} />}
+        </div>
       </div>
       <aside className="min-w-0 self-start lg:sticky lg:top-4" aria-label="Hướng dẫn đọc phương án">
         <section className="survey-reading-guide">

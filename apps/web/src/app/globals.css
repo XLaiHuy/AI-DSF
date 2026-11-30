@@ -18,6 +18,9 @@
 
 :root {
   color-scheme: light;
+  --font-sans: 'Be Vietnam Pro';
+  --font-mono: 'JetBrains Mono';
+  --font-editorial: 'Newsreader Variable';
   --background: #faf9f7;
   --foreground: #111418;
   --card: #ffffff;

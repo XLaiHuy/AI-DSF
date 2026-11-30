@@ -443,10 +443,18 @@ function RadarWorkspace() {
       <section ref={feed} className="desk-feed" aria-label="Tin tức và cảnh báo">
         <header className="desk-banner desk-quick-check"><span className="desk-icon"><ScanLine size={24} /></span>
           <div className="desk-banner-copy"><h1>Kiểm tra trước khi chuyển tiền</h1><p>Nhập nội dung đáng ngờ để chuyển sang Giám định.</p></div>
-          <form onSubmit={(event) => { event.preventDefault(); if (quickCheck.trim()) router.push(handoffRoutes.homeQuickForensic({ prefillText: quickCheck.trim() })) }}>
-            <input aria-label="Nội dung cần giám định" value={quickCheck} maxLength={2000} onChange={(event) => setQuickCheck(event.target.value)} placeholder="Tên tổ chức, lời mời vay hoặc tin nhắn…" required />
-            <button type="submit">Giám định <ArrowUpRight size={14} /></button>
-          </form></header>
+          <div className="desk-quick-check-actions">
+            <form onSubmit={(event) => { event.preventDefault(); if (quickCheck.trim()) router.push(handoffRoutes.homeQuickForensic({ prefillText: quickCheck.trim() })) }}>
+              <input aria-label="Nội dung cần giám định" value={quickCheck} maxLength={2000} onChange={(event) => setQuickCheck(event.target.value)} placeholder="Tên tổ chức, lời mời vay hoặc tin nhắn…" required />
+              <button type="submit">Giám định <ArrowUpRight size={14} /></button>
+            </form>
+            {pathname === '/' && tab === 'articles' && <ul className="desk-quick-samples" aria-label="Thử mẫu giám định">
+              <li><Link href="/forensic?sample=loi-102">Thử mẫu: Bẫy lỗi 102 (VietQR)</Link></li>
+              <li><Link href="/forensic?sample=lai-phang">Thử mẫu: Hợp đồng lãi phẳng</Link></li>
+              <li><Link href="/forensic?sample=usdt-trc20">Thử mẫu: Ví USDT lừa đảo</Link></li>
+            </ul>}
+          </div>
+        </header>
         {pathname === '/' && tab === 'articles' && readRadarTab(searchParams) === 'articles' &&
           <FinCopilotSpotlight ready={!session.isPending} userId={session.data?.kind === 'user' ? session.data.user.id : undefined} />}
         <div className="desk-tools"><div className="desk-actions">

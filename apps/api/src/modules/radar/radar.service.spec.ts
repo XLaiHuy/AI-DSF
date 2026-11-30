@@ -5,7 +5,7 @@ import type { Job } from 'bullmq'
 import type { PrismaService } from '../../common/prisma.service'
 import * as threatSafety from '../admin/threat-safety'
 import { fetchPublicImage } from '../admin/threat-safety'
-import { cleanArticleSummary, extractArticleMetaSummary, looksEnglishAnalysis } from './radar-article-insight'
+import { cleanArticleSummary, extractArticleMetaSummary, looksEnglishAnalysis, redactArticlePii } from './radar-article-insight'
 import { articleImageUrl, categoriesFor, dateOnly, extractOgImageUrl, parseFeed, RadarService } from './radar.service'
 
 describe('Radar analysis reuse and ingestion limits', () => {
@@ -149,8 +149,11 @@ describe('Radar analysis reuse and ingestion limits', () => {
   })
 
   it('removes person names and labeled home addresses without losing financial amounts', () => {
-    expect(cleanArticleSummary('Trần Minh An bị yêu cầu nộp 2,5 triệu đồng. Địa chỉ cư trú: 8 đường Mẫu, phường Ví Dụ.'))
-      .toBe('[ĐÃ CHE] bị yêu cầu nộp 2,5 triệu đồng. Địa chỉ cư trú: [ĐÃ CHE].')
+    const source = 'Trần Minh An bị yêu cầu nộp 2,5 triệu đồng. Địa chỉ cư trú: 8 đường Mẫu, phường Ví Dụ.'
+    expect(cleanArticleSummary(source)).toBe('Trần Minh An bị yêu cầu nộp 2,5 triệu đồng. Địa chỉ cư trú: [ĐÃ CHE].')
+    expect(redactArticlePii(source)).toBe('[ĐÃ CHE] bị yêu cầu nộp 2,5 triệu đồng. Địa chỉ cư trú: [ĐÃ CHE].')
+    expect(cleanArticleSummary('Gọi 0912345678. Email safe@example.test. CCCD: 012345678901. STK: 22223333. Thẻ 4555 1234 5678 9012.'))
+      .toBe('Gọi [ĐÃ CHE]. Email [ĐÃ CHE]. CCCD: [ĐÃ CHE]. STK: [ĐÃ CHE]. Thẻ [ĐÃ CHE].')
   })
 
   it('detects English prose embedded in an otherwise Vietnamese analysis without false positives on Vietnamese accents or homographs', () => {
