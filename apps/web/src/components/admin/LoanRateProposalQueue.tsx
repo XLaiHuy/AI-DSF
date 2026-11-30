@@ -12,9 +12,11 @@ import { adminClient, adminField, type AdminCredentials } from './admin-client'
 const statuses = { PENDING_REVIEW: 'Chờ duyệt', APPROVED: 'Đã duyệt', REJECTED: 'Đã loại' }
 const units = { YEAR: '/năm', MONTH: '/tháng', UNKNOWN: ' (chưa rõ kỳ tính)' }
 const methods = { REDUCING_BALANCE: 'Trả góp đều', DECLINING_PRINCIPAL: 'Gốc trả đều', FLAT_RATE: 'Lãi trên dư nợ ban đầu' }
-const extractedFile = z.object({ proposals: z.array(LoanRateProposalInputSchema).min(1).max(1000) })
+const extractedFile = z.object({ crawledAt: z.iso.datetime().optional(), proposals: z.array(LoanRateProposalInputSchema).min(1).max(1000) })
 const endpoint = '/loan-rate-proposals'
-type ReviewDecision = { id: string; decision: 'REJECTED' } | { id: string; decision: 'APPROVED'; targetProductId: string }
+type ReviewDecision = { id: string; decision: 'REJECTED' } | {
+  id: string; decision: 'APPROVED'; targetProductId: string; observedAt?: string
+}
 
 export function LoanRateProposalQueue({ credentials }: { credentials: AdminCredentials }) {
   const client = adminClient(credentials)
@@ -26,7 +28,7 @@ export function LoanRateProposalQueue({ credentials }: { credentials: AdminCrede
     queryFn: () => client.get(`${endpoint}?status=${status}`, LoanRateProposalListSchema) })
   const review = useMutation({ mutationFn: (review: ReviewDecision) =>
     client.patch(`${endpoint}/${review.id}`, {
-      status: review.decision, ...(review.decision === 'APPROVED' && { targetProductId: review.targetProductId }),
+      status: review.decision, ...(review.decision === 'APPROVED' && { targetProductId: review.targetProductId, observedAt: review.observedAt }),
     }, LoanRateProposalSchema), onSuccess: refresh })
   const upload = useMutation({ mutationFn: async (file: File) => {
     if (file.size > 2_000_000) throw new Error('Tệp vượt quá 2 MB.')
@@ -34,7 +36,8 @@ export function LoanRateProposalQueue({ credentials }: { credentials: AdminCrede
     let accepted = 0
     let duplicates = 0
     for (let index = 0; index < parsed.proposals.length; index += 100) {
-      const result = await client.post(endpoint, { proposals: parsed.proposals.slice(index, index + 100) }, LoanRateProposalImportResultSchema)
+      const proposals = parsed.proposals.slice(index, index + 100).map(item => ({ ...item, observedAt: item.observedAt ?? parsed.crawledAt }))
+      const result = await client.post(endpoint, { proposals }, LoanRateProposalImportResultSchema)
       accepted += result.accepted
       duplicates += result.duplicates
     }
@@ -80,9 +83,12 @@ export function LoanRateProposalQueue({ credentials }: { credentials: AdminCrede
       </details>
       {item.status !== 'REJECTED' && !item.targetProductId && <form className="min-w-0 space-y-2" onSubmit={event => {
         event.preventDefault()
-        const targetProductId = new FormData(event.currentTarget).get('target')
+        const values = new FormData(event.currentTarget)
+        const targetProductId = values.get('target')
+        const observedDate = values.get('observedDate')
         if (typeof targetProductId === 'string' && targetProductId) {
-          review.mutate({ id: item.id, decision: 'APPROVED', targetProductId })
+          const observedAt = typeof observedDate === 'string' && observedDate ? new Date(observedDate).toISOString() : undefined
+          review.mutate({ id: item.id, decision: 'APPROVED', targetProductId, observedAt })
         }
       }}>
         {!item.anomalyFlagsJson.length && (item.targetProducts?.length ? <label className="grid min-w-0 gap-1">
@@ -92,7 +98,11 @@ export function LoanRateProposalQueue({ credentials }: { credentials: AdminCrede
             <option value="" disabled>Chọn gói vay</option>
             {item.targetProducts.map(product => <option key={product.id} value={product.id}>{product.productName}</option>)}
           </select>
-        </label> : <p className="text-muted-foreground">Bên cho vay chưa có gói đang hoạt động để áp dụng.</p>)}
+        </label> : <p className="text-muted-foreground">Chưa có gói đang hoạt động phù hợp với bằng chứng này.</p>)}
+        {!item.observedAt && !item.anomalyFlagsJson.length && Boolean(item.targetProducts?.length) && <label className="grid min-w-0 gap-1">
+          Ngày thu thập lãi suất
+          <input type="date" name="observedDate" className={adminField} required disabled={review.isPending} />
+        </label>}
         <div className="flex flex-wrap gap-2">
           <Button type="submit" size="sm" disabled={review.isPending || Boolean(item.anomalyFlagsJson.length) || !item.targetProducts?.length}>Duyệt và cập nhật gói vay</Button>
           {item.status === 'PENDING_REVIEW' && <Button type="button" size="sm" variant="outline" disabled={review.isPending}

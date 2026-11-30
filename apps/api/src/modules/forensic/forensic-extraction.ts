@@ -165,8 +165,7 @@ export async function extractAuditEvidence(
       const first = candidates[0]
       return first && candidates.every(([value]) => value === first[0]) ? [[field, first[1]]] : []
     })))
-    const sourceParties = contractSources.flatMap(findContractLenderParty)
-    const contractParties = new Map((sourceParties.length || !transcript ? sourceParties : findContractLenderParty(safeTranscript))
+    const contractParties = new Map([...contractSources.flatMap(findContractLenderParty), ...(transcript ? findContractLenderParty(safeTranscript) : [])]
       .map(name => [normalizeContractText(name), name]))
     const [contractParty] = contractParties.size === 1 ? contractParties.values() : []
     const visualSchedule = facts && groundVisualSchedule(facts, supportsQuote)

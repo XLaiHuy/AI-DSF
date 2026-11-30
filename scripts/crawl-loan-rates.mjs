@@ -35,7 +35,7 @@ function evidence(text, page, source) {
   const url = new URL(page.url)
   const existing = products.find(product => product.institutionCode === source.institutionCode &&
     sourceAllowed(product.sourceUrl, url) && new URL(product.sourceUrl).pathname === url.pathname)
-  return candidates.map(proposal => ({ ...proposal, diffSummaryJson: [...proposal.diffSummaryJson, ...(existing ? [
+  return candidates.map(proposal => ({ ...proposal, observedAt: crawledAt, diffSummaryJson: [...proposal.diffSummaryJson, ...(existing ? [
     `Danh mục hiện có ${existing.nominalRateMin}–${existing.nominalRateMax}%/năm.`,
     `Bằng chứng mới ${proposal.rateRange.minPct}–${proposal.rateRange.maxPct}%${proposal.rateUnit === 'YEAR' ? '/năm' : proposal.rateUnit === 'MONTH' ? '/tháng' : ', chưa rõ kỳ tính'}.`,
   ] : ['Chưa ghép được trích dẫn với một gói trong danh mục.'])] }))

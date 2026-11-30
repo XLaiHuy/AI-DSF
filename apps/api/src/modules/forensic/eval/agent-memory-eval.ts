@@ -27,6 +27,7 @@ function memoryFixture() {
   const rows = new Map<string, Row>()
   let sequence = 0
   const enabled = new Map<string, boolean>()
+  const revisions = new Map<string, number>()
   type Filter = { userId: string; id?: string | { in: string[] } }
   const select = ({ where, take, skip = 0 }: { where: Filter; take?: number; skip?: number }) => {
     const wanted = where.id
@@ -38,6 +39,10 @@ function memoryFixture() {
   const db = {
     $transaction: <T,>(operation: (tx: unknown) => T): T => operation(db),
     $executeRaw: () => 1,
+    user: {
+      findUnique: ({ where }: { where: { id: string } }) => ({ copilotMemoryRevision: revisions.get(where.id) ?? 0 }),
+      update: ({ where }: { where: { id: string } }) => revisions.set(where.id, (revisions.get(where.id) ?? 0) + 1),
+    },
     financialProfile: {
       findUnique: ({ where }: { where: { userId: string } }) => ({ memoryEnabled: enabled.get(where.userId) }),
       upsert: ({ where, update }: { where: { userId: string }; update: { memoryEnabled: boolean } }) => enabled.set(where.userId, update.memoryEnabled),

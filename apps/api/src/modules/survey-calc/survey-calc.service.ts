@@ -18,7 +18,7 @@ import { RedisService } from '../../common/redis.service'
 import { AiGatewayService } from '../ai-gateway/ai-gateway.service'
 import { normalizeVietnamese } from '../forensic/data/trusted-institutions'
 import { manualContractHandoff, storedContractSchema } from '../forensic/contract-xray.engine'
-import { catalogEarlySettlementFeeTiers, classifyProductFreshness, compareCatalogQuality, redemptionFeeTiers, syncProductCatalog } from './product-catalog'
+import { activeCatalogRates, catalogEarlySettlementFeeTiers, classifyProductFreshness, compareCatalogQuality, redemptionFeeTiers, syncProductCatalog } from './product-catalog'
 import { PortfolioService } from '../profile-auth/portfolio.service'
 import { isGroundedSurveyExplanation } from './survey-grounding'
 
@@ -159,7 +159,7 @@ export class SurveyCalcService {
     try {
       return await syncProductCatalog(this.prisma)
     } finally {
-      await this.redis?.del(homeMarketCacheKey)
+      await this.redis?.invalidateVersionedJson(homeMarketCacheKey)
     }
   }
 
@@ -170,14 +170,12 @@ export class SurveyCalcService {
     const purpose = LoanUseCase.safeParse(selection.loanUseCase).data
     const compatible = purpose && compatibleCatalogUseCases[purpose]
     const base = {
-      isActive: true, ...selection, ...(compatible && { loanUseCase: { in: [...compatible] } }), calcMethod,
+      ...activeCatalogRates(), ...selection, ...(compatible && { loanUseCase: { in: [...compatible] } }), calcMethod,
       institution: { trustStatus: 'LICENSED', ...(input.bankOnly ? { licenseIssuer: 'NHNN', institutionType: 'BANK' } : {}),
         ...(input.institutionCodes?.length || input.excludedInstitutionCodes?.length ? { code: {
           ...(input.institutionCodes?.length ? { in: [...input.institutionCodes] } : {}),
           ...(input.excludedInstitutionCodes?.length ? { notIn: [...input.excludedInstitutionCodes] } : {}),
         } } : {}) },
-      effectiveDate: { lte: new Date() },
-      OR: [{ rateValidUntil: null }, { rateValidUntil: { gte: new Date() } }],
       dataProvenance: { in: input.enableWebFallback === false ? ['CATALOG_VERIFIED'] : [...DataProvenance.options] },
     } satisfies Prisma.FinancialProductWhereInput
     try {
@@ -567,6 +565,11 @@ export class SurveyCalcService {
     const referenceApr = math?.effectiveAprPct ?? row.effectiveAprPct?.toFixed() ?? null
     const principal = row.principalNominalVnd?.toFixed(0) ?? (math ? new D(math.principalNominalVnd).toFixed(0) : undefined)
     const flat = values.calcMethod === 'FLAT_RATE' || (quotedRate != null && math?.scheduleType === 'FIXED_FLAT')
+    const extracted = stored?.extractedContractTerms
+    const promoMonths = extracted?.promoMonths?.value
+    const postPromoRate = extracted?.floatingRatePct?.value
+    const requiresCurrentTerms = Boolean(promoMonths || postPromoRate || extracted?.uncappedFloatingQuote ||
+      (math?.phaseBreakdown?.length ?? 0) > 1)
     const handoff = SurveyRefinanceHandoffSchema.safeParse({
       remainingPrincipalVnd: principal, remainingTermMonths: math?.termMonths ?? undefined,
       currentAnnualRatePct: values.annualRatePct ?? referenceApr ?? undefined,
@@ -574,10 +577,12 @@ export class SurveyCalcService {
       currentFlatInterestBaseVnd: flat ? principal : undefined,
       currentInterestBasis: values.interestBasis,
       currentMonthlyFeeVnd: values.monthlyFeeVnd ?? phase?.recurringFeeVnd ?? '0',
+      currentLaterRate: promoMonths && postPromoRate != null ? { afterMonths: promoMonths, annualRatePct: postPromoRate } : undefined,
       earlySettlementFeePct: values.earlySettlementFeePct, productCategory: 'UNSECURED_LOAN',
       earlySettlementFeeTiers: values.earlySettlementFeeTiers,
       sourceAuditId: id, claimedEntityName: row.claimedEntityName,
-      referenceAprPct: referenceApr, rateIsEstimate: values.annualRatePct === undefined || (!flat && !stored?.repaymentMethod),
+      referenceAprPct: referenceApr, rateIsEstimate: requiresCurrentTerms || values.annualRatePct === undefined || (!flat && !stored?.repaymentMethod),
+      ...(requiresCurrentTerms && { requiresCurrentTerms: true }),
       missingFields,
     })
     if (!handoff.success) throw new UnprocessableEntityException('Điều khoản trong báo cáo nằm ngoài phạm vi so sánh.')
@@ -587,12 +592,17 @@ export class SurveyCalcService {
   async refinance(input: SurveyRefinanceRequest, session: SessionContext): Promise<SurveyRefinanceResponse> {
     const { sourceAuditId, ...overrides } = input
     const source = sourceAuditId ? await this.refinanceFromAudit(sourceAuditId, session) : null
+    if (source?.requiresCurrentTerms && [overrides.remainingPrincipalVnd, overrides.remainingTermMonths,
+      overrides.currentAnnualRatePct, overrides.earlySettlementFeePct].some(value => value == null)) {
+      invalid('Nhập dư nợ, thời hạn còn lại, lãi suất hiện tại và phí tất toán trước khi so sánh.')
+    }
     if (source?.earlySettlementFeeTiers && overrides.earlySettlementFeePct == null) {
       invalid('Chọn mức phí trả trước hạn đang áp dụng theo biểu phí của hợp đồng.')
     }
     const terms = SurveyRefinanceTermsSchema.safeParse({
       ...Object.fromEntries(Object.keys(SurveyRefinanceTermsSchema.shape).map((key) => [key, source?.[key as keyof typeof overrides]])),
       ...(source && { earlySettlementFeePct: source.earlySettlementFeePct ?? '0' }),
+      ...(source?.requiresCurrentTerms && { currentLaterRate: undefined }),
       ...overrides,
     })
     if (!terms.success && source) throw new UnprocessableEntityException('Báo cáo chưa có đủ số tiền, kỳ hạn và lãi suất để so sánh.')
@@ -604,7 +614,7 @@ export class SurveyCalcService {
     if (flatBase && new D(flatBase).lt(terms.data.remainingPrincipalVnd)) invalid('Số tiền vay ban đầu phải bằng hoặc lớn hơn phần gốc còn nợ.')
     const currentContract: SurveyRefinanceContract = {
       ...terms.data, currentFlatInterestBaseVnd: flatBase, sourceAuditId, claimedEntityName: source?.claimedEntityName ?? null,
-      referenceAprPct: source?.referenceAprPct ?? null, rateIsEstimate: Boolean(source?.rateIsEstimate
+      referenceAprPct: source?.referenceAprPct ?? null, rateIsEstimate: Boolean(source?.rateIsEstimate && !source.requiresCurrentTerms
         && source.currentAnnualRatePct && new D(source.currentAnnualRatePct).eq(terms.data.currentAnnualRatePct)),
       missingFields: source?.missingFields,
     }

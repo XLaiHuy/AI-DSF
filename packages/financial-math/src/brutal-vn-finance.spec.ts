@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
+import Decimal from 'decimal.js'
 import {
-  amortizeLoan, assessDti, planTwoStageLifeGoal, resolveEarlySettlementFeePct, resolvePrepaymentFeeVnd,
+  amortizeLoan, assessDti, effectiveLoanApr, planTwoStageLifeGoal, resolveEarlySettlementFeePct, resolvePrepaymentFeeVnd,
   simulateDebtPayoffStrategies, simulateEarlySettlement, simulateRefinanceBreakEven, type LifeGoalPlanInput, type PortfolioLoan,
 } from './index'
 
@@ -40,6 +41,18 @@ describe('Vietnamese retail finance audit cases', () => {
     expect(result.schedule[0]).toMatchObject({ paymentDate, interestDays: days, interestVnd, remainingBalanceVnd: '0' })
   })
 
+  it('reconciles net proceeds when a large fee is followed by a one-day first payment', () => {
+    const result = amortizeLoan('1000000', '0', 2, 'DECLINING_PRINCIPAL', {
+      interestBasis: 'ACTUAL_365', disbursementDate: '2024-01-01', firstPaymentDate: '2024-01-02',
+    })
+    const apr = new Decimal(effectiveLoanApr('400000', result.schedule)).div(100).add(1)
+    const presentValue = result.schedule.reduce((value, row) => {
+      const days = (Date.parse(row.paymentDate!) - Date.parse('2024-01-01')) / 86400000
+      return value.add(new Decimal(row.paymentVnd).div(apr.pow(new Decimal(days).div(365))))
+    }, new Decimal(0))
+    expect(presentValue.toDecimalPlaces(2).toFixed(2)).toBe('400000.00')
+  })
+
   it.each([
     [10, 2, '3'], [10, 3, '1'], [34, 2, '1'], [34, 3, '0.5'],
   ])('selects the fee after %i elapsed months plus %i payments', (elapsed, offset, expected) => {
@@ -67,6 +80,15 @@ describe('Vietnamese retail finance audit cases', () => {
     const result = simulateDebtPayoffStrategies([{ ...loan, earlySettlementFeePct: '1' }], '4040000')
     expect(result.baseline.totalInterestVnd).toBe('180000')
     expect(result.avalanche).toMatchObject({ months: 2, totalFeesVnd: '40000', totalInterestVnd: '140000', totalPaidVnd: '12180000' })
+  })
+
+  it('waives the minimum charge during an explicitly fee-free prepayment tier', () => {
+    const result = simulateDebtPayoffStrategies([{
+      ...loan, earlySettlementFeePct: '1', minPrepaymentFeeVnd: '200000',
+      earlySettlementFeeTiers: [{ throughMonths: 12, ratePct: '0' }],
+    }], '6200000')
+    expect(result.avalanche).toMatchObject({ months: 1, totalFeesVnd: '0', totalInterestVnd: '120000' })
+    expect(result.snowball).toMatchObject({ months: 1, totalFeesVnd: '0', totalInterestVnd: '120000' })
   })
 
   it('preserves the flat interest base after part of the original loan was repaid', () => {

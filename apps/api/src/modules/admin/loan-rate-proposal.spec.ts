@@ -11,6 +11,7 @@ const current = {
   sourceUrl: 'https://bidv.com.vn/test', rateUnit: 'MONTH', rateRange: { minPct: '0.7', maxPct: '0.8' },
   anomalyFlagsJson: [], feeMentionsJson: [], diffSummaryJson: [], detectedCalcMethod: 'DECLINING_PRINCIPAL',
   detectedInterestBasis: 'ACTUAL_365', reviewedAt: null, targetProductId: null, createdAt: new Date('2026-11-28T17:00:00Z'),
+  observedAt: new Date('2026-11-27T11:00:00Z'),
 }
 
 function fixture() {
@@ -29,7 +30,7 @@ function fixture() {
       return result
     }),
   }
-  const redis = { del: vi.fn(async () => { events.push('invalidate') }) }
+  const redis = { invalidateVersionedJson: vi.fn(async () => { events.push('invalidate') }) }
   const service = new LoanRateProposalService(prisma as unknown as PrismaService, redis as unknown as RedisService)
   return { service, financialProduct, proposal, prisma, redis, events }
 }
@@ -42,9 +43,9 @@ describe('Loan rate proposal approval', () => {
     expect(financialProduct.updateMany).toHaveBeenCalledWith({
       where: expect.objectContaining({ id: productId, isActive: true, institution: expect.objectContaining({ code: 'BIDV' }) }),
       data: expect.objectContaining({ nominalRateMin: '8.4', nominalRateMax: '9.6', sourceUrl: current.sourceUrl,
-        effectiveDate: new Date('2026-11-28'), calcMethod: 'DECLINING_PRINCIPAL', interestBasis: 'ACTUAL_365' }),
+        effectiveDate: new Date('2026-11-27'), calcMethod: 'DECLINING_PRINCIPAL', interestBasis: 'ACTUAL_365' }),
     })
-    expect(redis.del).toHaveBeenCalledWith(homeMarketCacheKey)
+    expect(redis.invalidateVersionedJson).toHaveBeenCalledWith(homeMarketCacheKey)
     expect(events).toEqual(['update', 'commit', 'invalidate'])
   })
 
@@ -52,7 +53,7 @@ describe('Loan rate proposal approval', () => {
     const { service, financialProduct, redis, events } = fixture()
     financialProduct.updateMany.mockResolvedValue({ count: 0 })
     await expect(service.review(id, 'APPROVED', productId)).rejects.toMatchObject({ status: 400 })
-    expect(redis.del).not.toHaveBeenCalled()
+    expect(redis.invalidateVersionedJson).not.toHaveBeenCalled()
     expect(events).not.toContain('commit')
   })
 
@@ -69,4 +70,12 @@ describe('Loan rate proposal approval', () => {
     await expect(service.review(id, 'APPROVED', productId)).rejects.toMatchObject({ status: 400 })
     expect(financialProduct.updateMany).not.toHaveBeenCalled()
   })
+
+  it.each(['Lãi suất tiền gửi tiết kiệm 5%/năm', 'Lãi suất ưu đãi 5%/năm trong 3 tháng đầu', 'Lãi suất tham chiếu cho vay 5%/năm'])
+    ('blocks a partial or non-loan interest rate even when submitted without flags: %s', async evidenceQuote => {
+      const { service, proposal, financialProduct } = fixture()
+      proposal.findUnique.mockResolvedValue({ ...current, evidenceQuote })
+      await expect(service.review(id, 'APPROVED', productId)).rejects.toMatchObject({ status: 400 })
+      expect(financialProduct.updateMany).not.toHaveBeenCalled()
+    })
 })

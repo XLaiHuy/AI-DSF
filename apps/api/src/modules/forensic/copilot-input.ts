@@ -96,7 +96,8 @@ export function segmentClausesByIntent(raw: string, domain?: SurveyDomain) {
     const previous = clauses.at(-1)
     const detected = copilotIntent(piece)
     // A quoted current rate belongs with the preceding loan, not with market news.
-    const intent = previous && detected === 'RADAR' && /^[\s]*(?:lãi|lai)(?: suất| suat)?\s/iu.test(piece) ? undefined : detected
+    const quotedRate = /^lai(?: suat)? hien tai \d/u.test(normalizeVietnamese(piece))
+    const intent = previous && detected === 'RADAR' && quotedRate ? undefined : detected
     if (previous && (!previous.intent || !intent || intent === previous.intent)) {
       previous.text += `, ${piece}`
       previous.intent ??= intent

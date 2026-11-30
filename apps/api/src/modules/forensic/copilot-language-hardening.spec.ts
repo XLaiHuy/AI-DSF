@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { maskPii } from '../../common/pii-masker'
 import { proposeCopilotAction } from './copilot-actions'
-import { copilotAmounts, copilotBankCodes } from './copilot-input'
+import { copilotAmounts, copilotBankCodes, segmentClausesByIntent } from './copilot-input'
 import { extractUserMemories } from './user-memory.service'
 import { normalizeColloquialMoney } from './vn-colloquial-money'
 
@@ -31,6 +31,18 @@ describe('Vietnamese financial language and privacy', () => {
     expect(copilotBankCodes('không vay ACB, muốn vay VPBank')).toEqual({ includeBanks: ['VPB'], excludeBanks: ['ACB'] })
   })
 
+  it.each([
+    'Cập nhật hồ sơ, không thích lãi thả nổi và không phải lương 45tr',
+    'Cập nhật hồ sơ, tôi không muốn gửi tiết kiệm 100 triệu',
+  ])('does not propose a profile value denied in %s', message => {
+    expect(proposeCopilotAction(message)).toBeUndefined()
+  })
+
+  it('keeps a market-rate question after a savings request', () => {
+    expect(segmentClausesByIntent('Gửi tiết kiệm 500tr 12 tháng và lãi suất mới nhất là bao nhiêu?').map(clause => clause.intent))
+      .toEqual(['SAVINGS', 'RADAR'])
+  })
+
   it.each(['VCB', 'BIDV', 'CTG', 'TCB', 'MBB', 'ACB', 'VIB', 'VPB', 'TPB', 'Sacombank', 'Agribank',
     'HDBank', 'OCB', 'MSB', 'SHB', 'Eximbank', 'LPBank', 'SeABank'])('masks an eight-digit account following %s', bank => {
     expect(maskPii(bank + ' 78294651', true)).toBe(bank + ' [ĐÃ CHE]')
@@ -45,4 +57,15 @@ describe('Vietnamese financial language and privacy', () => {
     ('preserves a labelled currency amount %s', value => {
       expect(maskPii(value, true)).toBe(value)
     })
+
+  it.each([
+    ['012345678901 đã xác nhận', '012345678901'],
+    ['BIDV 78294651 đang hoạt động', '78294651'],
+    ['Điện thoại: (+84) 912 345 678', '(+84) 912 345 678'],
+    ['Điện thoại: (024) 1234 5678', '(024) 1234 5678'],
+    ['CCCD ０１２３４５６７８９０１', '０１２３４５６７８９０１'],
+  ])('masks personal data in %s', (message, identifier) => {
+    expect(maskPii(message)).not.toContain(identifier)
+    expect(maskPii(message, true)).toContain('[ĐÃ CHE]')
+  })
 })

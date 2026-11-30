@@ -6,6 +6,7 @@ type Evidence<T> = { value: T; evidenceQuote: string }
 const fold = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/đ/g, 'd')
 const maximumQuote = 1200
 const feeHeading = /\bphi\s+(?:tat toan(?: truoc han)?|tra no truoc han)\b/u
+const unsupportedFeeBasis = /\b(?:goc ban dau|khoan vay ban dau|so tien vay ban dau|tong (?:so tien|du no))\b/u
 const annualUnit = /^(?:\s*\/\s*|\s*(?:moi |mot |theo ))nam\b/u
 const monthlyUnit = /^(?:\s*\/\s*|\s*(?:moi |mot |theo ))thang\b/u
 const percent = /(\d{1,3}(?:[.,]\d{1,4})?)\s*%/gu
@@ -17,14 +18,15 @@ export function hasTiedPersonalInsurance(plain: string) {
   for (const product of plain.matchAll(new RegExp(tiedPersonalInsurance.source, 'gu'))) {
     const before = plain.slice(0, product.index)
     const after = plain.slice(product.index + product[0].length)
-    if (/(?<!khong )\b(?:phai|bat buoc|yeu cau)\s+(?:mua|tham gia|dong phi)\s+(?:(?:them|kem|goi|hop dong|san pham|\d+)\s+){0,3}$/u.test(before)
+    const obligation = /\b(?:phai|can phai|bat buoc(?:\s+phai)?|yeu cau(?:\s+phai)?)\s+(?:mua|tham gia|dong phi)\s+(?:(?:them|kem|goi|hop dong|san pham|\d+)\s+){0,3}$/u.exec(before)
+    if ((obligation && !/\bkhong\s+(?:nhat thiet\s+)?$/u.test(before.slice(0, obligation.index)))
       || /^\s*(?:la\s+)?(?:bat buoc|dieu kien giai ngan)\b/u.test(after)) return true
   }
   return false
 }
 
 function clauses(text: string) {
-  return text.normalize('NFC').split(/\r?\n+|(?<=[;!?])\s*|(?<=\.)\s+(?=\p{Lu})|,\s+(?=(?:ngày giải ngân|ngày trả nợ|lãi suất|phí tất toán|phí trả nợ))/iu).flatMap(part => {
+  return text.normalize('NFC').split(/(?<!\r)\r?\n+(?![ \t]*\d)|(?<=[;!?])\s*|(?<=\.)\s+(?=\p{Lu})|,\s+(?=(?:ngày giải ngân|ngày trả nợ|lãi suất|phí tất toán|phí trả nợ))/iu).flatMap(part => {
     const clean = part.trim()
     if (!clean || clean.length <= maximumQuote) return clean ? [clean] : []
     return Array.from({ length: Math.ceil(clean.length / 900) }, (_, index) => clean.slice(index * 900, index * 900 + maximumQuote))
@@ -87,7 +89,7 @@ function percentageAfter(fragment: string, hint: RegExp, kind: 'FEE' | 'RATE' | 
   const suffix = after.slice(item.index + item[0].length)
   const value = new Decimal(item[1].replace(',', '.')).toFixed()
   if (kind === 'FEE') return new Decimal(value).lte(100) && !annualUnit.test(suffix) && !monthlyUnit.test(suffix)
-    && !/\b(?:goc ban dau|khoan vay ban dau|so tien vay ban dau|tong (?:so tien|du no))\b/u.test(suffix)
+    && !unsupportedFeeBasis.test(suffix)
     ? { value, basis: 'ANNUAL' as const } : undefined
   if (kind === 'OVERDUE' && /^\s*(?:cua\s+)?(?:muc\s+)?lai(?: suat)?\s+(?:trong han|cho vay)(?:\b|$)/u.test(suffix)) {
     return { value, basis: 'IN_TERM_RATE_MULTIPLIER' as const }
@@ -111,6 +113,7 @@ function feeTiers(text: string) {
   const source = (nextSection < 0 ? window : window.slice(0, rowsStart + nextSection)).trim()
   const tierPattern = /(?:\b(?:trong\s+)?(\d{1,3})\s*(nam|thang)\s+dau\b|\b(?:tu\s+)?(nam|thang)\s*(?:thu\s*)?(\d{1,3})(?:\s*(?:[-–—]|den(?: het)?)\s*(?:(?:nam|thang)\s*(?:thu\s*)?)?(\d{1,3})|\s*(tro di|ve sau))?)(?:\s*[:=|–—-]\s*|\s+(?:phi\s+)?(?:la|bang|ap dung)\s+|\s+)(?:(\d{1,3}(?:[.,]\d{1,4})?)\s*%|mien phi)/gu
   const folded = fold(source)
+  if (unsupportedFeeBasis.test(folded)) return
   const matches = [...folded.matchAll(tierPattern)]
   let expected = 1
   if (matches.length < 2) return
@@ -126,7 +129,8 @@ function feeTiers(text: string) {
   })
   const result = EarlySettlementFeeTiersSchema.safeParse(tiers)
   const last = matches.at(-1)!
-  return result.success ? { value: result.data, evidenceQuote: source.slice(0, last.index + last[0].length).trim() } : undefined
+  const endOfLastRow = source.indexOf('\n', last.index + last[0].length)
+  return result.success ? { value: result.data, evidenceQuote: source.slice(0, endOfLastRow < 0 ? undefined : endOfLastRow).trim() } : undefined
 }
 
 export function extractContractTermsFromText(text: string): ExtractedContractTerms {

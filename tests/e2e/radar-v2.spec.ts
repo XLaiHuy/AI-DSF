@@ -126,6 +126,22 @@ test('Hub dùng trending và rail từ home/market, lưu tin và mở lại lị
   await expect(page.getByRole('region', { name: 'Lịch sử đọc' }).getByRole('link', { name: main.title })).toBeVisible()
 })
 
+for (const width of [320, 360]) {
+  test('Chi tiết tin Radar không tràn ngang ở ' + width + 'px', async ({ page }) => {
+    const main = makeArticle(0)
+    const errors: string[] = []
+    page.on('pageerror', error => errors.push(error.message))
+    page.on('console', message => { if (message.type() === 'error') errors.push(message.text()) })
+    await page.setViewportSize({ width, height: 844 })
+    await fixturePage(page, 3)
+    await page.route(`**/api/v1/radar/articles/${articleId}`, route => route.fulfill({ json: { ...main, analysis: null } }))
+    await page.goto('/radar/' + articleId)
+    await expect(page.getByRole('heading', { name: main.title })).toBeVisible()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    expect(errors).toEqual([])
+  })
+}
+
 test('Ảnh proxy 1×1 bị loại và hiện minh họa đúng chủ đề', async ({ page }) => {
   const tracked = { ...makeArticle(0), image: { url: 'https://example.test/article.png', proxyUrl: '/api/v1/radar/image-proxy?url=https%3A%2F%2Fexample.test%2Farticle.png', alt: 'Ảnh bài báo', credit: 'NHNN', sourceUrl: 'https://example.test/article' } }
   await fixturePage(page, 1)

@@ -5,6 +5,7 @@ import { handoffRoutes, ROUTES } from '@fincopilot/shared-types'
 import { PrismaService } from '../../common/prisma.service'
 import { homeMarketCacheKey, publicRadarCacheControl } from '../../common/public-cache-keys'
 import { RedisService } from '../../common/redis.service'
+import { activeCatalogRates } from '../survey-calc/product-catalog'
 
 const categoryBenchmarkLabels: Record<string, string> = {
   UNSECURED_LOAN: 'Vay tín chấp',
@@ -43,10 +44,10 @@ export class HomeController {
   @Get('market')
   @Header('Cache-Control', publicRadarCacheControl)
   async market() {
-    const cached = await this.redis?.getJson<Awaited<ReturnType<HomeController['loadMarket']>>>(homeMarketCacheKey)
-    if (cached) return cached
+    const cached = await this.redis?.readVersionedJson<Awaited<ReturnType<HomeController['loadMarket']>>>(homeMarketCacheKey)
+    if (cached?.value) return cached.value
     const market = await this.loadMarket()
-    await this.redis?.setJson(homeMarketCacheKey, market, 60)
+    if (cached) await this.redis?.writeVersionedJson(homeMarketCacheKey, cached.version, market, 60)
     return market
   }
 
@@ -92,7 +93,7 @@ export class HomeController {
         take: 10,
       }),
       this.prisma.financialProduct.findMany({
-        where: { isActive: true, effectiveDate: { lte: new Date() } },
+        where: activeCatalogRates(),
         select: { effectiveDate: true, institution: { select: { name: true } }, productCategory: true, nominalRateMin: true, nominalRateMax: true },
       }),
     ])

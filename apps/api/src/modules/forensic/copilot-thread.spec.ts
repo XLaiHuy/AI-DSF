@@ -52,6 +52,33 @@ describe('Copilot thread persistence and transport', () => {
     expect(screenAudit).not.toHaveBeenCalled()
   })
 
+  it('does not strand an audit thread when a guest signs in between the owner read and thread write', async () => {
+    const { prisma, service } = fixture()
+    const newOwner = { kind: 'user', userId: 'cebfb858-ee46-4315-88b1-a89e03d944a9' } as const
+    let owner: string | null = null
+    let linked: { id: string; userId: string | null; guestSessionId: string | null } | null = null
+    const auditStore = { findFirst: vi.fn(async ({ where: { userId } }) => {
+      if (userId !== owner) return null
+      // The first guest ownership lookup happened just before sign-in committed.
+      if (owner === null) owner = newOwner.userId
+      return { id }
+    }) }
+    Object.assign(prisma, { forensicAudit: auditStore })
+    Object.assign(prisma.copilotThread, {
+      upsert: vi.fn(async ({ create }) => linked ??= { id, userId: create.userId ?? null, guestSessionId: create.guestSessionId ?? null }),
+      create: vi.fn(async ({ data }) => linked = { id, userId: data.userId ?? null, guestSessionId: data.guestSessionId ?? null }),
+    })
+    prisma.$queryRaw.mockImplementation(async (_query, _auditId, userId) => {
+      owner = newOwner.userId
+      return owner === userId ? [{ id }] : []
+    })
+    prisma.copilotThread.findUnique.mockImplementation(async () => linked)
+    prisma.copilotThread.findFirst.mockImplementation(async ({ where: { userId } }) => linked?.userId === userId ? linked : null)
+
+    await service.linkAudit(session, id).catch(() => null)
+    await expect(service.linkAudit(newOwner, id)).resolves.toMatchObject({ userId: newOwner.userId })
+  })
+
   it('aborts model work when the SSE response closes', async () => {
     const raw = new EventEmitter()
     const reply = { raw, header: vi.fn().mockReturnThis(), send: vi.fn() }
@@ -60,5 +87,23 @@ describe('Copilot thread persistence and transport', () => {
     streamCopilotThread({ chat } as unknown as CopilotThreadService, session, id, { question: 'Chào bạn' }, reply as unknown as FastifyReply)
     raw.emit('close')
     expect(signal?.aborted).toBe(true)
+  })
+
+  it('saves memory before sending the terminal event that closes a normal reader', async () => {
+    const { service, memory } = fixture()
+    const controller = new AbortController()
+    let resumeMemory!: () => void
+    const pending = new Promise<void>(resolve => { resumeMemory = resolve })
+    let remembered = false
+    memory.remember.mockImplementation(async () => {
+      await pending
+      remembered = !controller.signal.aborted
+    })
+    const turn = service.chat({ kind: 'user', userId: id }, id, { question: 'Tôi ưu tiên lãi cố định khi vay mua nhà' },
+      event => { if ('done' in event) controller.abort() }, controller.signal)
+    await vi.waitFor(() => expect(memory.remember).toHaveBeenCalledOnce())
+    resumeMemory()
+    await turn
+    expect(remembered).toBe(true)
   })
 })

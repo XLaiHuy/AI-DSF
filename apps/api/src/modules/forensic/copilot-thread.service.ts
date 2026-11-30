@@ -6,6 +6,7 @@ import {
 import { type CopilotMessage, type CopilotThread, type Prisma } from '@prisma/client'
 import { PrismaService } from '../../common/prisma.service'
 import { stripSpoofedBoundaryTags } from '../../common/untrusted-text'
+import { activeCatalogRates } from '../survey-calc/product-catalog'
 import { compressConversationContext, type PreAuditTurn } from './context-compressor'
 import { CopilotActions } from './copilot-actions'
 import type { ForensicChatEvent } from './forensic-chat-stream'
@@ -52,11 +53,19 @@ export class CopilotThreadService {
 
   async linkAudit(session: SessionContext, auditId: string) {
     if (!z.guid().safeParse(auditId).success) throw new NotFoundException()
-    const audit = await this.prisma.forensicAudit.findFirst({ where: { id: auditId, ...owner(session) }, select: { id: true } })
-    if (!audit) throw new NotFoundException()
-    const thread = await this.prisma.copilotThread.upsert({ where: { linkedAuditId: auditId },
-      create: { ...owner(session), title: 'Trao đổi về kết quả giám định', linkedAuditId: auditId }, update: {} })
-    return this.assertOwned(session, thread.id)
+    const userId = session.kind === 'user' ? session.userId : null
+    const guestSessionId = session.kind === 'guest' ? session.guestSessionId : null
+    return this.prisma.$transaction(async tx => {
+      const rows = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM forensic_audits WHERE id = ${auditId}::uuid
+        AND (user_id = ${userId}::uuid OR (user_id IS NULL AND guest_session_id = ${guestSessionId}::uuid)) FOR NO KEY UPDATE`
+      if (!rows.length) throw new NotFoundException()
+      const thread = await tx.copilotThread.findUnique({ where: { linkedAuditId: auditId } })
+      const ownership = { userId, guestSessionId }
+      if (!thread) return tx.copilotThread.create({ data: { ...ownership, title: 'Trao đổi về kết quả giám định', linkedAuditId: auditId } })
+      if (thread.userId === userId && thread.guestSessionId === guestSessionId) return thread
+      // A link written during an older sign-in race follows the verified audit owner.
+      return tx.copilotThread.update({ where: { id: thread.id }, data: ownership })
+    }, { timeout: 5_000, maxWait: 3_000 })
   }
 
   async assertOwned(session: SessionContext, id: string, db: Prisma.TransactionClient = this.prisma) {
@@ -102,8 +111,8 @@ export class CopilotThreadService {
     const [article, product, survey] = await Promise.all([
       input.articleId ? db.marketArticle.findFirst({ where: { id: input.articleId, feedStatus: 'ACTIVE', publishedAt: { lte: now } },
         select: { title: true } }) : null,
-      input.productId ? db.financialProduct.findFirst({ where: { id: input.productId, isActive: true, effectiveDate: { lte: now },
-        OR: [{ rateValidUntil: null }, { rateValidUntil: { gte: now } }], institution: { trustStatus: 'LICENSED' } },
+      input.productId ? db.financialProduct.findFirst({ where: { id: input.productId, ...activeCatalogRates(now),
+        institution: { trustStatus: 'LICENSED' } },
         select: { productName: true, productCategory: true, nominalRateMin: true, nominalRateMax: true, rateType: true, promoMonths: true } }) : null,
       input.surveySessionId ? db.calculationSession.findFirst({ where: { id: input.surveySessionId, ...owner(session) },
         select: { sessionMode: true, dtiRatioPct: true } }) : null,
@@ -145,12 +154,10 @@ export class CopilotThreadService {
       await this.saveTurn(tx, current, latest, safeQuestion, reply, reply.meta.intent)
       return reply
     })
-    if (emit) {
-      const { answer, ...details } = reply
-      if (!linkedAuditId) emit({ delta: answer })
-      emit({ done: true, ...details })
-    }
+    const { answer: text, ...details } = reply
+    if (emit && !linkedAuditId) emit({ delta: text })
     if (memoryEligible) await this.memory.remember(session, id, input.question, signal).catch(() => undefined)
+    if (emit && !signal?.aborted) emit({ done: true, ...details })
     return reply
   }
 

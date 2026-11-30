@@ -108,6 +108,17 @@ export async function readProductSnapshot() {
   return productSnapshotSchema.parse(JSON.parse(text)).products
 }
 
+const vietnamDate = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh', dateStyle: 'short' })
+
+export function catalogRateDate(now = new Date()) {
+  return vietnamDate.format(now)
+}
+
+export function activeCatalogRates(now = new Date()) {
+  const day = new Date(catalogRateDate(now))
+  return { isActive: true, effectiveDate: { lte: day }, OR: [{ rateValidUntil: null }, { rateValidUntil: { gte: day } }] } satisfies Prisma.FinancialProductWhereInput
+}
+
 export async function syncProductCatalog(prisma: PrismaService) {
   const [products, sourcesText] = await Promise.all([
     readProductSnapshot(),
@@ -153,15 +164,18 @@ export async function syncProductCatalog(prisma: PrismaService) {
       const existing = await tx.financialProduct.findFirst({
         where: { OR: [{ id }, { institutionId: owner.id, productName: fields.productName }] },
         orderBy: { catalogSyncFingerprint: { sort: 'asc', nulls: 'first' } },
-        select: { id: true, isActive: true, catalogSyncFingerprint: true },
+        select: { id: true, isActive: true, catalogSyncFingerprint: true, effectiveDate: true, updatedAt: true,
+          rateProposals: { where: { status: 'APPROVED' }, take: 1, select: { id: true } } },
       })
       if (!existing) {
         const inserted = await tx.financialProduct.createMany({ data: [{ id, ...data }], skipDuplicates: true })
         productsUpserted += inserted.count
         productsActivated += inserted.count
       } else if (existing.id === id && existing.catalogSyncFingerprint && existing.catalogSyncFingerprint !== catalogSyncFingerprint) {
+        if (existing.rateProposals?.length && existing.effectiveDate >= data.effectiveDate) continue
         const updated = await tx.financialProduct.updateMany({
-          where: { id, catalogSyncFingerprint: existing.catalogSyncFingerprint }, data,
+          where: { id, catalogSyncFingerprint: existing.catalogSyncFingerprint, updatedAt: existing.updatedAt },
+          data: { ...data, updatedAt: new Date() },
         })
         productsUpserted += updated.count
         if (!existing.isActive) productsActivated += updated.count

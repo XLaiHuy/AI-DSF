@@ -83,7 +83,7 @@ const server = createServer(async (request, response) => {
     return
   }
   if (request.method === 'GET' && request.url === '/api/v1/admin/rnd/agent-summary') {
-    response.end(JSON.stringify({ availableCases: 48, lastRun: null }))
+    response.end(JSON.stringify({ availableCases: 57, lastRun: null }))
     return
   }
   const contractId = /^\/api\/v1\/forensic\/audits\/([\da-f-]{36})\/contract-xray$/.exec(request.url ?? '')?.[1]

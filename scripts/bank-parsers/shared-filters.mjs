@@ -3,6 +3,7 @@ import { loanRateRequiresAnomalyReview } from '../../packages/financial-math/src
 const percentage = /(?<![\d.,])(\d{1,3}(?:[.,]\d{1,4})?)\s*%/gu
 const interestCue = /lãi\s*(?:suất|vay|cho vay)|interest\s+rate|annual\s+rate/giu
 const notInterest = /tỷ lệ (?:cho )?vay|giá trị (?:tài sản|xe|nhà)|tài sản bảo đảm|hạn mức (?:tối đa|đến)|tài trợ|\bLTV\b|bảo lãnh|giảm (?:tối đa|đến)|ưu đãi đến|tỷ lệ phí|phí (?:trả|tất toán|bảo hiểm|dịch vụ|quản lý)|chiết khấu/giu
+const otherRate = /lãi(?: suất)?\s+(?:tiền gửi|tiết kiệm|quá hạn|chậm trả)|lãi phạt/giu
 const assetSuffix = /^(?:\s*(?:của|trên|so với))?\s*(?:giá trị (?:tài sản|xe|nhà)|tài sản bảo đảm|hạn mức|LTV)(?!\p{L})/iu
 const years = /^\s*(?:(?:\/|mỗi |một |theo )\s*năm|per year|p\.a\.)/iu
 const months = /^\s*(?:(?:\/|mỗi |một |theo )\s*tháng|per month)/iu
@@ -33,7 +34,9 @@ function readRateRange(passage, extraCue) {
     const suffix = passage.slice(end, Math.min(after?.index ?? passage.length, end + 90))
     const lastRateCue = Math.max(lastCue(prefix, interestCue), extraCue ? lastCue(prefix, extraCue) : -1)
     const lastExclusion = lastCue(prefix, notInterest)
-    if ((lastExclusion >= 0 && lastExclusion > lastRateCue) || assetSuffix.test(suffix)) continue
+    const lastOtherRate = lastCue(prefix, otherRate)
+    if ((lastExclusion >= 0 && lastExclusion > lastRateCue)
+      || (lastOtherRate >= 0 && lastOtherRate >= lastRateCue) || assetSuffix.test(suffix)) continue
 
     const rate = match[1].replace(',', '.')
     const unit = years.test(suffix) ? 'YEAR' : months.test(suffix) ? 'MONTH' : 'UNKNOWN'
@@ -91,7 +94,7 @@ function* tableEvidence(tables, { rateColumn, feeColumn, vertical }) {
 
 export function makeBankParser({ extraCue, rateColumn, feeColumn, vertical = false, promo, floating } = {}) {
   return (text, source, tables = []) => {
-    const lines = text.normalize('NFC').slice(0, 200_000).split(/\r?\n+/u).map(line => line.trim()).filter(Boolean)
+    const lines = text.normalize('NFC').slice(0, 200_000).split(/\r?\n+|(?<=[.!?;])\s+(?=\p{Lu})/u).map(line => line.trim()).filter(Boolean)
     const proposals = []
     const seen = new Set()
     const passages = []

@@ -54,6 +54,12 @@ describe('Contract X-Ray with evidence', () => {
     expect(extractContractTermsFromText('Phí trả nợ trước hạn:\nNăm thứ 1: 3%\nNăm thứ 3: 2%').earlySettlementFeeTiers).toBeUndefined()
   })
 
+  it.each(['\n', ' '])('does not model prepayment tiers on original principal with a %j heading separator', separator => {
+    const terms = extractContractTermsFromText('Phí trả nợ trước hạn:' + separator +
+      'Năm 1: 3% trên số tiền vay ban đầu, Năm 2 trở đi: 2% trên số tiền vay ban đầu')
+    expect(terms.earlySettlementFeeTiers).toBeUndefined()
+  })
+
   it('reads inline fees and the words identifying a required personal policy', () => {
     const text = 'Phí trả nợ trước hạn: Năm 1: 3%, Năm 2: 2%, Năm 3 trở đi: 0%'
     expect(extractContractTermsFromText(text).earlySettlementFeeTiers).toEqual({
@@ -63,6 +69,12 @@ describe('Contract X-Ray with evidence', () => {
     for (const clause of ['phải mua gói bảo hiểm nhân thọ', 'bắt buộc mua thêm bảo hiểm khoản vay']) {
       expect(build('BANK', clause).findings).toMatchObject([{ kind: 'INSURANCE_BUNDLING' }])
     }
+  })
+
+  it.each(['không bắt buộc phải mua', 'không cần phải mua'])('does not flag insurance when the contract says %s', wording => {
+    const text = `Bên vay ${wording} bảo hiểm nhân thọ.`
+    expect(extractContractTermsFromText(text).mandatoryInsuranceQuote).toBeUndefined()
+    expect(build('BANK', text).findings).toEqual([])
   })
 
   it('recognizes a named individual and an identified corporate or app lender outside the registry', () => {

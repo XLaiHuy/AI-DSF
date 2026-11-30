@@ -253,7 +253,7 @@ export class RadarService extends WorkerHost implements OnModuleInit {
     for (let index = 0; index < sources.length; index += 3) {
       results.push(...await Promise.all(sources.slice(index, index + 3).map(source => this.fetchSource(source))))
     }
-    await Promise.all([this.redis?.del(homeMarketCacheKey), this.redis?.del(radarHighlightsCacheKey)])
+    await Promise.all([this.redis?.invalidateVersionedJson(homeMarketCacheKey), this.redis?.del(radarHighlightsCacheKey)])
     return { results }
   }
 

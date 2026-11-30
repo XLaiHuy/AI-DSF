@@ -364,6 +364,21 @@ describe('Vision image preparation', () => {
     expect(evidence.loan).toBeNull()
   })
 
+  it('keeps a grounded date split over two OCR lines and detects a conflicting text lender', async () => {
+    const ai = new AiGatewayService(new ConfigService())
+    vi.spyOn(ai, 'classifyForensicIntent').mockResolvedValue(null)
+    const evidenceQuote = 'Ngày giải ngân:\n31/01/2024'
+    vi.spyOn(ai, 'generateWithProvider').mockResolvedValue({ provider: 'fixture', output: {
+      documentTranscript: 'Bên cho vay: Cá nhân Lê Văn A\n' + evidenceQuote,
+      contractTerms: { disbursementDate: { value: '2024-01-31', evidenceQuote } }, upfrontFees: [], redFlagPhrases: [],
+    } } as never)
+    const file = makePdf('1 0 0 rg 10 20 90 60 re f')
+    const evidence = await extractAuditEvidence(ai, { rawText: 'Bên cho vay: BIDV' }, [{ buffer: file }], 20, 25)
+    expect(evidence.extractedContractTerms.disbursementDate).toEqual({ value: '2024-01-31', evidenceQuote })
+    expect(evidence.contractPartyConflict).toBe(true)
+    expect(evidence.contractParty).toBeUndefined()
+  })
+
   it('skips short text, parsed contracts and decoded text QR without marking degraded', async () => {
     const ai = new AiGatewayService(new ConfigService())
     const classify = vi.spyOn(ai, 'classifyForensicIntent').mockResolvedValue(null)

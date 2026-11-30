@@ -138,7 +138,7 @@ export class ThreatIntakeService extends WorkerHost implements OnModuleInit {
     if (current) return current
     const crawl = this.crawl(sourceKey).finally(async () => {
       this.memory.invalidate()
-      await this.redis?.del(homeMarketCacheKey)
+      await this.redis?.invalidateVersionedJson(homeMarketCacheKey)
       this.running.delete(key)
     })
     this.running.set(key, crawl)

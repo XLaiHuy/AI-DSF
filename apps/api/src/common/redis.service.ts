@@ -31,6 +31,11 @@ redis.call('SET', KEYS[2], '1', 'EX', ARGV[1])
 redis.call('DEL', KEYS[1])
 return 1`
 
+const writeVersionedJson = `
+if (redis.call('GET', KEYS[2]) or '') ~= ARGV[1] then return 0 end
+redis.call('SET', KEYS[1], ARGV[2], 'EX', ARGV[3])
+return 1`
+
 @Injectable()
 export class RedisService implements OnModuleDestroy {
   private readonly client?: Redis
@@ -84,6 +89,43 @@ export class RedisService implements OnModuleDestroy {
     try {
       if (this.client) await this.client.del(key)
       else this.local.delete(key)
+    } catch {
+      // Public entries also expire by TTL.
+    }
+  }
+
+  async readVersionedJson<T>(key: string): Promise<{ version: string; value: T | null } | null> {
+    const versionKey = key + ':version'
+    try {
+      const [version, raw] = this.client ? await this.client.mget(versionKey, key)
+        : [this.localValue(versionKey), this.localValue(key)]
+      return { version: typeof version === 'string' ? version : '', value: typeof raw === 'string' ? JSON.parse(raw) as T : null }
+    } catch {
+      return null
+    }
+  }
+
+  async writeVersionedJson(key: string, version: string, value: unknown, ttlSeconds: number) {
+    const versionKey = key + ':version'
+    try {
+      const raw = JSON.stringify(value)
+      if (raw === undefined) return
+      if (this.client) await this.client.eval(writeVersionedJson, 2, key, versionKey, version, raw, ttlSeconds)
+      else if ((this.localValue(versionKey) ?? '') === version) this.setLocal(key, raw, ttlSeconds * 1_000)
+    } catch {
+      // Public reads remain available when the cache is down.
+    }
+  }
+
+  async invalidateVersionedJson(key: string) {
+    const versionKey = key + ':version'
+    try {
+      const version = randomUUID()
+      if (this.client) await this.client.multi().set(versionKey, version).del(key).exec()
+      else {
+        this.local.delete(key)
+        this.setLocal(versionKey, version, Infinity)
+      }
     } catch {
       // Public entries also expire by TTL.
     }

@@ -102,6 +102,11 @@ export class UserMemoryService {
     })
   }
 
+  private async revision(id: string, db: Prisma.TransactionClient = this.prisma) {
+    const user = await db.user.findUnique({ where: { id }, select: { copilotMemoryRevision: true } })
+    return user?.copilotMemoryRevision
+  }
+
   async list(session: SessionContext) {
     const id = userId(session)
     const [enabled, items] = await Promise.all([
@@ -114,13 +119,19 @@ export class UserMemoryService {
 
   async remove(session: SessionContext, memoryId?: string) {
     const id = userId(session)
-    await this.withLock(id, tx => tx.userMemory.deleteMany({ where: { userId: id, ...(memoryId && { id: memoryId }) } }))
+    await this.withLock(id, async tx => {
+      await tx.user.update({ where: { id }, data: { copilotMemoryRevision: { increment: 1 } } })
+      await tx.userMemory.deleteMany({ where: { userId: id, ...(memoryId && { id: memoryId }) } })
+    })
   }
 
   async setEnabled(session: SessionContext, memoryEnabled: boolean) {
     const id = userId(session)
-    await this.withLock(id, tx => tx.financialProfile.upsert({ where: { userId: id },
-      create: { id: randomUUID(), userId: id, memoryEnabled }, update: { memoryEnabled, updatedAt: new Date() } }))
+    await this.withLock(id, async tx => {
+      if (!memoryEnabled) await tx.user.update({ where: { id }, data: { copilotMemoryRevision: { increment: 1 } } })
+      await tx.financialProfile.upsert({ where: { userId: id },
+        create: { id: randomUUID(), userId: id, memoryEnabled }, update: { memoryEnabled, updatedAt: new Date() } })
+    })
     return { enabled: memoryEnabled }
   }
 
@@ -128,11 +139,13 @@ export class UserMemoryService {
     if (session.kind !== 'user' || signal?.aborted) return
     const id = session.userId
     const facts = extractUserMemories(raw)
-    if (!facts.length || !await this.enabled(id)) return
+    if (!facts.length) return
+    const [enabled, revision] = await Promise.all([this.enabled(id), this.revision(id)])
+    if (!enabled || revision == null) return
     const embeddings = await Promise.all(facts.map(fact => this.ai.embedTextWithModel(fact.summaryText, undefined, signal).catch(() => null)))
     if (signal?.aborted) return
     await this.withLock(id, async tx => {
-      if (!await this.enabled(id, tx) || signal?.aborted) return
+      if (await this.revision(id, tx) !== revision || !await this.enabled(id, tx) || signal?.aborted) return
       const lastUsedAt = new Date()
       for (const [index, fact] of facts.entries()) {
         const data = { ...fact, sourceThreadId, lastUsedAt, embeddingJson: embeddings[index]?.vector ?? Prisma.DbNull,

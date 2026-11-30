@@ -296,6 +296,7 @@ export const SurveyRefinanceHandoffSchema = SurveyRefinanceTermsSchema.partial()
   rateIsEstimate: z.boolean(),
   missingFields: z.array(ContractHandoffFieldSchema),
   earlySettlementFeeTiers: EarlySettlementFeeTiersSchema.optional(),
+  requiresCurrentTerms: z.literal(true).optional(),
 })
 export type SurveyRefinanceHandoff = z.infer<typeof SurveyRefinanceHandoffSchema>
 

@@ -179,6 +179,7 @@ model User {
   role                String               @default("USER") @db.VarChar(20)
   providerUserId      String?              @map("provider_user_id") @db.VarChar(255)
   passwordHash        String?              @map("password_hash") @db.Text
+  copilotMemoryRevision Int                @default(0) @map("copilot_memory_revision")
   createdAt           DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt           DateTime             @default(now()) @map("updated_at") @db.Timestamptz(6)
   financialProfile    FinancialProfile?
@@ -367,6 +368,7 @@ model LoanRateCrawlProposal {
   fingerprint         String                 @unique @db.Char(64)
   institutionCode     String                 @map("institution_code") @db.VarChar(24)
   targetProductId     String?                @map("target_product_id") @db.Uuid
+  observedAt          DateTime?              @map("observed_at") @db.Timestamptz(6)
   status              LoanRateProposalStatus @default(PENDING_REVIEW)
   evidenceQuote       String                 @map("evidence_quote") @db.Text
   rateRange           Json                   @map("rate_range") @db.JsonB

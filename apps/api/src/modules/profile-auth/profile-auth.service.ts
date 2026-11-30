@@ -188,6 +188,8 @@ export class ProfileAuthService {
   private async mergeGuest(tx: Prisma.TransactionClient, userId: string, guestSessionId: string) {
     const where = { guestSessionId, userId: null }
     const transfer = { where, data: { userId, guestSessionId: null } }
+    // Audit linking takes the audit row lock before touching its thread.
+    await tx.forensicAudit.updateMany(transfer)
     // Action confirmation locks the thread before it changes the profile.
     await tx.copilotThread.updateMany(transfer)
     const existingProfile = await tx.financialProfile.findUnique({ where: { userId }, select: { id: true } })
@@ -195,7 +197,6 @@ export class ProfileAuthService {
     await tx.financialProfile.updateMany({
       where, data: { guestSessionId: null, userId: existingProfile ? null : userId },
     })
-    await tx.forensicAudit.updateMany(transfer)
     await tx.calculationSession.updateMany(transfer)
   }
 }

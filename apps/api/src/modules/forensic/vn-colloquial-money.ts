@@ -44,7 +44,7 @@ const existing = /\b(?:dang no|dang tra gop|dang vay|da vay|du no (?:con lai|hie
 const preference = /^(?:(?:toi|minh|em) )?(?:khong|chang) (?:thich|ua|uu tien|(?:muon )?(?:vay|chon|gui))\b/u
 
 export function splitModalityClauses(raw: string) {
-  return raw.split(/[;\n]+|,(?!\d)|[.!?](?!\d)|\s+(?:nhưng|nhung|còn|con)\s+/iu)
+  return raw.split(/[;\n]+|,(?!\d)|[.!?](?!\d)|\s+(?:nhưng|nhung|còn|con)\s+|\s+(?:và|va)\s+(?=(?:(?:tôi|toi|mình|minh|em)\s+)?(?:không|khong|chưa|chua|chẳng|chang|đừng|dung)(?!\p{L}))/iu)
 }
 
 export function modalityGate(raw: string) {

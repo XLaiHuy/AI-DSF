@@ -398,9 +398,10 @@ function futureCost(account: PayoffPlan, balance: Decimal, from: number): Payoff
 function prepayment(account: PayoffAccount, budget: Decimal, month: number, projections: Map<string, PayoffCost>) {
   const { loan, balance } = account
   if (balance.isZero() || budget.lte(0)) return
-  const rate = resolveEarlySettlementFeePct(loan.elapsedMonths ?? 0, loan.earlySettlementFeeTiers ?? undefined, loan.earlySettlementFeePct, month)
-  const minimum = new Decimal(money(loan.minPrepaymentFeeVnd ?? 0))
-  const bound = Decimal.min(balance, budget.div(new Decimal(rate).div(100).add(1)), budget.sub(minimum)).floor()
+  const tier = loan.earlySettlementFeeTiers?.find(item => (loan.elapsedMonths ?? 0) + month <= item.throughMonths)
+  const rate = new Decimal(tier?.ratePct ?? loan.earlySettlementFeePct ?? 0)
+  const minimum = new Decimal(money(tier && rate.isZero() ? 0 : loan.minPrepaymentFeeVnd ?? 0))
+  const bound = Decimal.min(balance, budget.div(rate.div(100).add(1)), budget.sub(minimum)).floor()
   const upper = Decimal.min(balance, bound.add(1))
   const penalty = (principal: Decimal) => new Decimal(resolvePrepaymentFeeVnd(principal, rate, minimum))
   const principal = upper.add(penalty(upper)).lte(budget) ? upper : bound
@@ -707,7 +708,8 @@ export function effectiveLoanApr(principalNet: Decimal.Value, schedule: readonly
   const net = new Decimal(principalNet)
   if (!net.gt(0)) throw new RangeError('Net disbursement must be positive')
   const payments = schedule.map(({ paymentVnd }) => new Decimal(paymentVnd))
-  if (payments.reduce((total, payment) => total.add(payment), new Decimal(0)).lte(net)) return '0.0000'
+  const total = Decimal.sum(...payments, 0)
+  if (total.lte(net)) return '0.0000'
   if (schedule.some((row) => row.paymentDate && row.interestDays)) {
     const first = schedule[0]
     const baseDate = new Date(`${first.paymentDate}T00:00:00.000Z`)
@@ -720,9 +722,7 @@ export function effectiveLoanApr(principalNet: Decimal.Value, schedule: readonly
       return days
     })
     const distinctPeriods = [...new Set(periods)]
-    const dayFraction = new Decimal(1).div(365)
-    const presentValue = (annualRate: Decimal) => {
-      const dailyDiscount = annualRate.add(1).pow(dayFraction)
+    const presentValue = (dailyDiscount: Decimal) => {
       const periodDiscounts = new Map(distinctPeriods.map(days => [days, dailyDiscount.pow(days)]))
       let value = new Decimal(0)
       for (let index = payments.length - 1; index >= 0; index -= 1) {
@@ -730,15 +730,17 @@ export function effectiveLoanApr(principalNet: Decimal.Value, schedule: readonly
       }
       return value
     }
-    let low = new Decimal(0); let high = Decimal.sum(...payments).div(net).pow(365 / Math.max(1, (schedule.at(-1)?.interestDays ?? 30) * schedule.length)).sub(1)
-    if (high.lt(1)) high = new Decimal(1)
-    for (let step = 0; step < 32 && presentValue(high).gt(net); step += 1) high = high.mul(2)
-    for (let iteration = 0; iteration < 160 && high.sub(low).gt('0.00000000001'); iteration += 1) {
+    const firstPayingRow = payments.findIndex(payment => payment.gt(0))
+    const earliestDays = Math.max(1, periods.slice(0, firstPayingRow + 1).reduce((days, period) => days + period, 0))
+    // If every installment were due on the earliest payment date, the root could only be higher.
+    let low = new Decimal(1)
+    let high = total.div(net).pow(new Decimal(1).div(earliestDays))
+    for (let iteration = 0; iteration < 160 && high.sub(low).gt('1e-22'); iteration += 1) {
       const middle = low.add(high).div(2)
       if (presentValue(middle).gt(net)) low = middle
       else high = middle
     }
-    return pct(low.add(high).div(2).mul(100))
+    return pct(low.add(high).div(2).pow(365).sub(1).mul(100))
   }
   const presentValue = (monthlyRate: Decimal) => {
     const discount = monthlyRate.plus(1)
@@ -747,7 +749,7 @@ export function effectiveLoanApr(principalNet: Decimal.Value, schedule: readonly
     return value
   }
   let low = new Decimal(0)
-  let high = Decimal.sum(...payments).div(net)
+  let high = total.div(net)
   for (let iteration = 0; iteration < 128 && high.sub(low).gt('0.00000000001'); iteration += 1) {
     const middle = low.add(high).div(2)
     if (presentValue(middle).gt(net)) low = middle

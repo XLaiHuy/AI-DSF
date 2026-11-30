@@ -45,6 +45,7 @@ describe('Forensic audit lookups', () => {
   it.each([
     [{ rawText: 'NGÂN HÀNG TMCP Á CHÂU\nHỢP ĐỒNG VAY\nLãi suất trong hạn: 22%/năm' }, 'BANK'],
     [{ rawText: 'Hợp đồng vay. Lãi suất trong hạn: 22%/năm', claimedEntityName: 'FE Credit' }, 'FINANCE_COMPANY'],
+    [{ rawText: 'Hợp đồng vay\nBên cho vay: Công ty Tài chính TNHH MTV Home Credit Việt Nam - Chi nhánh Hà Nội\nLãi suất trong hạn: 30%/năm' }, 'FINANCE_COMPANY'],
     [{ rawText: 'Hợp đồng vay\nBên cho vay: Ông Nguyễn Văn A\nLãi suất trong hạn: 22%/năm' }, 'CIVIL_LENDER'],
   ])('stores the grounded lender classification for contract X-ray', async (fields, contractLenderType) => {
     const prisma = new PrismaService()

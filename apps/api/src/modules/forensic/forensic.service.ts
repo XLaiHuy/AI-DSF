@@ -284,8 +284,10 @@ export class ForensicService {
       }),
     ))
     const party = evidence.contractParty
+    const contractInstitution = (name: string) => findInstitution(name, institutions) ??
+      findInstitution(name.split(/\s*[-–—]\s*chi nhánh\b/iu, 1)[0], institutions)
     const headerTypes = new Set(evidence.contractLenderHeaders.flatMap(header => {
-      const type = classifyContractLender(findInstitution(header, institutions))
+      const type = classifyContractLender(contractInstitution(header))
       return type === 'BANK' || type === 'FINANCE_COMPANY' ? [type] : []
     }))
     const claimed = evidence.claimedEntityName
@@ -294,7 +296,7 @@ export class ForensicService {
       || /\b(?:bên cho vay|khoản vay|hợp đồng vay)\b/iu.test(evidence.rawText))
     const [headerType] = headerTypes
     const contractLenderType = evidence.contractPartyConflict ? 'UNKNOWN' : party
-      ? classifyContractLender(findInstitution(party, institutions), party)
+      ? classifyContractLender(contractInstitution(party), party)
       : headerTypes.size === 1 ? headerType
         : headerTypes.size > 1 ? 'UNKNOWN'
           : rules.entityLicense?.issuer === 'NHNN' && rules.entityLicense.status === 'LICENSED'

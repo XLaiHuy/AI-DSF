@@ -44,3 +44,9 @@ test('an unresolved unit retains the unit flag and also marks impossible annual 
     assert.deepEqual(proposal.anomalyFlagsJson, ['RATE_UNIT_UNCLEAR', 'ANOMALY_REVIEW_REQUIRED'])
   }
 })
+
+test('ignores deposit and overdue rates even when they share a passage with a loan rate', () => {
+  const source = { institutionCode: 'BIDV', sourceUrl: 'https://bidv.com.vn/test' }
+  const proposals = parseLoanRateEvidence('Lãi suất tiền gửi tiết kiệm 5%/năm. Lãi suất quá hạn 26%/năm. Lãi suất cho vay 9%/năm.', source)
+  assert.deepEqual(proposals.map(item => item.rateRange.minPct), ['9'])
+})

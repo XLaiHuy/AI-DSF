@@ -59,6 +59,31 @@ describe('Contract comparison', () => {
     expect(result.missingFields).toEqual(expect.arrayContaining(['earlySettlementFeePct', 'remainingTermMonths']))
   })
 
+  it('carries the documented rate change forward and asks for current terms before refinancing', async () => {
+    const { service, prisma } = setup()
+    prisma.forensicAudit.findFirst.mockResolvedValue({
+      claimedEntityName: 'Ngân hàng mẫu', principalNominalVnd: decimal('30000000'), quotedRatePct: null,
+      extractedClaimsJson: {
+        repaymentMethod: 'DECLINING_ANNUITY',
+        mathBreakdown: { principalNominalVnd: '30000000', principalNetVnd: '30000000', upfrontFeeVnd: '0',
+          quotedRateLabel: '6%/năm', effectiveAprPct: '14', effectiveEarPct: '15', termMonths: 12 },
+        extractedContractTerms: {
+          inTermAnnualRatePct: { value: '6', evidenceQuote: 'Lãi suất trong hạn: 6%/năm' },
+          promoMonths: { value: 2, evidenceQuote: 'Thời gian ưu đãi: 2 tháng' },
+          floatingRatePct: { value: '24', evidenceQuote: 'Lãi suất sau ưu đãi: 24%/năm' },
+          earlySettlementFeePct: { value: '1', evidenceQuote: 'Phí tất toán: 1%' },
+        },
+      },
+    })
+    await expect(service.refinanceFromAudit(sourceAuditId, borrower)).resolves.toMatchObject({
+      requiresCurrentTerms: true, currentLaterRate: { afterMonths: 2, annualRatePct: '24' },
+    })
+    await expect(service.refinance({ sourceAuditId }, borrower)).rejects.toMatchObject({ status: 400 })
+    const result = await service.refinance({ ...terms, sourceAuditId, remainingPrincipalVnd: '30000000', currentAnnualRatePct: '6',
+      currentCalcMethod: 'REDUCING_BALANCE', currentLaterRate: { afterMonths: 2, annualRatePct: '24' } }, borrower)
+    expect(result.offers[0].result.recommendation).toBe('WORTH_REFINANCING')
+  })
+
   it('ranks up to three distinct licensed banks and restores a compact history record', async () => {
     const { service, prisma } = setup(['A', 'A', 'B', 'C', 'D'].map((key, index) => ({
       ...offer, id: 'offer-' + index, institutionId: key, institution: { name: key }, nominalRateMin: decimal(String(10 + index)),
@@ -174,6 +199,12 @@ describe('Survey API contracts', () => {
     expect(productSnapshotSchema.safeParse({ products: [{ ...bank, floatingMargin: '38.5' }, { ...finance, nominalRateMax: '65' }] }).success).toBe(true)
     const invalid = productSnapshotSchema.safeParse({ products: [{ ...bank, floatingMargin: '38.5001' }, { ...finance, nominalRateMax: '65.0001' }] })
     expect(invalid.error?.issues.map(issue => issue.message)).toEqual(['ANOMALY_REVIEW_REQUIRED', 'ANOMALY_REVIEW_REQUIRED'])
+  })
+
+  it('preserves the published VCB expiry and labels the Home Credit conversion as a modeling assumption', async () => {
+    const products = await readProductSnapshot()
+    expect(products.find(row => row.key === 'vcb-nha-moi-an-cu-12')).toMatchObject({ rateValidUntil: '2027-03-31' })
+    expect(products.find(row => row.key === 'hmc-consumer-flat-equivalent')).toMatchObject({ formulaVerificationStatus: 'ASSUMED_STANDARD' })
   })
 
   it('replays a 360-month multi-offer stress simulation from compact immutable inputs', async () => {
@@ -451,7 +482,8 @@ describe('Survey API contracts', () => {
   })
 
   it('syncs the curated snapshot idempotently with sources offline and preserves Admin overrides', async () => {
-    const catalog = new Map<string, { id: string; isActive: boolean; catalogSyncFingerprint: string | null }>()
+    const catalog = new Map<string, { id: string; isActive: boolean; catalogSyncFingerprint: string | null; effectiveDate: Date;
+      rateProposals?: { id: string }[] }>()
     const transaction = {
       $queryRaw: vi.fn(),
       financialInstitution: { upsert: vi.fn().mockResolvedValue({ id: 'bank', trustStatus: 'LICENSED' }) },
@@ -469,6 +501,10 @@ describe('Survey API contracts', () => {
     const first = [...catalog.values()][0]
     first.catalogSyncFingerprint = null
     first.isActive = false
+    const approved = [...catalog.values()][1]
+    approved.catalogSyncFingerprint = 'older-build'
+    approved.effectiveDate = new Date('2026-11-30T00:00:00Z')
+    approved.rateProposals = [{ id: sourceAuditId }]
     expect(await service.syncTrustedProducts()).toMatchObject({ productsActivated: 0, productsUpserted: 0 })
     expect(transaction.financialProduct.updateMany).not.toHaveBeenCalled()
     expect(first.isActive).toBe(false)

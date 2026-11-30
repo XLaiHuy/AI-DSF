@@ -1,6 +1,7 @@
 import { ForensicGuidanceSchema } from '@fincopilot/shared-types'
 import { Prisma } from '@prisma/client'
 import { describe, expect, it, vi } from 'vitest'
+import { copilotReferenceRate } from './copilot-reference-rates'
 import type { PrismaService } from '../../common/prisma.service'
 import { hasInternalIdentifierLeak } from '../../common/untrusted-text'
 import type { AiGatewayService } from '../ai-gateway/ai-gateway.service'
@@ -69,6 +70,22 @@ const goodVoice = { summary: 'Với khoản vay 100 triệu đồng trong 36 th�
   tradeoffs: ['Bạn nên so tổng lãi và phí trước khi chọn kỳ hạn.'] }
 
 describe('Verified Copilot tools', () => {
+  it('excludes expired products from the reference rate while including the final listed day', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-12-31T10:00:00Z'))
+    try {
+      const end = new Date('2026-12-31T00:00:00Z')
+      const ended = new Date('2026-12-30T00:00:00Z')
+      const findMany = vi.fn(({ where }) => [
+        { ...bank, nominalRateMin: decimal('5'), nominalRateMax: decimal('5'), rateValidUntil: ended },
+        { ...bank, nominalRateMin: decimal('9'), nominalRateMax: decimal('9'), rateValidUntil: end },
+      ].filter(row => !where.OR || row.rateValidUntil >= where.OR[1].rateValidUntil.gte))
+      const db = { financialProduct: { findMany } } as unknown as PrismaService
+      await expect(copilotReferenceRate(db, 'SECURED_LOAN', 24)).resolves.toMatchObject({ rate: '9' })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
   it('keeps the term and amount of each compound request and uses at most three tools', async () => {
     const { prisma, run } = setup()
     prisma.financialProduct.findMany.mockResolvedValueOnce([

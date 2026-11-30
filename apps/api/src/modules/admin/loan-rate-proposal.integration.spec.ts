@@ -4,6 +4,7 @@ import { expect, it } from 'vitest'
 import { PrismaService } from '../../common/prisma.service'
 import { homeMarketCacheKey } from '../../common/public-cache-keys'
 import { RedisService } from '../../common/redis.service'
+import { catalogRateDate } from '../survey-calc/product-catalog'
 import { LoanRateProposalService } from './loan-rate-proposal.service'
 
 // Run against a migrated, seeded development database and a dedicated Redis database.
@@ -15,7 +16,7 @@ it.runIf(process.env.RUN_LOAN_RATE_INTEGRATION === '1')('applies a proposal in P
   const service = new LoanRateProposalService(prisma, redis)
   const productId = randomUUID()
   const sourceUrl = `https://bidv.com.vn/integration-fixture/${productId}`
-  let proposalId: string | undefined
+  const observedAt = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString()
   try {
     expect(await redis.ping()).toBe('PONG')
     const institution = await prisma.financialInstitution.findUniqueOrThrow({ where: { code: 'BIDV' } })
@@ -27,13 +28,15 @@ it.runIf(process.env.RUN_LOAN_RATE_INTEGRATION === '1')('applies a proposal in P
     } })
     await service.submit([{
       institutionCode: 'BIDV', sourceUrl, evidenceQuote: 'Lãi suất 0,7%–0,8%/tháng',
+      observedAt,
       rateUnit: 'MONTH', rateRange: { minPct: '0.7', maxPct: '0.8' }, detectedCalcMethod: 'DECLINING_PRINCIPAL',
       detectedInterestBasis: 'ACTUAL_365', anomalyFlagsJson: [], feeMentionsJson: [], diffSummaryJson: [],
     }])
     const before = await prisma.loanRateCrawlProposal.findFirstOrThrow({ where: { sourceUrl } })
-    proposalId = before.id
     await redis.setJson(homeMarketCacheKey, { prior: true }, 30)
     expect(await redis.getJson(homeMarketCacheKey)).toEqual({ prior: true })
+    const priorGeneration = await redis.readVersionedJson(homeMarketCacheKey)
+    expect(priorGeneration).not.toBeNull()
 
     // A failed target update must roll back approval and leave the public cache alone.
     await expect(service.review(before.id, 'APPROVED', randomUUID())).rejects.toMatchObject({ status: 400 })
@@ -41,6 +44,9 @@ it.runIf(process.env.RUN_LOAN_RATE_INTEGRATION === '1')('applies a proposal in P
       status: 'PENDING_REVIEW', targetProductId: null, reviewedAt: null,
     })
     expect(await redis.getJson(homeMarketCacheKey)).toEqual({ prior: true })
+    await prisma.financialProduct.update({ where: { id: productId }, data: { rateType: 'PROMO_THEN_FLOATING', promoMonths: 12 } })
+    await expect(service.review(before.id, 'APPROVED', productId)).rejects.toMatchObject({ status: 400 })
+    await prisma.financialProduct.update({ where: { id: productId }, data: { rateType: 'FIXED', promoMonths: null } })
 
     await service.review(before.id, 'APPROVED', productId)
     const [product, proposal] = await prisma.$transaction([
@@ -49,13 +55,22 @@ it.runIf(process.env.RUN_LOAN_RATE_INTEGRATION === '1')('applies a proposal in P
     ])
     expect({ min: product.nominalRateMin.toFixed(), max: product.nominalRateMax.toFixed() }).toEqual({ min: '8.4', max: '9.6' })
     expect(product).toMatchObject({ sourceUrl, calcMethod: 'DECLINING_PRINCIPAL', interestBasis: 'ACTUAL_365',
-      effectiveDate: new Date(before.createdAt.toISOString().slice(0, 10)),
+      effectiveDate: new Date(catalogRateDate(new Date(observedAt))),
     })
     expect(proposal).toMatchObject({ status: 'APPROVED', targetProductId: productId, reviewedAt: expect.any(Date) })
+    await redis.writeVersionedJson(homeMarketCacheKey, priorGeneration!.version, { obsolete: true }, 30)
     expect(await redis.getJson(homeMarketCacheKey)).toBeNull()
+
+    await service.submit([{
+      institutionCode: 'BIDV', sourceUrl, evidenceQuote: 'Lãi suất trước đây 5%/năm',
+      observedAt: new Date(Date.now() - 48 * 60 * 60 * 1000).toISOString(),
+      rateUnit: 'YEAR', rateRange: { minPct: '5', maxPct: '5' }, anomalyFlagsJson: [], feeMentionsJson: [], diffSummaryJson: [],
+    }])
+    const stale = await prisma.loanRateCrawlProposal.findFirstOrThrow({ where: { sourceUrl, status: 'PENDING_REVIEW' } })
+    await expect(service.review(stale.id, 'APPROVED', productId)).rejects.toMatchObject({ status: 400 })
   } finally {
     try {
-      await prisma.loanRateCrawlProposal.deleteMany({ where: { sourceUrl, ...(proposalId && { id: proposalId }) } })
+      await prisma.loanRateCrawlProposal.deleteMany({ where: { sourceUrl } })
       await prisma.financialProduct.deleteMany({ where: { id: productId } })
       await redis.del(homeMarketCacheKey)
     } finally {

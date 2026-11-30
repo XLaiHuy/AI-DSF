@@ -9,7 +9,7 @@ import { copilotAmounts, copilotBankCodes, copilotGoalAmounts, copilotLoanGoal, 
   copilotProfileAmounts, copilotRefinanceRates, copilotTerm } from './copilot-input'
 import { normalizeVietnamese } from './data/trusted-institutions'
 import { inspectForensicInput } from './forensic-prompt-guard'
-import { modalityGate } from './vn-colloquial-money'
+import { modalityGate, splitModalityClauses } from './vn-colloquial-money'
 
 export function proposeCopilotAction(raw: string): CopilotActionCard | undefined {
   const inspection = inspectForensicInput(raw)
@@ -48,7 +48,7 @@ export function proposeCopilotAction(raw: string): CopilotActionCard | undefined
     } }).data
   }
   if (gate.isProspective || !/\b(?:luu|cap nhat|ghi lai)\b.{0,60}\bho so\b/.test(plain)) return
-  const profile = copilotProfileAmounts(raw)
+  const profile = copilotProfileAmounts(splitModalityClauses(raw).filter(clause => !modalityGate(clause).isNegated).join(', '))
   const values = Object.fromEntries(Object.entries(profile).filter(([, value]) => value != null))
   if (!Object.keys(values).length) return
   return CopilotActionCardSchema.parse({ kind: 'UPDATE_PROFILE', values, ...token() })

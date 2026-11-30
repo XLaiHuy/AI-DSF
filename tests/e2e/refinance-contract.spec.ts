@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 
-for (const width of [1280, 390, 320]) {
+for (const width of [1280, 390, 360, 320]) {
   test('Đối chiếu hợp đồng lãi phẳng ở ' + width + 'px', async ({ page, context, baseURL }, info) => {
     await context.addCookies([{ name: 'fincopilot_e2e_mode', value: 'phase-two', url: baseURL! }])
     await page.setViewportSize({ width, height: width === 1280 ? 800 : 844 })

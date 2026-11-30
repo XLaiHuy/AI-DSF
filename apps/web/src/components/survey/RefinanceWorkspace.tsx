@@ -34,7 +34,7 @@ export function RefinanceWorkspace({ sourceAuditId, restored, review }: {
   const request = useRef<AbortController | null>(null)
   const queryClient = useQueryClient()
   const source = restored?.currentContract ?? (loaded?.sourceAuditId === sourceAuditId ? loaded : undefined)
-  const reviewRequired = review || Boolean(loaded?.earlySettlementFeeTiers)
+  const reviewRequired = review || Boolean(loaded?.earlySettlementFeeTiers || loaded?.requiresCurrentTerms)
   const offer = restored?.offers.find((item) => item.productId === selected) ?? restored?.offers[0]
   const edit = <K extends keyof typeof form>(key: K) => (value: typeof form[K]) => setForm((previous) => ({ ...previous, [key]: value }))
 
@@ -71,7 +71,7 @@ export function RefinanceWorkspace({ sourceAuditId, restored, review }: {
           schema: SurveyRefinanceHandoffSchema, signal: controller.signal,
         }).then(contract => {
           if (controller.signal.aborted) return
-          if (!review && !contract.earlySettlementFeeTiers) return calculate({ sourceAuditId }, controller)
+          if (!review && !contract.earlySettlementFeeTiers && !contract.requiresCurrentTerms) return calculate({ sourceAuditId }, controller)
           setLoaded(contract)
           const missing = new Set(contract.missingFields)
           setForm({ ...refinanceDraft(contract),
@@ -94,7 +94,7 @@ export function RefinanceWorkspace({ sourceAuditId, restored, review }: {
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (request.current) return
-    if (reviewRequired && source?.missingFields?.includes('earlySettlementFeePct') && !decimal(form.exitFee)) {
+    if (reviewRequired && !decimal(form.exitFee)) {
       setError('Nhập mức phí trả trước hạn đang áp dụng. Nhập 0 nếu hợp đồng xác nhận miễn phí.')
       return
     }
@@ -127,6 +127,7 @@ export function RefinanceWorkspace({ sourceAuditId, restored, review }: {
       </p>
       <p className="mt-2">{reviewRequired ? 'Nhập thông tin hiện tại theo sao kê hoặc xác nhận của bên cho vay.' :
         'Số tiền và kỳ hạn lấy từ hợp đồng. Kiểm tra dư nợ, số tháng còn lại và phí tất toán trước khi dùng kết quả.'}</p>
+      {loaded?.currentLaterRate && <p className="mt-2">Cập nhật số tháng còn hưởng ưu đãi theo sao kê. Bỏ mốc đổi lãi nếu ưu đãi đã kết thúc.</p>}
       {loaded?.earlySettlementFeeTiers && <ContractFeeTiers tiers={loaded.earlySettlementFeeTiers} />}
       <ContractMissingFields fields={(source.missingFields ?? []).filter(field =>
         ['remainingPrincipalVnd', 'remainingTermMonths', 'annualRatePct', 'earlySettlementFeePct', 'interestBasis', 'calcMethod'].includes(field))} />
