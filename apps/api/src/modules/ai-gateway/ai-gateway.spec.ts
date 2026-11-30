@@ -10,7 +10,8 @@ import { requestForensicIntent } from './forensic-intent.adapter'
 vi.mock('./ai-provider', () => ({
   requestObject: vi.fn(),
   requestTextStream: vi.fn(),
-  failureStatus: () => 'http_429',
+  failureStatus: (error: unknown) =>
+    error instanceof Error && (error.message === 'http_401' || error.message === 'http_403') ? error.message : 'http_429',
 }))
 vi.mock('./forensic-intent.adapter', () => ({ requestForensicIntent: vi.fn() }))
 
@@ -186,5 +187,49 @@ describe('AI gateway', () => {
     expect(requestForensicIntent).toHaveBeenCalledWith(
       'typesafe/decision', 'fixture', payload.text, expect.any(AbortSignal),
     )
+  })
+
+  it('compiles every AI task schema to OpenAI strict-compatible JSON Schema', () => {
+    const allowedFormats = new Set(['date-time', 'time', 'date', 'duration', 'email', 'hostname', 'ipv4', 'ipv6', 'uuid'])
+    const visit = (taskName: string, node: unknown) => {
+      if (!node || typeof node !== 'object') return
+      const record = node as Record<string, unknown>
+      expect(record, `${taskName} must not emit oneOf`).not.toHaveProperty('oneOf')
+      if (typeof record.format === 'string') {
+        expect(allowedFormats.has(record.format), `${taskName} uses unsupported format ${record.format}`).toBe(true)
+      }
+      if (record.type === 'object') {
+        const props = (record.properties ?? {}) as Record<string, unknown>
+        const required = new Set(Array.isArray(record.required) ? record.required : [])
+        expect(record.additionalProperties, `${taskName} missing additionalProperties: false`).toBe(false)
+        expect(required, `${taskName} must mark every property required`).toEqual(new Set(Object.keys(props)))
+        for (const propSchema of Object.values(props)) visit(taskName, propSchema)
+      }
+      if (record.items) visit(taskName, record.items)
+      for (const key of ['anyOf', 'allOf'] as const) {
+        const branch = record[key]
+        if (Array.isArray(branch)) branch.forEach((entry) => visit(taskName, entry))
+      }
+    }
+    for (const [taskName, schema] of Object.entries(AI_TASK_SCHEMAS)) {
+      visit(taskName, z.toJSONSchema(schema))
+    }
+    expect(AI_TASK_SCHEMAS.SURVEY_WEB_LOOKUP.safeParse({
+      found: true, institutionName: null, nominalRatePct: null, calcMethod: null, sourceUrl: null, effectiveDate: null,
+    }).success).toBe(false)
+    expect(AI_TASK_SCHEMAS.SURVEY_WEB_LOOKUP.safeParse({
+      found: false, institutionName: null, nominalRatePct: null, calcMethod: null, sourceUrl: null, effectiveDate: null,
+    }).success).toBe(true)
+  })
+
+  it('opens a circuit breaker on http_401 and http_403 provider failures', async () => {
+    for (const status of ['http_401', 'http_403'] as const) {
+      mockedRequest.mockReset()
+      mockedRequest.mockRejectedValueOnce(new Error(status)).mockResolvedValue(sample)
+      const service = gateway({ OPENAI_API_KEY: 'fixture', GOOGLE_GENERATIVE_AI_API_KEY: 'fixture' })
+      await service.generateWithProvider(task, AI_TASK_SCHEMAS[task], payload)
+      await service.generateWithProvider(task, AI_TASK_SCHEMAS[task], payload)
+      expect(mockedRequest.mock.calls.map(([route]) => route.provider)).toEqual(['openai', 'google', 'google'])
+    }
   })
 })

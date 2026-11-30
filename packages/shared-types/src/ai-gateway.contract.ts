@@ -30,7 +30,7 @@ export const AI_TASK_SCHEMAS = {
     topics: z.array(z.string()),
     extractedFacts: z.array(z.string()),
     aiAssessment: z.string(),
-    actionItems: z.array(z.string().trim().min(1).max(300)).max(3).optional(),
+    actionItems: z.array(z.string().trim().min(1).max(300)).max(3),
     // Only return a delta when a source explicitly states the before/after rate values.
     suggestedRateDelta: decimalString.nullable(),
     isFraudAlert: z.boolean(),
@@ -51,24 +51,23 @@ export const AI_TASK_SCHEMAS = {
       interpretation: z.string().trim().max(280).nullable(),
     })).max(10),
   }),
-  SURVEY_WEB_LOOKUP: z.discriminatedUnion('found', [
-    z.strictObject({
-      found: z.literal(true),
-      institutionName: z.string(),
-      nominalRatePct: nonnegativeDecimal,
-      calcMethod: CalcMethod,
-      sourceUrl: z.url(),
-      effectiveDate: z.iso.date(),
-    }),
-    z.strictObject({
-      found: z.literal(false),
-      institutionName: z.null(),
-      nominalRatePct: z.null(),
-      calcMethod: z.null(),
-      sourceUrl: z.null(),
-      effectiveDate: z.null(),
-    }),
-  ]),
+  SURVEY_WEB_LOOKUP: z.strictObject({
+    found: z.boolean(),
+    institutionName: z.string().nullable(),
+    nominalRatePct: nonnegativeDecimal.nullable(),
+    calcMethod: CalcMethod.nullable(),
+    sourceUrl: z.string().refine((value) => /^https?:\/\//i.test(value) && URL.canParse(value), 'URL nguồn phải hợp lệ').nullable(),
+    effectiveDate: z.iso.date().nullable(),
+  }).superRefine((value, ctx) => {
+    const fields = ['institutionName', 'nominalRatePct', 'calcMethod', 'sourceUrl', 'effectiveDate'] as const
+    for (const field of fields) {
+      if (value.found && value[field] === null) {
+        ctx.addIssue({ code: 'custom', path: [field], message: `${field} is required when found is true` })
+      } else if (!value.found && value[field] !== null) {
+        ctx.addIssue({ code: 'custom', path: [field], message: `${field} must be null when found is false` })
+      }
+    }
+  }),
   SURVEY_EXPLAIN: z.strictObject({
     summary: z.string(),
     tradeoffs: z.array(z.string()),
@@ -111,12 +110,12 @@ export const AI_TASK_SCHEMAS = {
   FORENSIC_CONVERSATION_GUIDE: z.strictObject({
     route: z.enum(['FINANCIAL_EDUCATION', 'NEEDS_DETAILS', 'SCAM_CHECK_INCOMPLETE', 'ASSISTANT_INFO', 'ACK_SMALLTALK', 'EMERGENCY_SCAM_RECOVERY', 'PROFILE_HEALTH_NAV', 'OFF_TOPIC', 'FULL_AUDIT']),
     answer: z.string().trim().min(1).max(900), suggestedPrompts: z.array(z.string().trim().min(1).max(140)).max(3),
-    domain: z.enum(['LOAN', 'INVEST', 'SAVINGS', 'PROFILE', 'SCAM']).optional(),
+    domain: z.enum(['LOAN', 'INVEST', 'SAVINGS', 'PROFILE', 'SCAM']).nullable(),
     slots: z.strictObject({
-      amountVnd: z.string().regex(/^\d{1,20}(?:\.\d{1,4})?$/).optional(),
-      termMonths: z.number().int().min(1).max(600).optional(),
-      goalNote: z.string().trim().min(1).max(160).optional(),
-    }).optional(),
+      amountVnd: z.string().regex(/^\d{1,20}(?:\.\d{1,4})?$/).nullable(),
+      termMonths: z.number().int().min(1).max(600).nullable(),
+      goalNote: z.string().trim().min(1).max(160).nullable(),
+    }).nullable(),
   }),
   PROFILE_PARSE_NATURAL: FinancialHealthRequestSchema,
   PROFILE_HEALTH_COACH: ProfileCoachAdviceSchema,

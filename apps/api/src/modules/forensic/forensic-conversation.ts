@@ -412,7 +412,7 @@ export async function routeForensicConversation(
     const affirmedGoal = goalNote && isAssertion(rawText) && payload.current_turn.includes(goalNote) && sanitize(goalNote)
     const template = planning ? surveyGuide(planning, {
       ...(previous.domain === planning || !previous.domain ? previous : {}),
-      ...explicitSlots(rawText, guide.slots?.amountVnd),
+      ...explicitSlots(rawText, guide.slots?.amountVnd ?? undefined),
       ...(affirmedGoal && { goalNote: affirmedGoal }),
     }) : guide.route === 'PROFILE_HEALTH_NAV' ? profileGuide : guide.route === 'SCAM_CHECK_INCOMPLETE' ? recoveryCheck : fallback
     return guidance({ ...template, intent: guide.route, message, suggestedPrompts })

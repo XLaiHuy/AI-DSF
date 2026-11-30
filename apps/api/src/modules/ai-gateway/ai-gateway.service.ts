@@ -289,7 +289,7 @@ export class AiGatewayService implements IAiGatewayService {
 
   private recordFailure(route: ModelRoute, error: unknown, signal: AbortSignal) {
     const status = failureStatus(error, signal)
-    if (status === 'http_429' || status === 'timeout' || status === 'http_404') {
+    if (status === 'http_429' || status === 'timeout' || status === 'http_404' || status === 'http_401' || status === 'http_403') {
       this.blockedUntil.set(`${route.provider}:${route.modelId}`, Date.now() + 60_000)
     }
   }

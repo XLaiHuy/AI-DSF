@@ -87,7 +87,7 @@ Sau khi kiểm tra HTTPS, điền địa chỉ công khai vào bản HTML của 
 | --- | --- | --- |
 | Toán tài chính | 85 ca đạt | `pnpm --filter @fincopilot/financial-math test` |
 | Bộ đọc nguồn ngân hàng | 15 ca đạt | `node --test scripts/bank-parsers/*.test.mjs` |
-| API và benchmark FERS | 1008 ca mặc định và 1 ca tích hợp Postgres/Redis khi bật `RUN_LOAN_RATE_INTEGRATION` | `pnpm --filter api exec vitest run src --pool=threads --maxWorkers=4 --testTimeout=15000` |
+| API và benchmark FERS | 1010 ca mặc định và 1 ca tích hợp Postgres/Redis khi bật `RUN_LOAN_RATE_INTEGRATION` | `pnpm --filter api exec vitest run src --pool=threads --maxWorkers=4 --testTimeout=15000` |
 | Trình duyệt Chromium | 132 ca đạt | `pnpm test:e2e -- --workers=2` |
 | Chất lượng mã và bản build | TypeScript cho API và web, ESLint và bản build đều đạt | `pnpm lint` và `pnpm build` |
 
