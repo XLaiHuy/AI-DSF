@@ -6,7 +6,7 @@
 
 ## Nguồn và giới hạn
 
-- Đã kiểm tra source frontend trong `apps/web/src`, các mô tả nghiệp vụ/wireframe có trong `docs/specs/00_CHEATSHEET_CHOT.md` và `docs/specs/02_Flowchart_Wireframe.md`, cùng tài liệu thiết kế trước đó trong `docs/UI_AUDIT.md` và `docs/DESIGN_DIRECTION.md`.
+- Đã kiểm tra source frontend trong `apps/web/src`, các mô tả nghiệp vụ/wireframe có trong `docs/specs/00_CHEATSHEET_CHOT.md` và `docs/specs/02_Flowchart_Wireframe.md`, cùng [audit Radar lịch sử](../archive/UI_AUDIT.md) và [hướng thiết kế ban đầu](../archive/DESIGN_DIRECTION.md).
 - Đã mở và quan sát trực tiếp các màn `/`, `/radar`, `/radar/[id]`, `/survey?mode=loan&amount=50000000&term=24` và `/admin` trên trình duyệt ở desktop 1440×1000 và mobile (ảnh màn hình Admin 360 px). `/radar` trước đó đã có screenshot 390×844 trong `docs/design/screenshots/`.
 - Chi tiết Radar có thể tải được dữ liệu fixture; trang Admin có 5 nguồn, 1 nguồn lỗi, catalog rỗng. Đây là nội dung môi trường dev, không đại diện cho mật độ dữ liệu production.
 - `docs/input/hihi.docx` không có trong checkout hiện tại. Bản brief UI/UX được cung cấp ngoài repo. Vì vậy các kết luận phạm vi nghiệp vụ chỉ dựa trên tài liệu `docs/specs/` và trạng thái code; cần đối chiếu lại với tài liệu gốc trước khi chốt các nội dung xung đột.
@@ -57,14 +57,14 @@
 - Vòng review screenshot xác nhận hierarchy rõ ở Home/Radar/detail, bảng Admin có hướng dẫn cho màn nhỏ. Không có dữ liệu thật ngoài fixture hiện tại; ảnh được capture từ API mock/dev.
 - Đã đo `documentElement.scrollWidth` tại 360, 390, 768 và 1440 px cho Home, Radar, detail, Survey và Admin: 20/20 viewport không tràn ngang. Menu mobile mở được và Escape đóng được.
 
-Screenshot cuối (viewport, API mock):
+Screenshot cuối (viewport, API mock). Các ảnh Radar có liên kết trong repo, các tên tệp còn lại ghi lại lần chụp.
 
 | Màn | Desktop 1440×1000 | Mobile 390×844 |
 |---|---|---|
-| Tổng quan | [`overview-desktop.png`](screenshots/overview-desktop.png) | [`overview-mobile.png`](screenshots/overview-mobile.png) |
+| Tổng quan | `overview-desktop.png` | `overview-mobile.png` |
 | Radar | [`radar-desktop.png`](screenshots/radar-desktop.png) | [`radar-mobile.png`](screenshots/radar-mobile.png) |
-| Chi tiết tin | [`article-detail-desktop.png`](screenshots/article-detail-desktop.png) | [`article-detail-mobile.png`](screenshots/article-detail-mobile.png) |
-| Khảo sát handoff | [`survey-handoff-desktop.png`](screenshots/survey-handoff-desktop.png) | [`survey-handoff-mobile.png`](screenshots/survey-handoff-mobile.png) |
-| Quản trị Radar | [`admin-desktop.png`](screenshots/admin-desktop.png) | [`admin-mobile.png`](screenshots/admin-mobile.png) |
+| Chi tiết tin | `article-detail-desktop.png` | `article-detail-mobile.png` |
+| Khảo sát handoff | `survey-handoff-desktop.png` | `survey-handoff-mobile.png` |
+| Quản trị Radar | `admin-desktop.png` | `admin-mobile.png` |
 
 Lưu ý: ảnh là ảnh viewport, vì vậy nội dung phía dưới màn hình cần cuộn để xem; thanh điều hướng cố định là thành phần của giao diện mobile.

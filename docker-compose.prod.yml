@@ -1,8 +1,17 @@
 name: fincopilot-prod
 
+x-logging: &bounded-logs
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   postgres:
     image: postgres:16-alpine
+    command: [postgres, -c, shared_buffers=512MB, -c, effective_cache_size=2GB, -c, work_mem=8MB, -c, maintenance_work_mem=128MB, -c, max_connections=100, -c, log_min_duration_statement=1000]
+    mem_limit: 2g
+    logging: *bounded-logs
     restart: unless-stopped
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-fincopilot}
@@ -18,7 +27,9 @@ services:
 
   redis:
     image: redis:7-alpine
-    command: [redis-server, --appendonly, 'yes']
+    command: [redis-server, --appendonly, 'yes', --maxmemory, 512mb, --maxmemory-policy, noeviction, --auto-aof-rewrite-percentage, '100', --auto-aof-rewrite-min-size, 64mb]
+    mem_limit: 768m
+    logging: *bounded-logs
     restart: unless-stopped
     volumes:
       - redis_data:/data
@@ -32,6 +43,8 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.api
+    mem_limit: 2g
+    logging: *bounded-logs
     restart: unless-stopped
     environment:
       DATABASE_URL: ${PROD_DATABASE_URL:?Set PROD_DATABASE_URL for the API container}
@@ -73,6 +86,8 @@ services:
         API_INTERNAL_URL: ${API_INTERNAL_URL:-http://api:4000}
         UPLOAD_MAX_MB: ${UPLOAD_MAX_MB:-20}
         PDF_MAX_PAGES: ${PDF_MAX_PAGES:-5}
+    mem_limit: 1g
+    logging: *bounded-logs
     restart: unless-stopped
     environment:
       UPLOAD_MAX_MB: ${UPLOAD_MAX_MB:-20}

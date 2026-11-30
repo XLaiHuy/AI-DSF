@@ -35,7 +35,7 @@
 - Shared contract: `packages/shared-types/src/ai-gateway.contract.ts`, `packages/shared-types/src/dto/radar.dto.ts`.
 - FE: `apps/web/src/app/radar/page.tsx`, `apps/web/src/app/globals.css`, `apps/web/src/components/radar/RadarDailyBrief.tsx`.
 - Tests: `apps/api/src/modules/radar/radar.service.spec.ts`, `tests/e2e/radar-daily-brief.spec.ts`.
-- Báo cáo: `docs/changes/RADAR_DAILY_BRIEF_HOTNEWS_REC.md`.
+- Báo cáo: `docs/audits/RADAR_DAILY_BRIEF_HOTNEWS_REC.md`.
 - Phụ thuộc integration về ảnh: Prisma schema và hai migration image-rights hiện có; API quản trị/queue duyệt quyền; `CategoryArtwork`; màn chi tiết bài; shared shell; DB/admin tests, mock API và các tài liệu ERD/design được liệt kê trong commit.
 
 ## 5. Thay đổi API

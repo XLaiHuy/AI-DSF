@@ -1,6 +1,6 @@
 # FINCOPILOT — Hướng thiết kế Radar
 
-> **Tài liệu lịch sử.** Hướng thiết kế ban đầu chỉ áp dụng cho prototype Radar. Hướng hiện hành, gồm Radar và các màn hiện hữu trong phạm vi, nằm tại [docs/design/DESIGN_DIRECTION.md](design/DESIGN_DIRECTION.md); tokens dùng chung được đặc tả trong [Design System](design/DESIGN_SYSTEM.md).
+> **Tài liệu lịch sử.** Hướng thiết kế ban đầu chỉ áp dụng cho prototype Radar. Hướng hiện hành, gồm Radar và các màn hiện hữu trong phạm vi, nằm tại [docs/design/DESIGN_DIRECTION.md](../design/DESIGN_DIRECTION.md); tokens dùng chung được đặc tả trong [Design System](../design/DESIGN_SYSTEM.md).
 
 ## Mục tiêu
 
@@ -85,8 +85,8 @@ Màn mẫu: `/radar` với danh sách tin và bộ lọc đã có; không thêm 
 
 ### Screenshot vòng duyệt
 
-- Desktop 1440×1000: [`radar-desktop.png`](design/screenshots/radar-desktop.png)
-- Mobile 390×844: [`radar-mobile.png`](design/screenshots/radar-mobile.png)
+- Desktop 1440×1000: [`radar-desktop.png`](../design/screenshots/radar-desktop.png)
+- Mobile 390×844: [`radar-mobile.png`](../design/screenshots/radar-mobile.png)
 
 Trong shell dùng chung, nút Hồ sơ trên topbar được ẩn dưới 640 px vì cùng chức năng đã có ở bottom navigation; thay đổi này sửa tràn ngang tại 360 px. Các route khác chưa được redesign.
 

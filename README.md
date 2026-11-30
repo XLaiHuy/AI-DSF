@@ -1,4 +1,4 @@
-# FinCopilot AI V2.3
+# FinCopilot AI V2.3.1
 
 Bản phát hành dự thi MoMo Tech Contest 2026 · Nhánh tích hợp `dev`
 
@@ -6,7 +6,7 @@ FinCopilot AI giúp cá nhân và hộ gia đình Việt Nam kiểm tra dấu hi
 
 ## Trải nghiệm dành cho Ban Giám khảo
 
-Chế độ khách mở ngay từ trang chủ. Tài khoản dùng thử **`demo@fincopilot.vn`** với mật khẩu **`Demo@FinCopilot2026!`** có hồ sơ tài chính, một khoản vay, một mục tiêu và hai báo cáo tổng hợp. Cấu hình tài khoản này dành cho môi trường demo chứa dữ liệu mẫu. [Hướng dẫn A4 (PDF)](docs/submission/HuongDanSuDung_FinCopilotAI_A4.pdf) · [Bản HTML](docs/submission/HuongDanSuDung_FinCopilotAI_A4.html)
+Chế độ khách mở ngay từ trang chủ. Tài khoản dùng thử **`demo@fincopilot.vn`** với mật khẩu **`Demo@FinCopilot2026!`** có hồ sơ tài chính, một khoản vay, một mục tiêu và hai báo cáo tổng hợp. Cấu hình tài khoản này dành cho môi trường demo chứa dữ liệu mẫu. [Hướng dẫn A4 (PDF)](docs/submission/HuongDanSuDung_FinCopilotAI_A4.pdf) · [Slide dự thi (PDF)](docs/submission/Slide_FinCopilotAI_MoMoTechContest2026.pdf)
 
 | Màn hình | Trải nghiệm |
 | --- | --- |
@@ -26,12 +26,24 @@ Liên kết từ báo cáo hợp đồng chuyển các điều khoản sang ch�
 | API | NestJS 11, Fastify, Prisma 6, PostgreSQL 16, Redis 7 và BullMQ trong `apps/api` |
 | Hợp đồng dữ liệu | Kiểm tra kiểu và định dạng bằng Zod trong `packages/shared-types` |
 | Công cụ tính toán | `decimal.js` trong `packages/financial-math` cho APR/EAR, DTI, so sánh đảo nợ và lập kế hoạch tích lũy |
-| Cơ sở dữ liệu | **19** migration Prisma, mới nhất là `20261130160000_add_market_article_summary` |
+| Cơ sở dữ liệu | **20** migration Prisma, mới nhất là `20261130235500_add_perf_and_maintenance_indexes` |
 | Quản trị | `/admin` dùng quyền ADMIN để cập nhật nguồn, danh mục và duyệt cảnh báo trước khi công bố |
 
 FERS-v1 ghi nhận bằng chứng, mức độ tin cậy và hướng xử lý. Khi quy tắc tất định khóa kết luận rủi ro cao, diễn giải của mô hình phải giữ kết luận đó. API kiểm tra quyền truy cập báo cáo và nguồn gốc yêu cầu. Web áp dụng CSP, còn dữ liệu cá nhân dùng phản hồi `no-store`.
 
 Huy phụ trách nền tảng và Giám định. Tân phụ trách Khảo sát và tài chính định lượng. Tài phụ trách Radar, quản trị và dữ liệu. [Kiến trúc và ERD](docs/specs/03_TechStack_KienTruc_ERD.md) · [Hợp đồng API và ca mẫu](docs/specs/05_Agent_Coding_Spec.md)
+
+## Cấu trúc mã nguồn
+
+| Thư mục | Nội dung |
+| --- | --- |
+| `apps/` | Web, API, schema, migration và seed |
+| `packages/` | Hợp đồng dữ liệu và thư viện tính toán tài chính |
+| `config/` | Nguồn dữ liệu, danh mục lãi suất và định tuyến AI |
+| `deploy/oci/` | [Vận hành Docker Compose, Caddy và sao lưu trên OCI](deploy/oci/README.md) |
+| `docs/` | [Mục lục đặc tả, thiết kế, kiểm thử và hồ sơ dự thi](docs/README.md) |
+| `scripts/` | Công cụ thu thập, phân tích nguồn và xuất PDF |
+| `tests/` | Kiểm thử đầu cuối trên trình duyệt |
 
 ## Chạy cục bộ
 
@@ -56,6 +68,8 @@ Mở `http://localhost:3000`. API trên cổng `4000` cung cấp điểm kiểm 
 
 ### VPS bằng Docker Compose và HTTPS
 
+Máy `fincopilot-v23` trên Oracle Cloud có hướng dẫn riêng cho DNS, TLS, SSE và sao lưu. [Runbook OCI](deploy/oci/README.md)
+
 1. Dùng bản sao `.env.example` trong thư mục triển khai. Điền `APP_BASE_URL` bằng origin HTTPS công khai, đặt `JWT_SECRET` và `ADMIN_SEED_PASSWORD` riêng cho môi trường, rồi đặt `POSTGRES_PASSWORD` và `PROD_DATABASE_URL` tương ứng. Mã hóa URL các ký tự đặc biệt trong thông tin đăng nhập PostgreSQL. Lưu giá trị bí mật trong môi trường triển khai.
 2. Đặt `RUN_MIGRATIONS_ON_START=true` cho lần khởi tạo với một bản sao API. Sau khi migrate và seed thành công, đặt lại `false` và tái tạo riêng API trong lần triển khai sau. Sao lưu PostgreSQL trước mỗi đợt chạy migration.
 3. Kiểm tra cấu hình và chạy bốn dịch vụ. File Compose giữ PostgreSQL, Redis và API trên mạng nội bộ, còn web chỉ lắng nghe cổng host loopback. Đặt DNS trỏ vào VPS và dùng Caddy làm reverse proxy TLS.
@@ -72,7 +86,7 @@ demo.example.com {
 }
 ```
 
-Sau khi kiểm tra HTTPS, điền địa chỉ công khai vào bản HTML của hướng dẫn, kết xuất lại PDF một trang, và dùng chính địa chỉ đó trong hồ sơ dự thi. Khi dùng proxy khác, cần chuyển tiếp phản hồi streaming của Giám định và cho phép kích thước tải lên theo cấu hình API. [Thứ tự khởi động Compose](https://docs.docker.com/compose/how-tos/startup-order/)
+Sau khi kiểm tra HTTPS, chạy `node scripts/export-submission-pdfs.mjs --url=https://demo.example.com` với địa chỉ công khai của đội để xuất lại hướng dẫn A4 và slide. Khi dùng proxy khác, cần chuyển tiếp phản hồi streaming của Giám định và cho phép kích thước tải lên theo cấu hình API. [Thứ tự khởi động Compose](https://docs.docker.com/compose/how-tos/startup-order/)
 
 ### Railway hoặc Render
 
@@ -87,7 +101,7 @@ Sau khi kiểm tra HTTPS, điền địa chỉ công khai vào bản HTML của 
 | --- | --- | --- |
 | Toán tài chính | 85 ca đạt | `pnpm --filter @fincopilot/financial-math test` |
 | Bộ đọc nguồn ngân hàng | 15 ca đạt | `node --test scripts/bank-parsers/*.test.mjs` |
-| API và benchmark FERS | 1014 ca mặc định và 1 ca tích hợp Postgres/Redis khi bật `RUN_LOAN_RATE_INTEGRATION` | `pnpm --filter api exec vitest run src --pool=threads --maxWorkers=4 --testTimeout=15000` |
+| API và benchmark FERS | 1017 ca mặc định và 1 ca tích hợp Postgres/Redis khi bật `RUN_LOAN_RATE_INTEGRATION` | `pnpm --filter api exec vitest run src --pool=threads --maxWorkers=4 --testTimeout=15000` |
 | Trình duyệt Chromium | 132 ca đạt | `pnpm test:e2e -- --workers=2` |
 | Chất lượng mã và bản build | TypeScript cho API và web, ESLint và bản build đều đạt | `pnpm lint` và `pnpm build` |
 

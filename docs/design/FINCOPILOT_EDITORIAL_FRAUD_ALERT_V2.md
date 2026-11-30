@@ -16,8 +16,8 @@ Cả hai dùng HTML/fixture cô lập tại `artifacts/fraud-alert/editorial-v2/
 
 | Phương án | Desktop | Mobile | Nhận xét |
 | --- | --- | --- | --- |
-| A — trang nhất | [Ảnh](../../artifacts/fraud-alert/editorial-v2/prototype-a-desktop.png) | [Ảnh](../../artifacts/fraud-alert/editorial-v2/prototype-a-mobile.png) | Ảnh và tít chính cân bằng; bài phụ ở hàng ngắn; dẫn chứng gần câu cảnh báo. Mobile còn đủ chỗ cho hai bài phụ. |
-| B — tạp chí | [Ảnh](../../artifacts/fraud-alert/editorial-v2/prototype-b-desktop.png) | [Ảnh](../../artifacts/fraud-alert/editorial-v2/prototype-b-mobile.png) | Ảnh ngang nổi bật nhưng chiếm nhiều chiều cao; các cảnh báo phụ và dẫn chứng xuống sâu. |
+| A — trang nhất | [Ảnh](https://github.com/XLaiHuy/AI-DSF/blob/0416000dba28244f07870b3f246e3be3b6d83abd/artifacts/fraud-alert/editorial-v2/prototype-a-desktop.png) | [Ảnh](https://github.com/XLaiHuy/AI-DSF/blob/0416000dba28244f07870b3f246e3be3b6d83abd/artifacts/fraud-alert/editorial-v2/prototype-a-mobile.png) | Ảnh và tít chính cân bằng; bài phụ ở hàng ngắn; dẫn chứng gần câu cảnh báo. Mobile còn đủ chỗ cho hai bài phụ. |
+| B — tạp chí | [Ảnh](https://github.com/XLaiHuy/AI-DSF/blob/0416000dba28244f07870b3f246e3be3b6d83abd/artifacts/fraud-alert/editorial-v2/prototype-b-desktop.png) | [Ảnh](https://github.com/XLaiHuy/AI-DSF/blob/0416000dba28244f07870b3f246e3be3b6d83abd/artifacts/fraud-alert/editorial-v2/prototype-b-mobile.png) | Ảnh ngang nổi bật nhưng chiếm nhiều chiều cao; các cảnh báo phụ và dẫn chứng xuống sâu. |
 
 **Chọn A.** Phương án này gần nhịp tin lớn/tin nhỏ của Gridstudio và phù hợp khung đọc Bace hơn. So với Monzo, hướng dẫn phòng tránh vẫn trực tiếp nhưng không giả định người đọc đang ở một giao dịch thanh toán.
 
@@ -30,7 +30,7 @@ Cả hai dùng HTML/fixture cô lập tại `artifacts/fraud-alert/editorial-v2/
 - Ảnh SVG được ghi “Minh họa gốc · không phải ảnh sự việc”. API cảnh báo hiện không có ảnh bài viết; không dùng ảnh của bài khác để gán cho cảnh báo.
 - Trên mobile, thứ tự đọc của bài chính là metadata và tiêu đề → ảnh → hướng dẫn và nguồn. Sidebar của shell vẫn ở sau nội dung.
 
-Ảnh giao diện thật sau khi tích hợp: [desktop](../../artifacts/fraud-alert/editorial-v2/final/feed-desktop.png), [390px](../../artifacts/fraud-alert/editorial-v2/final/feed-mobile.png), [320px](../../artifacts/fraud-alert/editorial-v2/final/feed-narrow.png). Ảnh chi tiết: [desktop](../../artifacts/fraud-alert/editorial-v2/final/detail-desktop.png), [mobile](../../artifacts/fraud-alert/editorial-v2/final/detail-mobile.png).
+Ảnh giao diện thật sau khi tích hợp: [desktop](https://github.com/XLaiHuy/AI-DSF/blob/0416000dba28244f07870b3f246e3be3b6d83abd/artifacts/fraud-alert/editorial-v2/final/feed-desktop.png), [390px](https://github.com/XLaiHuy/AI-DSF/blob/0416000dba28244f07870b3f246e3be3b6d83abd/artifacts/fraud-alert/editorial-v2/final/feed-mobile.png), [320px](https://github.com/XLaiHuy/AI-DSF/blob/0416000dba28244f07870b3f246e3be3b6d83abd/artifacts/fraud-alert/editorial-v2/final/feed-narrow.png). Ảnh chi tiết: [desktop](https://github.com/XLaiHuy/AI-DSF/blob/0416000dba28244f07870b3f246e3be3b6d83abd/artifacts/fraud-alert/editorial-v2/final/detail-desktop.png), [mobile](https://github.com/XLaiHuy/AI-DSF/blob/0416000dba28244f07870b3f246e3be3b6d83abd/artifacts/fraud-alert/editorial-v2/final/detail-mobile.png).
 
 ## 4. Review ảnh chụp và chỉnh sửa
 

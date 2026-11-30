@@ -72,6 +72,7 @@ model ArticleSource {
   threatEvidence      ThreatEvidence[]
 
   @@id([articleId, sourceId])
+  @@index([sourceId, normalizedSourceUrl], map: "article_source_source_id_normalized_url_idx")
   @@map("article_source")
 }
 
@@ -81,6 +82,7 @@ model ArticleCategory {
   article      MarketArticle @relation(fields: [articleId], references: [id], onDelete: NoAction, onUpdate: NoAction)
 
   @@id([articleId, categoryCode])
+  @@index([categoryCode], map: "article_category_category_code_idx")
   @@map("article_category")
 }
 
@@ -285,6 +287,7 @@ model ArticleImpactAnalysis {
   profile            FinancialProfile? @relation(fields: [profileId], references: [id], onDelete: NoAction, onUpdate: NoAction)
 
   @@index([articleId, analysisMode, profileId, createdAt], map: "article_impact_analyses_article_id_analysis_mode_profile_id_idx")
+  @@index([analysisMode, createdAt], map: "article_impact_analyses_mode_created_at_idx")
   @@map("article_impact_analyses")
 }
 
@@ -541,6 +544,7 @@ model ForensicQrPayload {
   createdAt             DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
   audit                 ForensicAudit @relation(fields: [auditId], references: [id], onDelete: NoAction, onUpdate: NoAction)
 
+  @@index([auditId], map: "forensic_qr_payloads_audit_id_idx")
   @@map("forensic_qr_payloads")
 }
 
@@ -558,5 +562,6 @@ model ForensicFinding {
   audit              ForensicAudit    @relation(fields: [auditId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   matchedIndicator   ThreatIndicator? @relation(fields: [matchedIndicatorId], references: [id], onDelete: NoAction, onUpdate: NoAction)
 
+  @@index([auditId], map: "forensic_findings_audit_id_idx")
   @@map("forensic_findings")
 }

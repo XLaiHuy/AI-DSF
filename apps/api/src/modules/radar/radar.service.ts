@@ -896,7 +896,10 @@ export class RadarService extends WorkerHost implements OnModuleInit {
     if (!/^https?:$/.test(new URL(sourceUrl).protocol) || !entry.title) return
     const summaryText = entry.description || undefined
     const hash = createHash('sha256').update(`${entry.title.trim().toLocaleLowerCase('vi')}|${entry.description.trim().toLocaleLowerCase('vi')}|${entry.publishedAt?.toISOString() ?? ''}`).digest('hex')
-    const exact = await this.prisma.articleSource.findFirst({ where: { sourceId: source.id, normalizedSourceUrl: normalizedUrl } })
+    const exact = await this.prisma.articleSource.findFirst({
+      where: { sourceId: source.id, normalizedSourceUrl: normalizedUrl },
+      select: { articleId: true, lastSeenAt: true },
+    })
     const canonical = exact
       ? await this.prisma.marketArticle.findUnique({ where: { id: exact.articleId } })
       : await this.prisma.marketArticle.findFirst({ where: { contentHash: hash, feedStatus: 'ACTIVE' }, orderBy: { createdAt: 'asc' } })
@@ -917,6 +920,7 @@ export class RadarService extends WorkerHost implements OnModuleInit {
       data: { imageUrl: missingImage, summaryText: missingSummary },
     })
     const seenAt = new Date()
+    if (exact?.lastSeenAt instanceof Date && seenAt.getTime() - exact.lastSeenAt.getTime() < 6 * 3_600_000) return
     await this.prisma.articleSource.upsert({
       where: { articleId_sourceId: { articleId: article.id, sourceId: source.id } },
       create: { articleId: article.id, sourceId: source.id, sourceUrl, normalizedSourceUrl: normalizedUrl, firstSeenAt: seenAt, lastSeenAt: seenAt },

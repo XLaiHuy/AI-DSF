@@ -3,13 +3,13 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Hướng dẫn sử dụng FinCopilot AI V2.3</title>
+  <title>Hướng dẫn sử dụng FinCopilot AI V2.3.1</title>
   <style>
     @page { size: A4; margin: 10mm 12mm; }
     * { box-sizing: border-box; }
     body {
       margin: 0;
-      color: #202641;
+      color: #161b2e;
       background: #fff;
       font: 10.5pt/1.47 Arial, sans-serif;
       -webkit-print-color-adjust: exact;
@@ -18,12 +18,12 @@
     main { width: min(100%, 186mm); margin-inline: auto; }
     h1, h2, h3, p { margin: 0; }
     h1 { color: #fff; font-size: 34pt; line-height: 1.07; letter-spacing: -.04em; }
-    h2 { color: #252256; font-size: 15pt; line-height: 1.15; }
-    h3 { color: #252256; font-size: 11.25pt; line-height: 1.3; }
-    a { color: #3b2b92; }
+    h2 { color: #161b2e; font-size: 15pt; line-height: 1.15; }
+    h3, .access h2, .architecture h2 { color: #161b2e; font-size: 11.25pt; line-height: 1.3; }
+    a { color: #1d6f52; }
     code { font: 9.25pt Consolas, monospace; overflow-wrap: anywhere; }
-    .hero { padding: 7.5mm; border-radius: 4mm; background: #242056; color: #f4f0ff; }
-    .eyebrow { margin-bottom: 2.75mm; color: #e0d8ff; font-size: 10pt; font-weight: bold; }
+    .hero { padding: 7.5mm; border-radius: 4mm; background: #161b2e; color: #faf8f4; }
+    .eyebrow { margin-bottom: 2.75mm; color: #edc5b6; font-size: 10pt; font-weight: bold; }
     .edition { margin-top: 2mm; font-size: 15pt; }
     .hero-copy { margin-top: 3.2mm; }
     .access {
@@ -32,15 +32,16 @@
       gap: 3mm 5mm;
       margin-top: 5mm;
       padding: 4.5mm 5.5mm;
-      border: 1px solid #cec4f4;
+      border: 1px solid #e1d7cb;
       border-radius: 3mm;
-      background: #f4efff;
+      background: #faf8f4;
     }
     .access dl { margin: 1.4mm 0 0; }
     .access dt { float: left; clear: left; width: 22mm; }
     .access dd { margin-inline-start: 22mm; }
-    .live-url { display: block; margin-top: 2mm; color: #392680; font-weight: bold; }
-    .guest { grid-column: 1 / -1; padding-top: 2mm; border-top: 1px solid #d9d1f1; }
+    .live-url { display: block; margin-top: 1mm; color: #1d6f52; font-weight: bold; }
+    .placeholder { margin-top: .7mm; color: #605b57; font-size: 9pt; }
+    .guest { grid-column: 1 / -1; padding-top: 2mm; border-top: 1px solid #e1d7cb; }
     .journey { margin-top: 6mm; }
     ol { padding: 0; margin: 2.75mm 0 0; list-style: none; }
     li {
@@ -48,7 +49,7 @@
       grid-template-columns: 8mm minmax(0, 1fr);
       gap: 3mm;
       padding-block: 3mm;
-      border-top: 1px solid #e0ddef;
+      border-top: 1px solid #e1d7cb;
       break-inside: avoid;
     }
     li p { margin-top: 1mm; }
@@ -59,11 +60,11 @@
       width: 7mm;
       height: 7mm;
       border-radius: 50%;
-      background: #eae2ff;
-      color: #3b2b92;
+      background: #f2dfd6;
+      color: #a84a32;
       font-weight: bold;
     }
-    .architecture { margin-top: 4mm; padding: 4mm 5mm; border-left: 1mm solid #6e4bd1; background: #f6f5fa; }
+    .architecture { margin-top: 4mm; padding: 4mm 5mm; border-left: 1mm solid #a84a32; background: #faf8f4; }
     .architecture p { margin-top: 1mm; font-size: 9.6pt; }
     @media screen {
       body { padding: 10mm 12mm; }
@@ -80,18 +81,18 @@
     <header class="hero">
       <p class="eyebrow">MoMo Tech Contest 2026 · Trợ lý AI · Chống lừa đảo</p>
       <h1>FinCopilot AI</h1>
-      <p class="edition">Hướng dẫn sử dụng · V2.3</p>
+      <p class="edition">Hướng dẫn sử dụng · V2.3.1</p>
       <p class="hero-copy"><strong>Dành cho</strong> cá nhân và hộ gia đình Việt Nam sử dụng dịch vụ tài chính số.</p>
     </header>
 
     <section class="access" aria-label="Truy cập và đăng nhập">
       <div>
-        <h3>Link truy cập trực tuyến</h3>
-        <!-- Thay bằng liên kết HTTPS của đội trước khi nộp. -->
-        <code class="live-url">https://&lt;DIEN-URL-LIVE-CUA-DOI&gt;</code>
+        <h2>Link truy cập trực tuyến</h2>
+        <a class="live-url" data-live-url><code>https://&lt;DOMAIN-LIVE-CUA-DOI&gt;</code></a>
+        <p class="placeholder" data-url-placeholder>Tên miền sẽ được điền trước khi nộp.</p>
       </div>
       <div>
-        <h3>Tài khoản dùng thử BGK</h3>
+        <h2>Tài khoản dùng thử BGK</h2>
         <dl>
           <dt>Email</dt><dd><code>demo@fincopilot.vn</code></dd>
           <dt>Mật khẩu</dt><dd><code>Demo@FinCopilot2026!</code></dd>
@@ -113,18 +114,18 @@
         </div></li>
         <li><span class="step" aria-hidden="true">3</span><div>
           <h3>So sánh khoản vay và lập mục tiêu <code>/survey</code></h3>
-          <p>Từ báo cáo hợp đồng, bấm <strong>So sánh hợp đồng này với ngân hàng</strong> để mở Đảo nợ. Mở <strong>Tích lũy &amp; Mục tiêu</strong> để thử kế hoạch mua nhà. Các phép tính dùng <code>decimal.js</code>.</p>
+          <p>Từ Contract X-Ray, bấm <strong>So sánh hợp đồng này với ngân hàng</strong> để mở Đảo nợ. Khảo sát có năm chế độ: vay, đảo nợ, tự nhập so sánh, đầu tư/tích lũy và lập mục tiêu.</p>
         </div></li>
         <li><span class="step" aria-hidden="true">4</span><div>
           <h3>Mở hồ sơ tài chính <code>/profile</code> và Radar <code>/radar</code></h3>
-          <p>Đăng nhập tài khoản BGK để xem Sổ vay và sức khỏe tài chính. Dùng Radar để đọc phân tích tiếng Việt và mở lại nguồn tin gốc.</p>
+          <p>Radar đọc nội dung bài gốc, kể cả dữ liệu nén, để trích số liệu. Chọn <strong>Tổng quát</strong> để đọc ngay hoặc đăng nhập để xem <strong>Cá nhân hóa</strong> theo hồ sơ và thử Sổ vay.</p>
         </div></li>
       </ol>
     </section>
 
     <aside class="architecture" aria-labelledby="reliability-title">
-      <h3 id="reliability-title">Kiến trúc và độ tin cậy</h3>
-      <p>Next.js, NestJS, PostgreSQL và Redis. Quy tắc xác định khóa kết luận rủi ro cao. Tệp tải lên được xử lý trong bộ nhớ rồi xóa; dữ liệu định danh được che trước khi lưu báo cáo.</p>
+      <h2 id="reliability-title">Kiến trúc và độ tin cậy</h2>
+      <p>AI Gateway hỗ trợ đọc và giải thích bằng chứng. Quy tắc xác định khóa kết luận rủi ro cao, còn <code>decimal.js</code> tính chi phí vay. Tệp tải lên được xóa khỏi bộ nhớ sau khi xử lý, dữ liệu định danh được che trước khi lưu báo cáo.</p>
     </aside>
   </main>
 </body>

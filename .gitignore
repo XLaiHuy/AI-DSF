@@ -11,6 +11,8 @@ uploads/*
 *.log
 *.tsbuildinfo
 playwright-report/
+.playwright-cli/
+output/
 test-results/
 next-env.d.ts
 .codegraph/

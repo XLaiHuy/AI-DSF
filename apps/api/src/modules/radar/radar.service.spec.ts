@@ -324,6 +324,39 @@ describe('Radar analysis reuse and ingestion limits', () => {
       expect(classifyIngestion).toHaveBeenCalledTimes(10)
     } finally { vi.unstubAllGlobals() }
   })
+
+  it.each([
+    { hours: 1, writes: 0 },
+    { hours: 6, writes: 1 },
+    { hours: 7, writes: 1 },
+  ])('refreshes source and category only after the six-hour window ($hours hours)', async ({ hours, writes }) => {
+    const articleSource = {
+      findFirst: vi.fn().mockResolvedValue({ articleId: 'prior', lastSeenAt: new Date(Date.now() - hours * 3_600_000) }),
+      upsert: vi.fn(),
+    }
+    const articleCategory = { upsert: vi.fn() }
+    const imageUrl = 'https://publisher.example/photo.jpg'
+    const source = { id: 's1', sourceKey: 'publisher', endpointUrl: 'https://publisher.example/rss', sourceType: 'RSS' }
+    const feed = `<rss><channel><item><title>Tin lãi suất</title><link>https://publisher.example/story</link>
+      <media:content url="${imageUrl}" medium="image"/></item></channel></rss>`
+    const service = Object.create(RadarService.prototype) as RadarService
+    Object.assign(service, { prisma: {
+      articleSource, articleCategory, marketArticle: { findUnique: vi.fn().mockResolvedValue({ id: 'prior', imageUrl }) },
+      marketSource: { findMany: vi.fn().mockResolvedValue([source]), update: vi.fn() },
+    }, logger: { warn: vi.fn() } })
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(feed)))
+    try {
+      await expect(service.process({ name: 'fetch-all', data: {} } as Job))
+        .resolves.toMatchObject({ results: [{ status: 'SUCCESS', items: 1 }] })
+      expect(articleSource.findFirst).toHaveBeenCalledWith({
+        where: { sourceId: 's1', normalizedSourceUrl: 'https://publisher.example/story' },
+        select: { articleId: true, lastSeenAt: true },
+      })
+      expect(articleSource.upsert).toHaveBeenCalledTimes(writes)
+      if (writes) expect(articleCategory.upsert).toHaveBeenCalled()
+      else expect(articleCategory.upsert).not.toHaveBeenCalled()
+    } finally { vi.unstubAllGlobals() }
+  })
 })
 
 describe('Radar V2 parsing and date rules', () => {

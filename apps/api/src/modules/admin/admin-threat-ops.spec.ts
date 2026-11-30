@@ -301,34 +301,59 @@ describe('daily database maintenance', () => {
     expect(repeat.startDate).toBeGreaterThanOrEqual(earliest)
   })
 
-  it('purges only eligible guest sessions and unverified singleton proposals after their children', async () => {
+  it('purges eligible guest records, derived impact cache and unverified drafts in a serializable batch', async () => {
     const auditId = randomUUID()
-    const proposalId = randomUUID()
-    const entity = (id: string) => ({
-      findMany: vi.fn().mockResolvedValue([{ id }]),
-      deleteMany: vi.fn().mockResolvedValue({ count: 1 }),
+    const guestThreadIds = [randomUUID(), randomUUID()]
+    const impactId = randomUUID()
+    const proposalIds = [randomUUID(), randomUUID(), randomUUID()]
+    const entity = (...ids: string[]) => ({
+      findMany: vi.fn().mockResolvedValue(ids.map(id => ({ id }))),
+      deleteMany: vi.fn().mockResolvedValue({ count: ids.length }),
     })
     const tx = { calculationSession: entity(randomUUID()), forensicAudit: entity(auditId),
       forensicFinding: entity(randomUUID()), forensicQrPayload: entity(randomUUID()),
-      financialProfile: entity(randomUUID()), threatAlert: entity(proposalId),
+      copilotThread: entity(...guestThreadIds), articleImpactAnalysis: entity(impactId),
+      financialProfile: entity(randomUUID()), threatAlert: entity(...proposalIds),
       threatIndicator: entity(randomUUID()), threatEvidence: entity(randomUUID()) }
-    const prisma = { $transaction: vi.fn(async cb => cb(tx)) } as unknown as PrismaService
+    const transaction = vi.fn(async cb => cb(tx))
+    const prisma = { $transaction: transaction } as unknown as PrismaService
     const scheduler = new MaintenanceScheduler({} as Queue, prisma)
-    await expect(scheduler.process({ name: 'daily-db-maintenance' } as Parameters<MaintenanceScheduler['process']>[0]))
-      .resolves.toEqual({ calculations: 1, audits: 1, profiles: 1, proposals: 1 })
+    const now = Date.parse('2026-11-30T12:00:00Z')
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(now)
+    try {
+      await expect(scheduler.process({ name: 'daily-db-maintenance' } as Parameters<MaintenanceScheduler['process']>[0]))
+        .resolves.toEqual({ calculations: 1, audits: 1, profiles: 1, proposals: 3, threads: 2, impacts: 1 })
+    } finally { clock.mockRestore() }
+    const cutoff = (days: number) => new Date(now - days * 86_400_000)
+    expect(transaction).toHaveBeenCalledExactlyOnceWith(expect.any(Function), { isolationLevel: 'Serializable' })
+    const threadWhere = { userId: null, lastMessageAt: { lt: cutoff(30) },
+      OR: [{ linkedAuditId: null }, { linkedAudit: { userId: null } }] }
+    expect(tx.copilotThread.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: threadWhere, take: 200 }))
+    expect(tx.copilotThread.deleteMany).toHaveBeenCalledWith({ where: { ...threadWhere, id: { in: guestThreadIds } } })
+    const impactWhere = { analysisMode: 'PERSONALIZED', createdAt: { lt: cutoff(14) } }
+    expect(tx.articleImpactAnalysis.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: impactWhere, take: 200 }))
+    expect(tx.articleImpactAnalysis.deleteMany).toHaveBeenCalledWith({ where: { ...impactWhere, id: { in: [impactId] } } })
     expect(tx.calculationSession.deleteMany).toHaveBeenCalledWith({
       where: { userId: null, createdAt: { lt: expect.any(Date) }, id: { in: expect.any(Array) } },
     })
     expect(tx.forensicAudit.deleteMany).toHaveBeenCalledWith({ where: expect.objectContaining({
       id: { in: [auditId] }, userId: null, feedbackExamples: { none: { reviewStatus: 'APPROVED' } },
+      copilotThread: { is: null }, savedLoanAccounts: { none: {} },
+      copilotMessages: { none: { thread: { userId: { not: null } } } },
     }) })
     expect(tx.financialProfile.deleteMany).toHaveBeenCalledWith({ where: expect.objectContaining({
       userId: null, impactAnalyses: { none: {} }, forensicAudits: { none: {} }, calculationSessions: { none: {} },
     }) })
-    expect(tx.threatAlert.deleteMany).toHaveBeenCalledWith({ where: expect.objectContaining({
-      id: { in: [proposalId] }, verificationStatus: 'UNVERIFIED', originSource: 'FORENSIC_COMMUNITY', hitCount: 1,
+    const proposalWhere = {
+      verificationStatus: 'UNVERIFIED', createdAt: { lt: cutoff(60) },
+      OR: [{ originSource: 'FORENSIC_COMMUNITY', hitCount: 1 }, { originSource: { in: ['RADAR_AUTO', 'ADMIN_INGEST'] } }],
+      forensicAudits: { none: { userId: { not: null } } },
       feedbackExamples: { none: { reviewStatus: 'APPROVED' } },
-    }) })
+      indicators: { none: { forensicFindings: { some: {} } } },
+    }
+    expect(tx.threatAlert.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: proposalWhere, take: 200 }))
+    expect(tx.threatAlert.deleteMany).toHaveBeenCalledWith({ where: { ...proposalWhere, id: { in: proposalIds } } })
+    expect(tx.copilotThread.deleteMany.mock.invocationCallOrder[0]).toBeLessThan(tx.forensicAudit.findMany.mock.invocationCallOrder[0])
     expect(tx.forensicFinding.deleteMany.mock.invocationCallOrder[0]).toBeLessThan(tx.forensicAudit.deleteMany.mock.invocationCallOrder[0])
     expect(tx.forensicQrPayload.deleteMany.mock.invocationCallOrder[0]).toBeLessThan(tx.forensicAudit.deleteMany.mock.invocationCallOrder[0])
     expect(tx.threatEvidence.deleteMany.mock.invocationCallOrder[0]).toBeLessThan(tx.threatAlert.deleteMany.mock.invocationCallOrder[0])
