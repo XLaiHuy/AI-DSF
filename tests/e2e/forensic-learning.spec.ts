@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { randomUUID } from 'node:crypto'
 import { ForensicAuditResponseSchema } from '@fincopilot/shared-types'
+import { liveApiCookie } from './live-api'
 
 for (const width of [1280, 390, 320]) {
   test('Hội thoại giám định giữ số tiền và kỳ hạn ở ' + width + 'px', async ({ context, page, baseURL }, info) => {
@@ -11,6 +12,8 @@ for (const width of [1280, 390, 320]) {
     page.on('console', message => { if (message.type() === 'error') errors.push(message.text()) })
     await page.goto('/forensic')
     const composer = page.locator('#forensic-text')
+    const reply = page.getByRole('region', { name: 'Nội dung hội thoại' })
+      .getByRole('article', { name: 'Câu trả lời của FinCopilot' }).last()
     const submit = async (text: string) => {
       await composer.fill(text)
       await expect(page.getByRole('button', { name: 'Gửi giám định' })).toBeEnabled()
@@ -32,17 +35,17 @@ for (const width of [1280, 390, 320]) {
     await steps.scrollIntoViewIfNeeded()
     await page.screenshot({ path: info.outputPath('chatbot-recovery.png') })
     await submit('bạn là ai vậy')
-    await expect(page.getByText(/Chào bạn, mình là FinCopilot/)).toBeVisible()
+    await expect(reply.getByText(/Chào bạn, mình là FinCopilot/)).toBeVisible()
     await submit('APR là gì?')
-    await expect(page.getByText(/APR là tỷ lệ chi phí/)).toBeVisible()
+    await expect(reply.getByText(/APR là tỷ lệ chi phí/)).toBeVisible()
     await submit('người lạ gọi kêu chuyển tiền có phải lừa đảo không?')
-    await expect(page.getByText(/Tạm dừng giao dịch/)).toBeVisible()
+    await expect(reply.getByText(/Tạm dừng giao dịch/)).toBeVisible()
     await submit('kiểm tra sức khỏe tài chính')
-    await expect(page.getByRole('link', { name: 'Mở Hồ sơ tài chính' })).toHaveAttribute('href', '/profile')
+    await expect(reply.getByRole('link', { name: 'Mở Hồ sơ tài chính' })).toHaveAttribute('href', '/profile')
     await submit('cảm ơn bạn nhé')
-    await expect(page.getByText(/sẵn sàng nếu bạn có câu hỏi/)).toBeVisible()
+    await expect(reply.getByText(/sẵn sàng nếu bạn có câu hỏi/)).toBeVisible()
     await submit('Hôm nay ăn gì ngon?')
-    await expect(page.getByText(/Mình có thể giúp kiểm tra giao dịch/)).toBeVisible()
+    await expect(reply.getByText(/Mình có thể giúp kiểm tra giao dịch/)).toBeVisible()
     await expect(page.getByRole('link', { name: 'Xuất báo cáo JSON' })).toHaveCount(0)
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
     expect(errors).toEqual([])
@@ -50,7 +53,7 @@ for (const width of [1280, 390, 320]) {
 }
 
 test('Góp ý báo cáo thật qua giao diện và đọc lại trạng thái', async ({ context, page, browser, baseURL }, info) => {
-  const mode = { name: 'fincopilot_e2e_mode', value: 'phase-two', url: baseURL! }
+  const mode = liveApiCookie(baseURL)
   await context.addCookies([mode])
   const session = await context.request.post('/api/v1/auth/register', {
     data: { email: randomUUID() + '@example.test', password: 'fin-e2e-feedback-test' },

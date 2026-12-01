@@ -2,7 +2,7 @@
 
 import {
   CopilotThreadSummarySchema, ForensicAuditFieldsSchema, ForensicFollowUpRequestSchema, ForensicFollowUpResponseSchema, ROUTES,
-  type ForensicAuditFields, type ForensicAuditStage, type ForensicHandoff,
+  type ForensicAuditFields, type ForensicAuditStage, type ForensicGuidance, type ForensicHandoff,
 } from '@fincopilot/shared-types'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Activity, ArrowUp, Bot, ChartNoAxesCombined, Check, FileText, LoaderCircle, Newspaper, Plus, QrCode, RotateCcw, ShieldAlert, ShieldCheck, Sparkles, Wallet, X } from 'lucide-react'
@@ -220,7 +220,7 @@ export function ForensicWorkbench({ handoff, uploadMaxMb, pdfMaxPages, threadId,
   const currentAuditId = conversation?.audit.auditId
   const lookupAuditId = selectedAuditId ?? currentAuditId
   const linked = useQuery({ ...threadListQuery(viewer, lookupAuditId), enabled: Boolean(viewer && lookupAuditId && !threadId) })
-  const linkedThreadId = threadId ?? linked.data?.threads[0]?.id
+  const linkedThreadId = threadId ?? (lookupAuditId ? linked.data?.threads[0]?.id : undefined)
   const storedReplies = useQuery({ ...threadDetailQuery(linkedThreadId ?? '', viewer), enabled: Boolean(viewer && linkedThreadId),
     refetchInterval: query => after && after !== expiredAfter && !query.state.error &&
       (!query.state.data || query.state.data.lastMessageAt <= after) ? 2000 : false,
@@ -544,7 +544,7 @@ export function ForensicWorkbench({ handoff, uploadMaxMb, pdfMaxPages, threadId,
       } else {
         const sameSession = conversationSession.expiresAt > Date.now()
         let id = activeThreadId ?? (sameSession ? conversationSession.id : crypto.randomUUID())
-        if (conversation && !activeThreadId && selectedAuditId) {
+        if (conversation && !activeThreadId) {
           activeRequest.current = controller
           const linked = await apiClient.post('/forensic/threads', { linkedAuditId: conversation.audit.auditId },
             { ...options, schema: CopilotThreadSummarySchema })
@@ -556,7 +556,6 @@ export function ForensicWorkbench({ handoff, uploadMaxMb, pdfMaxPages, threadId,
           { role: 'assistant' as const, content: answer.trim(), intent: guidance?.intent },
         ]).filter(turn => turn.content.length > 0 && turn.content.length <= 800) : []
         const parsed = ForensicAuditFieldsSchema.safeParse({
-          conversationId: id,
           ...(resubmission?.fields ?? {
             preAuditHistory: history.length ? history : undefined,
             rawText: text || undefined,
@@ -564,6 +563,7 @@ export function ForensicWorkbench({ handoff, uploadMaxMb, pdfMaxPages, threadId,
             sourceAlertId: demo ? undefined : sourceAlertId,
             sourceArticleId: demo ? undefined : article?.id,
           }),
+          conversationId: id,
         })
         const attachments = resubmission?.files ?? files
         if (!parsed.success || (!attachments.length && !parsed.data.rawText && !parsed.data.claimedEntityName && !parsed.data.rawQrString)) {
@@ -672,8 +672,18 @@ export function ForensicWorkbench({ handoff, uploadMaxMb, pdfMaxPages, threadId,
     return () => cancelAnimationFrame(frame)
   })
 
-  const replies: Reply[] = conversation?.replies ?? (routeReady ? durableReplies : [])
-  const visibleReplies = pending?.kind === 'chat'
+  const persistedReplies = conversation?.replies ?? (routeReady ? durableReplies : [])
+  const localReplies = routeReady ? preAuditTurns.map(({ question, answer, guidance }) => ({
+    question, answer, guidance, streamed: false, threadId: guidance?.threadId,
+    richCard: guidance?.richCard, richCards: guidance?.richCards, toolTrace: guidance?.toolTrace,
+    actionCard: guidance?.actionCard, cta: guidance?.cta,
+  })) : []
+  const sameTurn = (left: Reply, right: Reply) => left.question === right.question && left.answer === right.answer
+  const replies: (Reply & { guidance?: ForensicGuidance })[] = [
+    ...persistedReplies.map(reply => localReplies.find(local => sameTurn(local, reply)) ?? reply),
+    ...localReplies.filter(reply => !persistedReplies.some(saved => sameTurn(saved, reply))),
+  ]
+  const visibleReplies: typeof replies = pending?.kind === 'chat'
     ? [...replies, { ...pending, answer: pending.text ?? '', streamed: true, meta: undefined }]
     : replies
 
@@ -686,7 +696,9 @@ export function ForensicWorkbench({ handoff, uploadMaxMb, pdfMaxPages, threadId,
     <section className="forensic-workspace min-w-0" data-welcome={welcome} aria-label="Hội thoại giám định">
       {welcome && <ForensicAuroraCanvas paused={auroraPaused} />}
       {!welcome && <header className="forensic-workspace-heading print-hidden flex shrink-0 flex-wrap items-center justify-between gap-1">
-        <h1 className="min-w-0 text-lg font-semibold tracking-tight sm:text-xl">{storedReplies.data?.title ?? 'Giám định tài chính'}</h1>
+        <h1 className="min-w-0 flex-1 truncate text-lg font-semibold tracking-tight sm:text-xl" title={storedReplies.data?.title}>
+          {storedReplies.data?.title ?? 'Giám định tài chính'}
+        </h1>
         <div className="flex min-w-0 flex-wrap items-center gap-1.5 pe-2">
           <Button variant="ghost" type="button" className="min-h-11 gap-1 px-2 text-xs sm:text-sm" disabled={Boolean(pending) || loadingDemo || resetting || !conversationSession} onClick={() => void resetConversation()}>
             <RotateCcw size={16} aria-hidden="true" className="hidden sm:inline-block" /> Phiên mới
@@ -728,23 +740,6 @@ export function ForensicWorkbench({ handoff, uploadMaxMb, pdfMaxPages, threadId,
           update('forensic', previous => ({ ...previous, scrollTop }))
         }}>
         <div ref={transcript} className="grid min-w-0 gap-4 py-3 sm:py-4">
-      {routeReady && preAuditTurns.filter(turn => !durableReplies.some(reply => reply.question === turn.question && reply.answer === turn.answer))
-        .map(({ question, answer, guidance }, index) => <div key={index} className="grid gap-3">
-        <p className="ml-auto max-w-[85%] whitespace-pre-wrap [overflow-wrap:anywhere] rounded-xl bg-accent p-3 text-sm">{question}</p>
-        <div className="min-w-0" aria-live="polite"><AgentBubble answer={answer} complete>
-          {(guidance?.richCard || Boolean(guidance?.toolTrace?.length)) && <CopilotRichCard card={guidance?.richCard} cards={guidance?.richCards} trace={guidance?.toolTrace}
-            surveyActionLabel={guidance?.richCard && 'openSurveyHref' in guidance.richCard &&
-              guidance.cta?.href === guidance.richCard.openSurveyHref ? guidance.cta.label : undefined} />}
-          {guidance?.threadId && guidance.actionCard && <CopilotActionCard threadId={guidance.threadId} action={guidance.actionCard} />}
-        </AgentBubble>
-          {!!guidance?.checklist?.length && <ol aria-label="Các bước ứng cứu" className="mt-3 list-decimal space-y-2 rounded-lg border border-verdict-warning-border bg-verdict-warning-bg py-3 pe-3 ps-9 text-sm leading-relaxed text-verdict-warning">
-            {guidance.checklist.map(step => <li key={step}>{step}</li>)}
-          </ol>}
-          {guidance && <div className="mt-2 flex flex-wrap gap-2">
-            {guidance.suggestedPrompts?.map(prompt => <button type="button" key={prompt} className="rounded-full border px-3 py-2 text-sm" onClick={() => { setDraft(prompt); textarea.current?.focus() }}>{prompt}</button>)}
-            {guidance.cta && (!guidance.richCard || ('openSurveyHref' in guidance.richCard && guidance.cta.href !== guidance.richCard.openSurveyHref)) && <Link className="rounded-lg bg-primary px-3 py-2 text-primary-foreground" href={guidance.cta.href}>{guidance.cta.label}</Link>}
-          </div>}</div>
-      </div>)}
       {restoringReport && <p role="status" className="text-sm text-muted-foreground">Đang mở lại báo cáo…</p>}
       {report.isError && restoreId && <p role="alert" className="rounded-lg border bg-card p-3 text-sm text-verdict-danger">
         {report.error instanceof ApiError && [403, 404].includes(report.error.status)
@@ -779,16 +774,23 @@ export function ForensicWorkbench({ handoff, uploadMaxMb, pdfMaxPages, threadId,
               .flatMap((item) => item.meta?.suggestReaudit && item.meta.reAuditAppendText ? [item.meta.reAuditAppendText] : [])
             return <div key={index} className="grid min-w-0 gap-3">
               <UserBubble submission={{ text: reply.question, files: [], context: '' }} />
-              <AgentBubble answer={reply.answer} streamed={reply.streamed} complete={Boolean(reply.meta)} degraded={reply.meta?.degradedMode}
+              <AgentBubble answer={reply.answer} streamed={reply.streamed} complete={Boolean(reply.meta) || !reply.streamed} degraded={reply.meta?.degradedMode}
                 status={reply.meta || reply.answer ? undefined : 'FinCopilot đang trả lời…'} busy={Boolean(pending) || loadingDemo}
                 reaudit={reply.meta?.suggestReaudit && additions.length ? () => reaudit([...new Set(additions)].join('\n')) : undefined}>
                 {(reply.richCard || Boolean(reply.toolTrace?.length)) && <CopilotRichCard card={reply.richCard} cards={reply.richCards} trace={reply.toolTrace}
                   surveyActionLabel={reply.richCard && 'openSurveyHref' in reply.richCard && reply.cta?.href === reply.richCard.openSurveyHref
                     ? reply.cta.label : undefined} />}
-                {reply.cta && !reply.richCard && <Link className="inline-block rounded-lg border px-3 py-2 text-sm font-semibold text-primary"
+                {reply.cta && (!reply.richCard || (reply.guidance && 'openSurveyHref' in reply.richCard && reply.cta.href !== reply.richCard.openSurveyHref)) && <Link className="inline-block rounded-lg border px-3 py-2 text-sm font-semibold text-primary"
                   href={reply.cta.href}>{reply.cta.label}</Link>}
                 {reply.threadId && reply.actionCard && <CopilotActionCard threadId={reply.threadId} action={reply.actionCard} />}
               </AgentBubble>
+              {!!reply.guidance?.checklist?.length && <ol aria-label="Các bước ứng cứu" className="list-decimal space-y-2 rounded-lg border border-verdict-warning-border bg-verdict-warning-bg py-3 pe-3 ps-9 text-sm leading-relaxed text-verdict-warning">
+                {reply.guidance.checklist.map(step => <li key={step}>{step}</li>)}
+              </ol>}
+              {!!reply.guidance?.suggestedPrompts?.length && <div className="flex flex-wrap gap-2">
+                {reply.guidance.suggestedPrompts.map(prompt => <button type="button" key={prompt} className="rounded-full border px-3 py-2 text-sm"
+                  onClick={() => { setDraft(prompt); textarea.current?.focus() }}>{prompt}</button>)}
+              </div>}
             </div>
       })}
 

@@ -80,7 +80,7 @@ export function ContractXRayCard({ auditId }: { auditId: string }) {
           <Link className="font-medium text-primary underline"
             href={handoffRoutes.forensicToRefinance({ auditId, review: '1' })}>Kiểm tra phương án đổi khoản vay</Link>
           <Link className="font-medium text-primary underline" href={session?.kind === 'user'
-            ? profilePath : '/profile?returnTo=' + encodeURIComponent(profilePath)}>
+            ? profilePath : '/profile?tab=privacy&returnTo=' + encodeURIComponent(profilePath)}>
             {session?.kind === 'user' ? 'Thêm vào Sổ vay' : 'Đăng nhập để thêm vào Sổ vay'}
           </Link>
         </div>

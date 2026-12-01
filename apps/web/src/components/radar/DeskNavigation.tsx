@@ -85,7 +85,7 @@ export function DeskNavigation({ collapsed, setCollapsed }: { collapsed: boolean
   function newConversation() {
     startFreshForensic()
     close()
-    router.push(ROUTES.forensic)
+    router.push(ROUTES.forensic + '?chat=1')
   }
 
   const sidebar = <>

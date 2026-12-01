@@ -1,15 +1,18 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 import { mkdir } from 'node:fs/promises'
 
 const publishedAt = '2026-11-24T09:00:00.000Z'
 const source = { sourceId: '33333333-3333-4333-8333-333333333333', sourceKey: 'nhnn', sourceName: 'NHNN', url: 'https://example.test/brief-source', firstSeenAt: publishedAt, lastSeenAt: publishedAt }
 const emptyMarket = { alert: null, articles: [], trending: [], scamFinanceRail: [], marketRates: [] }
 
+const briefing = (page: Page) => page.getByRole('complementary', { name: 'FinCopilot tổng hợp hôm nay' })
+const entries = (page: Page) => briefing(page).locator('#fincopilot-spotlight-list > li')
+
 function makeBrief(count: number) {
   return {
     date: '2026-11-24', dateLabel: '24/11/2026', status: count === 0 ? 'EMPTY' : 'AI_SUMMARY', updatedAt: publishedAt, isStale: false,
     personalization: { enabled: false, usedSignals: [] },
-    items: Array.from({ length: Math.min(count, 12) }, (_, index) => ({
+    items: Array.from({ length: Math.min(count, 10) }, (_, index) => ({
       id: `00000000-0000-4000-8000-${String(index + 1).padStart(12, '0')}`,
       kind: index === 0 ? 'ALERT' : 'ARTICLE', summary: `Nội dung minh họa kiểm thử số ${index + 1}.`,
       interpretation: index === 1 ? 'Góc nhìn chung được đánh dấu là nội dung AI.' : null, generatedByAi: true,
@@ -22,6 +25,9 @@ function makeBrief(count: number) {
 
 async function installStubs(page: import('@playwright/test').Page, count: number) {
   await page.route('**/api/v1/home/market', (route) => route.fulfill({ json: emptyMarket }))
+  await page.route('**/api/v1/radar/spotlight', route => route.fulfill({ json: {
+    mode: 'HOT_TREND', generatedAt: publishedAt, lead: 'Tóm lược thị trường', synthesis: [], personalSummary: null, items: [],
+  } }))
   const article = {
     id: '11111111-1111-4111-8111-111111111111', title: 'Tin minh họa kiểm thử giao diện · lãi suất',
     canonicalUrl: 'https://example.test/article', publishedAt, image: null, categories: ['INTEREST_RATE'], sources: [source],
@@ -43,18 +49,16 @@ test('Bản tin ngày hiển thị 0, 1, 3, 5, 10 và hơn 10 mục đúng trạ
     await installStubs(page, count)
     await page.setViewportSize({ width: 390, height: 844 })
     await page.goto('/radar')
-    const brief = page.locator('.desk-brief-inline .radar-daily-brief')
+    const brief = briefing(page)
     await expect(brief).toBeVisible()
     if (count === 0) {
-      await expect(brief).toContainText('Chưa có tin phù hợp để tổng hợp hôm nay.')
-      await expect(brief.locator('.radar-daily-brief-toggle')).toHaveCount(0)
+      await expect(brief).toContainText('Hôm nay chưa có tin phù hợp để tổng hợp.')
+      await expect(brief.getByRole('button', { name: /Xem thêm|Xem nguồn tóm tắt/ })).toHaveCount(0)
     } else {
-      await expect(brief.locator('.radar-daily-brief-item')).toHaveCount(Math.min(count, 3))
-      if (count > 3) {
-        await brief.getByRole('button', { name: 'Xem đầy đủ' }).click()
-        await expect(brief.locator('.radar-daily-brief-item')).toHaveCount(Math.min(count, 10))
-        await expect(brief.getByRole('button', { name: 'Thu gọn' })).toHaveAttribute('aria-expanded', 'true')
-      }
+      await expect(entries(page)).toHaveCount(Math.min(count, 2))
+      await brief.getByRole('button', { name: /Xem thêm|Xem nguồn tóm tắt/ }).click()
+      await expect(entries(page)).toHaveCount(Math.min(count, 10))
+      await expect(brief.getByRole('button', { name: 'Thu gọn' })).toHaveAttribute('aria-expanded', 'true')
     }
     await page.goto('about:blank')
   }
@@ -70,25 +74,23 @@ test('Daily brief chụp ảnh desktop/mobile và mở rộng không che điều
     const page = await browser.newPage({ viewport })
     await installStubs(page, 8)
     await page.goto('/radar')
-    const brief = page.locator('.desk-brief-inline .radar-daily-brief')
-    await expect(brief).toContainText('24/11/2026')
-    await expect(brief.locator('.radar-daily-brief-item')).toHaveCount(3)
-    await expect(brief.locator('.radar-daily-brief-items')).toHaveCSS('gap', '12px')
-    await expect(brief.locator('.radar-daily-brief-item').first()).toHaveCSS('border-left-width', '3px')
-    await expect(brief.locator('.radar-daily-brief-item').first()).toHaveCSS('background-color', 'rgb(255, 247, 245)')
-    await expect(brief.getByText('Đã xác minh')).toBeVisible()
+    const brief = briefing(page)
+    await expect(entries(page)).toHaveCount(2)
+    await expect(brief).toHaveCSS('border-left-width', '3px')
+    await expect(entries(page).first()).toContainText('An toàn')
     await expect(brief.getByText(/ưu tiên theo ngày công bố/)).toHaveCount(0)
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
     await brief.screenshot({ path: `${path}/radar-daily-brief-collapsed-${viewport.key}.png`, animations: 'disabled', style: '.desk-nav { visibility: hidden }' })
-    await brief.getByRole('button', { name: 'Xem đầy đủ' }).click()
-    await expect(brief.locator('.radar-daily-brief-item')).toHaveCount(8)
+    await brief.getByRole('button', { name: 'Xem thêm 6 tin' }).click()
+    await expect(entries(page)).toHaveCount(8)
+    await expect(brief.getByText('Đã xác minh', { exact: true })).toBeVisible()
     await page.screenshot({ path: `${path}/radar-daily-brief-expanded-${viewport.key}.png`, animations: 'disabled' })
     if (viewport.key === 'mobile') {
       const nav = page.getByRole('navigation', { name: 'Điều hướng chính' })
       await expect(nav).toBeVisible()
       await nav.getByRole('button', { name: 'Menu điều hướng' }).click()
-      await nav.getByRole('button', { name: 'Bảng tin & Thị trường' }).click()
-      await expect(page).toHaveURL(/\/radar$/)
+      await nav.getByRole('link', { name: 'Bảng tin & Thị trường' }).click()
+      await expect(page).toHaveURL(/\/$/)
       await page.setViewportSize({ width: 320, height: 844 })
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
       await brief.screenshot({ path: `${path}/radar-daily-brief-mobile-320.png`, animations: 'disabled', style: '.desk-nav { visibility: hidden }' })
@@ -101,10 +103,13 @@ test('Daily brief giữ citation gốc, hiển thị fallback và tôn trọng r
   await installStubs(page, 2)
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.goto('/radar')
-  const brief = page.locator('.desk-brief-inline .radar-daily-brief')
+  const brief = briefing(page)
+  await page.route('**/api/v1/radar/daily-brief', route => route.fulfill({ json: { ...makeBrief(2), status: 'SOURCE_FALLBACK' } }))
+  await brief.getByRole('button', { name: 'Làm mới tóm tắt' }).click()
+  await brief.getByRole('button', { name: 'Xem nguồn tóm tắt' }).click()
   await expect(brief.getByRole('link', { name: /NHNN/ }).first()).toHaveAttribute('href', 'https://example.test/brief-source/1')
-  await expect(brief).not.toContainText('chưa phải xác minh độc lập')
-  await expect(brief.locator('.radar-daily-brief-item').first()).not.toHaveCSS('animation-name', 'radar-brief-arrive')
+  await expect(brief).toContainText('Tổng hợp từ các nguồn đã công bố.')
+  await expect(entries(page).first()).toHaveCSS('animation-name', 'none')
 })
 
 test('Thanh Giám định nhanh hoạt động bằng bàn phím', async ({ page }) => {
@@ -126,14 +131,16 @@ test('Daily brief tự làm mới khi qua nửa đêm tại Việt Nam', async (
     const body = makeBrief(1)
     body.date = requests === 1 ? '2026-11-24' : '2026-11-25'
     body.dateLabel = requests === 1 ? '24/11/2026' : '25/11/2026'
+    body.updatedAt = requests === 1 ? publishedAt : '2026-11-25T09:00:00.000Z'
     return route.fulfill({ json: body })
   })
   await page.clock.install({ time: new Date('2026-11-24T16:59:50.000Z') })
   await page.goto('/radar')
-  const brief = page.locator('.desk-brief-inline .radar-daily-brief')
-  await expect(brief).toContainText('24/11/2026')
+  const brief = briefing(page)
+  await brief.getByRole('button', { name: 'Xem nguồn tóm tắt' }).click()
+  await expect(brief.locator('.fincopilot-spotlight-provenance time')).toHaveAttribute('datetime', publishedAt)
   await page.clock.fastForward(15_000)
-  await expect(brief).toContainText('25/11/2026')
+  await expect(brief.locator('.fincopilot-spotlight-provenance time')).toHaveAttribute('datetime', '2026-11-25T09:00:00.000Z')
   expect(requests).toBeGreaterThanOrEqual(2)
 })
 

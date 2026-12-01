@@ -340,18 +340,6 @@ export function ForensicReport({ audit, inline = false, animate = false, opening
           </p>
         </section>
         <FersEvidenceLedger audit={audit} />
-        <div className="print-hidden flex flex-wrap gap-2 border-t border-border pt-4">
-          <Button variant="outline" className="min-h-11" onClick={() => window.print()}>
-            <Printer size={17} aria-hidden="true" /> In / Lưu PDF trình báo
-          </Button>
-          <a href={'/api/v1/forensic/audits/' + encodeURIComponent(audit.auditId) + '/export'} download
-            className={cn(buttonVariants({ variant: 'outline' }), 'min-h-11')}>
-            <Download size={17} aria-hidden="true" /> Xuất báo cáo JSON
-          </a>
-          <Link href={surveyHref} className={cn(buttonVariants(), 'min-h-11 whitespace-normal text-center')}>
-            Khảo sát phương án vay <ArrowRight size={17} aria-hidden="true" />
-          </Link>
-        </div>
       </Card>
     ) },
   ].filter(({ active }) => active)
@@ -449,6 +437,18 @@ export function ForensicReport({ audit, inline = false, animate = false, opening
             <div className="print-hidden"><ContractXRayCard key={audit.auditId} auditId={audit.auditId} /></div>
           </div>
         </details> },
+        { key: 'report-actions', className: 'print-hidden', body: <div className="flex flex-wrap gap-2">
+          <Button variant="outline" className="min-h-11" onClick={() => window.print()}>
+            <Printer size={17} aria-hidden="true" /> In / Lưu PDF trình báo
+          </Button>
+          <a href={'/api/v1/forensic/audits/' + encodeURIComponent(audit.auditId) + '/export'} download
+            className={cn(buttonVariants({ variant: 'outline' }), 'min-h-11')}>
+            <Download size={17} aria-hidden="true" /> Xuất báo cáo JSON
+          </a>
+          <Link href={surveyHref} className={cn(buttonVariants(), 'min-h-11 whitespace-normal text-center')}>
+            Khảo sát phương án vay <ArrowRight size={17} aria-hidden="true" />
+          </Link>
+        </div> },
         { key: 'feedback', body: <AuditFeedback key={audit.auditId} audit={audit} /> },
       ].filter(({ body }) => Boolean(body)).map(({ key, body, className, ...attributes }, order) => (
         <RevealBlock key={key} {...attributes} order={order} animate={animated} className={className}>{body}</RevealBlock>

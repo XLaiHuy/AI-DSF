@@ -1,11 +1,13 @@
 import { expect, test } from '@playwright/test'
+import { randomUUID } from 'node:crypto'
 import { ForensicAuditListResponseSchema, ForensicAuditResponseSchema, UserLoanAccountSchema } from '../../packages/shared-types/src'
+import { liveApiCookie } from './live-api'
 
 const userId = '11111111-1111-4111-8111-111111111111'
 const loanId = '22222222-2222-4222-8222-222222222222'
 
 test('the seeded judge can open both audits, read the portfolio and import the annual quote', async ({ page, context, baseURL }) => {
-  await context.addCookies([{ name: 'fincopilot_e2e_mode', value: 'phase-two', url: baseURL! }])
+  await context.addCookies([liveApiCookie(baseURL)])
   const login = await page.request.post('/api/v1/auth/login', { data: {
     email: process.env.DEMO_JUDGE_EMAIL ?? 'demo@fincopilot.vn',
     password: process.env.DEMO_JUDGE_PASSWORD ?? 'Demo@FinCopilot2026!',
@@ -32,6 +34,7 @@ test('the seeded judge can open both audits, read the portfolio and import the a
     if (audit.riskScore === 92) expect(audit.qrPayloads[0]?.qrScheme).toBe('VIETQR_NAPAS')
     else {
       expect(audit.mathBreakdown?.effectiveAprPct).toBe('40.2398')
+      await page.locator('details.forensic-report-scope > summary').click()
       await page.getByText('Soi kỹ điều khoản hợp đồng', { exact: true }).click()
       await expect(page.getByText('Câu hỏi cần làm rõ trước khi ký')).toBeVisible()
       await page.getByRole('link', { name: 'So sánh hợp đồng này với ngân hàng' }).click()
@@ -108,13 +111,9 @@ test('shows the loan portfolio and personal summary at 320px, 360px and 1280px',
     await expect(page.getByRole('tab', { name: 'Trí nhớ & Riêng tư' })).toBeFocused()
     await page.keyboard.press('ArrowLeft')
     await expect(income).toBeFocused()
-    const activity = page.getByRole('tab', { name: 'Lịch sử giám định' })
-    await activity.focus()
-    await page.keyboard.press('End')
-    const survey = page.getByRole('tab', { name: 'Lịch sử khảo sát' })
-    await expect(survey).toBeFocused()
-    const surveyPanel = page.getByRole('tabpanel', { name: 'Lịch sử khảo sát' })
-    await expect(surveyPanel).toHaveAttribute('id', (await survey.getAttribute('aria-controls'))!)
+    await expect(page.getByRole('complementary', { name: 'Hoạt động gần đây' })).toBeVisible()
+    await expect(finance.getByRole('heading', { name: 'Dự phóng Dư nợ & Tích lũy 12 tháng tới' })).toBeVisible()
+    await expect(finance.getByText(/Nhập thu nhập, chi phí, ít nhất một khoản vay/)).toBeVisible()
     await expect(page.getByRole('heading', { name: 'Vay mua nhà', exact: true })).toBeVisible()
     await expect(page.getByLabel('Tên khoản vay / ngân hàng')).toBeVisible()
     await expect(page.getByLabel('Phí trả trước tối thiểu (VNĐ)')).toBeHidden()
@@ -132,4 +131,39 @@ test('shows the loan portfolio and personal summary at 320px, 360px and 1280px',
     await page.goto(target)
     await expect(page.getByRole('complementary', { name: 'FinCopilot tổng hợp hôm nay' })).toHaveCount(0)
   }
+})
+
+test('Projects saved loans and goals and reads the projection with arrow keys', async ({ page, context, baseURL }, info) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await context.addCookies([liveApiCookie(baseURL)])
+  const api = context.request
+  expect((await api.post('/api/v1/auth/register', {
+    data: { email: randomUUID() + '@example.test', password: 'profile-projection-fixture' },
+  })).ok()).toBe(true)
+  expect((await api.put('/api/v1/profile', {
+    data: { monthlyIncomeVnd: '18000000', monthlyExpenseVnd: '8000000', existingDebtPaymentVnd: '2000000', liquidSavingsVnd: '12000000' },
+  })).ok()).toBe(true)
+  expect((await api.post('/api/v1/profile/loans', {
+    data: { label: 'Khoản vay kiểm thử', loanCategory: 'UNSECURED_LOAN', remainingPrincipalVnd: '12000000',
+      remainingTermMonths: 12, annualRatePct: '12', rateType: 'FIXED', calcMethod: 'DECLINING_PRINCIPAL', interestBasis: 'MONTHLY_12' },
+  })).ok()).toBe(true)
+  expect((await api.post('/api/v1/profile/goals', {
+    data: { title: 'Quỹ dự phòng', goalType: 'EMERGENCY', targetAmountVnd: '6000000', currentSavedVnd: '3000000',
+      monthlyContributionVnd: '250000', targetMonths: 12, expectedReturnPct: '0' },
+  })).ok()).toBe(true)
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.goto('/profile')
+  const plot = page.getByRole('group', { name: 'Dự phóng Dư nợ & Tích lũy 12 tháng tới' })
+  await expect(plot).toBeVisible()
+  await plot.press('Home')
+  await expect(plot.getByText(/Dư nợ 12\.000\.000/)).toBeVisible()
+  await expect(plot.getByText(/Tích lũy 3\.000\.000/)).toBeVisible()
+  await plot.press('ArrowRight')
+  await expect(plot.getByText(/Dư nợ 11\.000\.000/)).toBeVisible()
+  await expect(plot.getByText(/Tích lũy 3\.250\.000/)).toBeVisible()
+  await plot.press('End')
+  await expect(plot.getByText(/Tích lũy 6\.000\.000/)).toBeVisible()
+  await page.getByRole('button', { name: 'Chuyển sang giao diện tối', exact: true }).click()
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+  await page.screenshot({ path: info.outputPath('profile-projection-obsidian.png') })
 })

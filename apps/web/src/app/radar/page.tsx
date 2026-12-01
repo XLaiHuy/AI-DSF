@@ -123,15 +123,16 @@ function StoryBookmark({ title, saved, onSave }: { title: string; saved: boolean
 function FeatureStory({ article, saved, onSave, reason }: { article: Article; saved: boolean; onSave: () => void; reason?: string }) {
   return <article className="desk-feature"><DeskPicture article={article} cover />
     <div className="desk-cover-copy"><Byline article={article}/><h2><Link href={`/radar/${article.id}`}>{article.title}</Link></h2>
-      {reason && <p className="desk-cover-reason">{reason}</p>}
+      {article.categories.includes('FINANCIAL_FRAUD') && <p className="radar-recommendation-verification">Tin tham khảo</p>}
+      {reason && <p className="desk-cover-reason"><strong>Vì sao hiển thị</strong> {reason}</p>}
       <div className="desk-story-footer"><Published article={article}/>{article.readMinutes && <small>{article.readMinutes} phút đọc</small>}
         <StoryBookmark title={article.title} saved={saved} onSave={onSave} /></div>
     </div>
   </article>
 }
 
-function RecommendationStory({ article, reason, lead = false, saved, onSave }: { article: Article; reason: string; lead?: boolean; saved: boolean; onSave: () => void }) {
-  return <article className={`radar-recommendation-row ${lead ? 'is-lead' : ''}`}>
+function RecommendationStory({ article, reason, saved, onSave }: { article: Article; reason: string; saved: boolean; onSave: () => void }) {
+  return <article className="radar-recommendation-row">
     <div className="radar-recommendation-thumb"><div className="desk-thumb"><EditorialImage imageUrl={article.image?.url} proxyUrl={article.image?.proxyUrl} alt={article.image?.alt || article.title} credit={article.image?.credit} sourceUrl={article.image?.sourceUrl} categories={article.categories} /></div></div>
     <div className="radar-recommendation-copy">
       <p className="radar-recommendation-category">{articleCategory(article)}</p>
@@ -441,7 +442,7 @@ function RadarWorkspace() {
     </section>
   return <>
     <main className="desk-main"><div className="desk-body">
-      <section ref={feed} className="desk-feed" aria-label="Tin tức và cảnh báo">
+      <section ref={feed} className="desk-feed" data-radar-tab={tab} aria-label="Tin tức và cảnh báo">
         <div className="desk-news-head">
           <h2>Bảng tin &amp; Thị trường</h2>
           <div className="desk-actions">

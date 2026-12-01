@@ -463,7 +463,7 @@ export default function SurveyWorkspace({ handoff }: { handoff: Handoff }) {
             <CardContent className="grid gap-4 sm:grid-cols-2">
               {tab === 'loan' && <>
                 <div className="space-y-1.5 sm:col-span-2"><MoneyField id="survey-principal" label="Số tiền cần vay (VNĐ)" value={form.principal} onChange={changePrincipal} />
-                  <SurveyRange label="Điều chỉnh số tiền cần vay" value={amount} min="1000000" max={rangeMax} step="500000" onChange={changePrincipal} /></div>
+                  <SurveyRange label="Điều chỉnh số tiền cần vay" value={amount} min="1" max={rangeMax} step="1" onChange={changePrincipal} /></div>
                 <div className="space-y-1.5 sm:col-span-2"><Field id="survey-loan-term" label="Kỳ hạn (tháng)" value={form.loan} onChange={changeTerm} term />
                   <SurveyRange label="Điều chỉnh kỳ hạn vay" value={form.loan} min="1" max="600" step="1" onChange={changeTerm} /></div>
                 {fromProfile && <p className="sm:col-span-2 text-sm text-muted-foreground" role="status">Đã nạp từ Hồ sơ cá nhân</p>}

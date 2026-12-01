@@ -232,7 +232,6 @@ export function FinancialProfileForm({
             <Button type="submit" className="min-h-11" disabled={busy}>
               <Save size={16} aria-hidden="true" /> {saving ? 'Đang lưu…' : 'Lưu hồ sơ tài chính'}
             </Button>
-            <p role="status" className="text-sm text-primary">{saved ? 'Đã lưu hồ sơ tài chính.' : ''}</p>
           </div>
           <p role="alert" className={error ? 'text-sm text-destructive' : 'sr-only'}>{error}</p>
         </form>
@@ -241,6 +240,7 @@ export function FinancialProfileForm({
         busy={busy} coaching={coaching} onCoach={() => void requestCoach()} />
       <p role="alert" className={coachError ? 'text-sm text-destructive' : 'sr-only'}>{coachError}</p>
     </Card>}
+    {saved && <p role="status" className="text-sm text-primary">Đã lưu hồ sơ tài chính.</p>}
     <Card className="p-4 sm:p-5">
         <form onSubmit={autoFill} aria-labelledby="profile-autofill-heading" className="space-y-2">
           <div className="space-y-1">

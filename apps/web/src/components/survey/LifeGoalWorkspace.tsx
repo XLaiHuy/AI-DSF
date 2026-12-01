@@ -141,7 +141,7 @@ export function LifeGoalWorkspace() {
         <div><dt>Giá mục tiêu tối đa hôm nay</dt><dd className="font-semibold">{formatVnd(plan.maxSafeTargetVnd)}</dd></div>
       </dl>
       {session?.kind === 'user' ? <Button disabled={save.isPending || save.isSuccess} onClick={() => save.mutate(result)}>Lưu vào Sổ Mục tiêu</Button>
-        : <Link className="text-sm font-medium text-primary underline" href={'/profile?returnTo=' + encodeURIComponent('/survey?mode=goal')}>Đăng nhập để lưu vào Sổ Mục tiêu</Link>}
+        : <Link className="text-sm font-medium text-primary underline" href={'/profile?tab=privacy&returnTo=' + encodeURIComponent('/survey?mode=goal')}>Đăng nhập để lưu vào Sổ Mục tiêu</Link>}
       {save.isSuccess && <p role="status" className="text-sm text-verdict-safe">Đã lưu vào Sổ Mục tiêu.</p>}
       {save.isError && <p role="alert" className="text-sm text-destructive">{requestError(save.error, 'Chưa lưu được mục tiêu.')}</p>}
     </Card>}

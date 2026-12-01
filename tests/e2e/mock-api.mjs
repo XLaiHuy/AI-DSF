@@ -52,7 +52,7 @@ const sources = [
 
 const server = createServer(async (request, response) => {
   response.setHeader('content-type', 'application/json; charset=utf-8')
-  const liveRequest = /(?:^|;\s*)fincopilot_e2e_mode=phase-two(?:;|$)/.test(request.headers.cookie ?? '')
+  const liveRequest = /(?:^|;\s*)fincopilot_e2e_mode=phase-two(?:\.([a-f\d]{32}))?(?:;|$)/.exec(request.headers.cookie ?? '')
   const liveTrends = /^\/api\/v1\/radar\/alerts\/trends(?:\?|$)/.test(request.url ?? '')
   if (request.method === 'GET' && request.url === '/api/v1/radar/spotlight') {
     response.setHeader('cache-control', 'private, no-store')
@@ -64,9 +64,13 @@ const server = createServer(async (request, response) => {
   }
   if (liveTrends || (liveRequest &&
       /^\/api\/v1\/(?:auth|profile|forensic|survey|calculator)(?:[/?]|$)/.test(request.url ?? ''))) {
+    const headers = proxyHeaders(request.headers)
+    const client = liveRequest?.[1]
+    // Give each browser fixture its own documentation-range IP so live rate limits stay enabled.
+    if (client) headers['x-forwarded-for'] = '2001:db8:' + client.slice(0, 24).match(/.{4}/g).join(':')
     const upstream = httpRequest({
       hostname: '127.0.0.1', port: Number(process.env.PLAYWRIGHT_PHASE_TWO_API_PORT), path: request.url,
-      method: request.method, headers: proxyHeaders(request.headers), agent: false,
+      method: request.method, headers, agent: false,
     }, (reply) => {
       response.writeHead(reply.statusCode ?? 502, proxyHeaders(reply.headers))
       reply.pipe(response)

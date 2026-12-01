@@ -24,6 +24,7 @@ test('reviews quoted terms and hands them off to comparison at 320px and 360px',
   for (const width of [320, 360]) {
     await page.setViewportSize({ width, height: 844 })
     await page.goto('/forensic/' + auditId)
+    await page.locator('details.forensic-report-scope > summary').click()
     await page.getByText('Soi kỹ điều khoản hợp đồng', { exact: true }).click()
     await expect(page.getByRole('button', { name: 'Đang xem trước khi ký' })).toHaveAttribute('aria-pressed', 'true')
     await expect(page.getByText('Lãi trên gốc quá hạn cần đối chiếu')).toBeVisible()
@@ -64,6 +65,7 @@ test('reviews quoted terms and hands them off to comparison at 320px and 360px',
       createdAt: '2026-11-28T08:00:00.000Z', updatedAt: '2026-11-28T08:00:00.000Z' } })
   })
   await page.goto('/forensic/' + auditId)
+  await page.locator('details.forensic-report-scope > summary').click()
   await page.getByText('Soi kỹ điều khoản hợp đồng', { exact: true }).click()
   await page.getByRole('button', { name: 'Hợp đồng đang vay' }).click()
   await page.getByRole('link', { name: 'Thêm vào Sổ vay', exact: true }).click()

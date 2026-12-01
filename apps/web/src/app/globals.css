@@ -654,43 +654,43 @@ body {
 .evidence-list li a { line-height: 1.5; }
 .radar-detail { min-width: 0; overflow-wrap: anywhere; }
 .radar-threat-detail { display: block; }
-.radar-threat-detail .threat-detail-hero{margin-top:1rem;padding:1.45rem 0 1.35rem;border-top:3px solid #b37931;border-bottom:1px solid #dce5dc}
-.radar-threat-detail .threat-detail-hero .page-kicker{color:#835a2d;font-size:.67rem;font-weight:700;letter-spacing:.11em}
-.radar-threat-detail .detail-meta{gap:.55rem;margin-top:.8rem;color:#526259;font-size:.75rem}
-.radar-threat-detail .verification-label.is-verified{color:#126048}
-.radar-threat-detail .verification-label{padding:.23rem .45rem;border:1px solid #b8d4c6;border-radius:2px;background:#f0f6f1}
-.radar-threat-detail .detail-header h1{max-width:30ch;margin:.8rem 0;color:#183c2d;font:500 clamp(2rem,4vw,3.35rem)/1.1 Cambria,'Times New Roman',serif;letter-spacing:0;overflow-wrap:anywhere}
-.radar-threat-detail .threat-detail-dek{max-width:58ch;margin:.8rem 0;color:#46594d;font-size:.95rem;line-height:1.65}
-.radar-threat-detail .threat-detail-dates{display:flex;flex-wrap:wrap;gap:.25rem 1rem;margin-top:1rem;color:#5c6d62;font-size:.75rem;line-height:1.55}
-.radar-threat-detail .threat-detail-source-summary{margin:.5rem 0 0;color:#43594a;font-size:.78rem;line-height:1.5}
-.radar-threat-detail .threat-detail-source-summary a{color:#145c46;font-weight:650;text-decoration:underline;text-underline-offset:2px}
-.radar-threat-detail .threat-detail-section{padding:1.4rem 0;border-bottom:1px solid #dce5dc}
+.radar-threat-detail .threat-detail-hero{margin-top:1rem;padding:1.45rem 0 1.35rem;border-top:3px solid var(--chart-interest);border-bottom:1px solid var(--border)}
+.radar-threat-detail .threat-detail-hero .page-kicker{color:var(--chart-interest-ink);font-size:.67rem;font-weight:700;letter-spacing:.11em}
+.radar-threat-detail .detail-meta{gap:.55rem;margin-top:.8rem;color:var(--muted-foreground);font-size:.75rem}
+.radar-threat-detail .verification-label{padding:.23rem .45rem;border:1px solid var(--verdict-safe-border);border-radius:5px;background:var(--verdict-safe-bg)}
+.radar-threat-detail .verification-label.is-verified{color:var(--verdict-safe)}
+.radar-threat-detail .detail-header h1{max-width:30ch;margin:.8rem 0;color:var(--foreground);font:500 clamp(2rem,4vw,3.35rem)/1.1 var(--font-editorial),serif;letter-spacing:0;overflow-wrap:anywhere}
+.radar-threat-detail .threat-detail-dek{max-width:58ch;margin:.8rem 0;color:var(--muted-foreground);font-size:.95rem;line-height:1.65}
+.radar-threat-detail .threat-detail-dates{display:flex;flex-wrap:wrap;gap:.25rem 1rem;margin-top:1rem;color:var(--muted-foreground);font-size:.75rem;line-height:1.55}
+.radar-threat-detail .threat-detail-source-summary{margin:.5rem 0 0;color:var(--muted-foreground);font-size:.78rem;line-height:1.5}
+.radar-threat-detail .threat-detail-source-summary a{color:var(--primary);font-weight:650;text-decoration:underline;text-underline-offset:2px}
+.radar-threat-detail .threat-detail-section{padding:1.4rem 0;border-bottom:1px solid var(--border)}
 .radar-threat-detail .detail-section-heading{gap:.65rem}
-.radar-threat-detail .detail-section-heading h2{color:#183c2d;font:500 1.35rem/1.2 Cambria,'Times New Roman',serif}
-.radar-threat-detail .threat-section-number{color:#9a6735;font:700 .7rem/1 Arial,sans-serif;letter-spacing:.05em}
+.radar-threat-detail .detail-section-heading h2{color:var(--foreground);font:500 1.35rem/1.2 var(--font-editorial),serif}
+.radar-threat-detail .threat-section-number{color:var(--chart-interest-ink);font:700 .7rem/1 var(--font-mono),monospace;letter-spacing:.05em}
 .radar-threat-detail .threat-step-heading{display:grid;grid-template-columns:3rem minmax(0,1fr);align-items:start;gap:1rem}
-.radar-threat-detail .threat-step-heading .threat-section-number{padding-top:.1rem;color:#a15e3e;font:400 2.2rem/1 var(--font-editorial), var(--font-sans), serif;letter-spacing:-.07em}
+.radar-threat-detail .threat-step-heading .threat-section-number{padding-top:.1rem;color:var(--primary);font:400 2.2rem/1 var(--font-editorial), var(--font-sans), serif;letter-spacing:-.07em}
 .radar-threat-detail .threat-step-heading>div{min-width:0}
-.radar-threat-detail .threat-step-heading p{margin:0 0 .3rem;color:#66816f;font-size:.65rem;font-weight:700;letter-spacing:.13em}
+.radar-threat-detail .threat-step-heading p{margin:0 0 .3rem;color:var(--muted-foreground);font-size:.65rem;font-weight:700;letter-spacing:.13em}
 .radar-threat-detail .threat-step-heading h2{font-size:1.55rem;overflow-wrap:anywhere}
 .radar-threat-detail .threat-detail-section>.detail-intro,.radar-threat-detail .threat-detail-section>.indicator-list,.radar-threat-detail .threat-detail-section>.evidence-list{margin-left:4rem}
 @media(max-width:600px){.radar-threat-detail .threat-step-heading{grid-template-columns:2.4rem minmax(0,1fr);gap:.6rem}.radar-threat-detail .threat-step-heading .threat-section-number{font-size:1.8rem}.radar-threat-detail .threat-detail-section>.detail-intro,.radar-threat-detail .threat-detail-section>.indicator-list,.radar-threat-detail .threat-detail-section>.evidence-list{margin-left:0}}
 .radar-threat-detail .detail-intro{max-width:65ch;margin:.65rem 0 0;font-size:.82rem;line-height:1.55}
 .radar-threat-detail .indicator-list,.radar-threat-detail .evidence-list{margin-top:.9rem}
-.radar-threat-detail .indicator-list li{grid-template-columns:minmax(7rem,.3fr) minmax(0,1fr);padding:.78rem 0;border-top:1px solid #e4e8e3}
-.radar-threat-detail .indicator-list li>span{color:#5d6c62;font-size:.77rem}
-.radar-threat-detail .indicator-list code{color:#1a3225;font-size:.83rem;line-height:1.5}
+.radar-threat-detail .indicator-list li{grid-template-columns:minmax(7rem,.3fr) minmax(0,1fr);padding:.78rem 0;border-top:1px solid var(--border)}
+.radar-threat-detail .indicator-list li>span{color:var(--muted-foreground);font-size:.77rem}
+.radar-threat-detail .indicator-list code{color:var(--foreground);font-size:.83rem;line-height:1.5}
 .radar-threat-detail .evidence-list{display:grid;gap:0}
-.radar-threat-detail .evidence-list li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.15rem .8rem;padding:.9rem 0;border-top:1px solid #e4e8e3}
-.radar-threat-detail .threat-evidence-source{color:#174a37;font-size:.85rem;font-weight:700}
-.radar-threat-detail .threat-evidence-title{grid-column:1;min-width:0;color:#293b31;font-size:.88rem;line-height:1.5;overflow-wrap:anywhere}
+.radar-threat-detail .evidence-list li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.15rem .8rem;padding:.9rem 0;border-top:1px solid var(--border)}
+.radar-threat-detail .threat-evidence-source{color:var(--foreground);font-size:.85rem;font-weight:700}
+.radar-threat-detail .threat-evidence-title{grid-column:1;min-width:0;color:var(--foreground);font-size:.88rem;line-height:1.5;overflow-wrap:anywhere}
 .radar-threat-detail .evidence-list li>a{grid-column:2;grid-row:1 / span 2;align-self:center;white-space:nowrap;font-size:.75rem}
 .radar-threat-detail .evidence-list li>.detail-muted{grid-column:2;grid-row:1 / span 2;align-self:center;margin:0;font-size:.73rem}
-.radar-threat-detail .evidence-list li>p{grid-column:1 / -1;margin:.2rem 0 0;color:#657168;font-size:.73rem}
-.radar-threat-detail .threat-precautions>p{max-width:64ch;margin:.8rem 0 0;color:#27372d;font-size:.92rem;line-height:1.65}
-.radar-threat-detail .threat-detail-handoff{margin:1.5rem 0 0;padding:1.1rem 1.2rem;border-left:2px solid #145c46;background:#f3f7f2}
-.radar-threat-detail .threat-detail-handoff h2{margin:0;color:#183c2d;font-size:1rem}
-.radar-threat-detail .threat-detail-handoff p{margin:.35rem 0 0;color:#526156;font-size:.82rem;line-height:1.55}
+.radar-threat-detail .evidence-list li>p{grid-column:1 / -1;margin:.2rem 0 0;color:var(--muted-foreground);font-size:.73rem}
+.radar-threat-detail .threat-precautions>p{max-width:64ch;margin:.8rem 0 0;color:var(--foreground);font-size:.92rem;line-height:1.65}
+.radar-threat-detail .threat-detail-handoff{margin:1.5rem 0 0;padding:1.1rem 1.2rem;border-left:2px solid var(--primary);background:var(--muted)}
+.radar-threat-detail .threat-detail-handoff h2{margin:0;color:var(--foreground);font-size:1rem}
+.radar-threat-detail .threat-detail-handoff p{margin:.35rem 0 0;color:var(--muted-foreground);font-size:.82rem;line-height:1.55}
 .radar-threat-detail .threat-detail-handoff .detail-inline-link{margin-top:.35rem}
 @media(max-width:400px){
  .radar-threat-detail .threat-detail-hero{padding-top:1.1rem}
@@ -1602,7 +1602,7 @@ body:has(.desk-shell) {margin:0;background:var(--background);isolation:isolate}
 
 .survey-two-column{display:grid;align-items:start;grid-template-columns:minmax(300px,.85fr) minmax(0,1.35fr);gap:16px}
 .survey-two-column > *,.survey-results-column{min-width:0}
-.survey-results-column{display:grid;gap:16px}
+.survey-results-column{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
 .survey-purpose-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;border:1px solid var(--border);border-radius:12px;background:var(--card);padding:14px}
 .survey-range{display:block;width:100%;min-height:28px;accent-color:var(--primary);cursor:pointer}
 .survey-advanced{border:1px solid var(--border);border-radius:10px;padding:10px 12px;background:var(--muted)}
@@ -1615,8 +1615,11 @@ body:has(.desk-shell) {margin:0;background:var(--background);isolation:isolate}
 .survey-result-kpis dd{margin:.35rem 0;font:600 clamp(1rem,2vw,1.6rem)/1.25 var(--font-mono),monospace;overflow-wrap:anywhere}
 .survey-result-kpis dd[data-cash="negative"]{color:var(--chart-risk)}
 .survey-result-kpis p + p,.survey-result-kpis progress + p{margin-top:6px}
-.survey-amortization-table{max-width:100%;overflow:auto}
-.survey-amortization-table th,.survey-amortization-table td{white-space:nowrap}
+.survey-amortization-table{max-width:100%;overflow:auto;border:1px solid var(--border);border-radius:8px}
+.survey-amortization-table table{width:100%;font-size:12px}
+.survey-amortization-table th,.survey-amortization-table td{padding:7px 10px;border-block-end:1px solid var(--border);text-align:end;white-space:nowrap}
+.survey-amortization-table thead{background:var(--muted)}
+.survey-amortization-table tbody tr:last-child > :is(th,td){border-block-end:0}
 .survey-reading-guide{border:1px solid var(--border);border-radius:12px;background:var(--card);padding:1.25rem;color:var(--foreground)}
 .survey-reading-guide h2{margin:.45rem 0 .55rem;font:500 clamp(1.65rem,2.2vw,2.05rem)/1.12 var(--font-editorial), var(--font-sans), serif;letter-spacing:-.03em}
 .survey-guide-intro,.survey-guide-steps p,.survey-guide-footer p{color:var(--muted-foreground);line-height:1.55}

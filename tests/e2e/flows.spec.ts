@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { readFile } from 'node:fs/promises'
 import type { ManualCompareRequest, ManualCompareResponse, SurveyInvestResponse, SurveyLoanRequest, SurveyLoanResponse } from '@fincopilot/shared-types'
 import { amortizeLoan, compoundDca, effectiveLoanApr, openFundScenarioBands, simulateEarlySettlement } from '../../packages/financial-math/src'
 
@@ -33,7 +34,9 @@ for (const viewport of viewports) {
       expect(query.get('shockDelta')).toBe('-1.0')
       expect(query.get('articleId')).toBe(articleId)
       await expect(page.getByText('-1.0 điểm phần trăm')).toBeVisible()
-      await expect(page.getByLabel(/Cú sốc lãi suất từ Radar/)).toHaveValue('-1.0')
+      const advanced = page.locator('details').filter({ has: page.getByText('Ngày giải ngân, ân hạn và tùy chỉnh nâng cao', { exact: true }) })
+      await expect(advanced).toHaveJSProperty('open', true)
+      await expect(page.getByLabel('Giả định lãi suất tăng thêm (%)')).toHaveValue('-1.0')
       await expect(page.getByRole('link', { name: 'Xem bài viết nguồn' })).toHaveAttribute('href', '/radar/' + articleId)
     })
 
@@ -64,6 +67,32 @@ for (const viewport of viewports) {
     })
 
     test.describe('Survey & financial calculator', () => {
+      test('opens advanced fields by hand and applies the two-point stress test', async ({ page }) => {
+        await page.goto('/survey')
+        const amount = page.getByLabel('Số tiền cần vay (VNĐ)')
+        const amountSlider = page.getByRole('slider', { name: 'Điều chỉnh số tiền cần vay' })
+        await amount.fill('62123456')
+        await expect(amountSlider).toHaveValue('62123456')
+        await amountSlider.press('ArrowRight')
+        await expect(amount).toHaveValue('62 123 457')
+        const term = page.getByLabel('Kỳ hạn (tháng)')
+        const termSlider = page.getByRole('slider', { name: 'Điều chỉnh kỳ hạn vay' })
+        await term.fill('35')
+        await expect(termSlider).toHaveValue('35')
+        await termSlider.press('ArrowRight')
+        await expect(term).toHaveValue('36')
+        const advanced = page.locator('details.survey-advanced')
+        const field = page.getByLabel('Giả định lãi suất tăng thêm (%)')
+        await expect(advanced).toHaveJSProperty('open', false)
+        await advanced.locator('summary').press('Enter')
+        await expect(field).toBeVisible()
+        await advanced.locator('summary').press('Enter')
+        await expect(field).toBeHidden()
+        await page.getByRole('checkbox', { name: 'Thử lãi suất tăng 2 điểm %' }).check()
+        await expect(advanced).toHaveJSProperty('open', true)
+        await expect(field).toHaveValue('2')
+      })
+
       test('groups the five survey modes and remembers the selected mode in each group', async ({ page }) => {
         await page.goto('/survey')
         await expect(page.getByRole('heading', { name: 'Mình cùng tìm phương án phù hợp nhé' })).toBeVisible()
@@ -242,8 +271,18 @@ for (const viewport of [...viewports, { width: 320, height: 844 }]) {
     await expect(progress).toHaveAttribute('value', '38.5')
     await progress.scrollIntoViewIfNeeded()
     await page.screenshot({ path: info.outputPath('loan-dti.png') })
-    await expect(page.getByText('Xem bảng trả nợ tháng', { exact: true })).toBeVisible()
-    await expect(page.getByRole('table', { name: /Lịch trả nợ theo tháng/ })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Cơ cấu khoản trả theo tháng' })).toBeVisible()
+    const schedule = page.getByRole('table', { name: /Lịch trả nợ theo tháng/ })
+    await expect(schedule.getByRole('row')).toHaveCount(5)
+    await page.getByRole('button', { name: 'Xem toàn bộ lịch' }).click()
+    await expect(schedule.getByRole('row')).toHaveCount(13)
+    const downloading = page.waitForEvent('download')
+    await page.getByRole('button', { name: 'Tải lịch trả nợ CSV' }).click()
+    const csv = await downloading
+    expect(csv.suggestedFilename()).toBe('lich-tra-no.csv')
+    const rows = (await readFile((await csv.path())!, 'utf8')).trim().split(/\r?\n/)
+    expect(rows).toHaveLength(13)
+    expect(rows[1]).toMatch(/^1,\d+,\d+,\d+,0,\d+$/)
     await noOverflow()
 
     await page.getByRole('button', { name: 'Tự nhập so sánh' }).click()
