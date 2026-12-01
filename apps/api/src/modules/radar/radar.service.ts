@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { InjectQueue, Processor, WorkerHost } from '@nestjs/bullmq'
 import { BadRequestException, Injectable, Logger, NotFoundException, OnModuleInit, Optional } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
-import type { ArticleImpactAnalysis, Prisma } from '@prisma/client'
+import { Prisma, type ArticleImpactAnalysis } from '@prisma/client'
 import type { Job, Queue } from 'bullmq'
 import { z } from 'zod'
 import { PrismaService } from '../../common/prisma.service'
@@ -229,16 +229,22 @@ function feedLink(raw: string, base: string) {
 }
 
 export function parseFeed(text: string, sourceType: string, endpoint: string): FeedEntry[] {
-  const entries = [...text.matchAll(/<(?:item|entry)\b[^>]*>([\s\S]*?)<\/(?:item|entry)>/gi)].flatMap(([, block]) => {
-    const rawLink = tag(block, 'link') || /<link\b[^>]*href=["']([^"']+)["']/i.exec(block)?.[1] || ''
-    const url = feedLink(rawLink, endpoint)
+  const entries = [...text.matchAll(/<(item|entry)\b[^>]*>([\s\S]*?)<\/\1>/gi)].flatMap(([, type, block]) => {
+    const atom = type.toLowerCase() === 'entry'
+    const links = Array.from(block.matchAll(/<link\b([^>]+)>/gi), ([, attrs]) => ({
+      rel: /(?:^|\s)rel\s*=\s*(["'])(.*?)\1/iu.exec(attrs)?.[2].toLowerCase() ?? '',
+      url: feedLink(decodeArticleEntities(/(?:^|\s)href\s*=\s*(["'])(.*?)\1/iu.exec(attrs)?.[2] ?? ''), endpoint),
+    }))
+    const alternate = links.find(link => link.rel === 'alternate' && link.url)?.url
+    const defaultLink = links.find(link => !link.rel && link.url)?.url
+    const url = atom ? alternate ?? defaultLink : feedLink(tag(block, 'link'), endpoint) ?? alternate ?? defaultLink
     const title = tag(block, 'title')
     if (!url || !title) return []
-    const date = tag(block, 'pubDate') || tag(block, 'published') || tag(block, 'updated')
-    const parsedDate = date ? new Date(date) : null
+    const dateTags = atom ? ['published', 'updated'] : ['pubDate', 'published', 'updated']
+    const publishedAt = dateTags.map(name => new Date(tag(block, name))).find(date => Number.isFinite(date.getTime())) ?? null
     return [{
       title, url,
-      publishedAt: parsedDate && Number.isFinite(parsedDate.getTime()) ? parsedDate : null,
+      publishedAt,
       description: cleanArticleSummary(tagValue(block, 'description') || tagValue(block, 'summary') || tagValue(block, 'content')) ?? '',
       imageUrl: articleImageUrl(block, endpoint),
     }]
@@ -933,7 +939,7 @@ export class RadarService extends WorkerHost implements OnModuleInit {
     let normalizedUrl: string
     try { sourceUrl = new URL(entry.url, 'https://invalid.local').toString(); normalizedUrl = normalizeUrl(sourceUrl) } catch { return }
     if (!/^https?:$/.test(new URL(sourceUrl).protocol) || !entry.title) return
-    const summaryText = entry.description || undefined
+    const summaryText = entry.description || null
     const hash = createHash('sha256').update(`${entry.title.trim().toLocaleLowerCase('vi')}|${entry.description.trim().toLocaleLowerCase('vi')}|${entry.publishedAt?.toISOString() ?? ''}`).digest('hex')
     const exact = await this.prisma.articleSource.findFirst({
       where: { sourceId: source.id, normalizedSourceUrl: normalizedUrl },
@@ -942,6 +948,20 @@ export class RadarService extends WorkerHost implements OnModuleInit {
     const canonical = exact
       ? await this.prisma.marketArticle.findUnique({ where: { id: exact.articleId } })
       : await this.prisma.marketArticle.findFirst({ where: { contentHash: hash, feedStatus: 'ACTIVE' }, orderBy: { createdAt: 'asc' } })
+    const changed = Boolean(exact && canonical?.contentHash && canonical.contentHash !== hash)
+    const categories = categoriesFor(`${entry.title} ${entry.description}`)
+    if (changed && canonical) {
+      try {
+        await this.prisma.marketArticle.update({
+          where: { id: canonical.id, contentHash: canonical.contentHash },
+          data: { title: entry.title, summaryText, publishedAt: entry.publishedAt, contentHash: hash, updatedAt: new Date(),
+            categories: { deleteMany: {}, create: categories.map(categoryCode => ({ categoryCode })) } },
+        })
+      } catch (error) {
+        if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') return
+        throw error
+      }
+    }
     let resolvedImageUrl = entry.imageUrl
     if (!resolvedImageUrl && !canonical?.imageUrl && ogBudget.remaining > 0) {
       ogBudget.remaining -= 1
@@ -953,12 +973,12 @@ export class RadarService extends WorkerHost implements OnModuleInit {
       update: { title: entry.title, summaryText: summaryText ?? undefined, publishedAt: entry.publishedAt ?? undefined, contentHash: hash, updatedAt: new Date() },
     })
     const missingImage = resolvedImageUrl && !article.imageUrl ? resolvedImageUrl : undefined
-    const missingSummary = summaryText && !article.summaryText ? summaryText : undefined
+    const missingSummary = !changed && summaryText && !article.summaryText ? summaryText : undefined
     if (missingSummary) await this.prisma.marketArticle.updateMany({
       where: { id: article.id, summaryText: null }, data: { summaryText: missingSummary },
     })
     const seenAt = new Date()
-    const seenRecently = exact?.lastSeenAt instanceof Date && seenAt.getTime() - exact.lastSeenAt.getTime() < 6 * 3_600_000
+    const seenRecently = !changed && exact?.lastSeenAt instanceof Date && seenAt.getTime() - exact.lastSeenAt.getTime() < 6 * 3_600_000
     const sourceRecord = seenRecently ? exact : await this.prisma.articleSource.upsert({
       where: { articleId_sourceId: { articleId: article.id, sourceId: source.id } },
       create: { articleId: article.id, sourceId: source.id, sourceUrl, normalizedSourceUrl: normalizedUrl, firstSeenAt: seenAt, lastSeenAt: seenAt },
@@ -971,9 +991,8 @@ export class RadarService extends WorkerHost implements OnModuleInit {
       data: { imageUrl: missingImage, imageSourceId: source.id },
     })
     if (seenRecently) return
-    const categories = categoriesFor(`${entry.title} ${entry.description}`)
-    for (const categoryCode of categories) await this.prisma.articleCategory.upsert({ where: { articleId_categoryCode: { articleId: article.id, categoryCode } }, create: { articleId: article.id, categoryCode }, update: {} })
-    if (!exact && analysisBudget.remaining > 0) {
+    if (!changed) for (const categoryCode of categories) await this.prisma.articleCategory.upsert({ where: { articleId_categoryCode: { articleId: article.id, categoryCode } }, create: { articleId: article.id, categoryCode }, update: {} })
+    if ((!exact || changed) && analysisBudget.remaining > 0) {
       analysisBudget.remaining -= 1
       await this.classifyIngestion(article.id)
     }

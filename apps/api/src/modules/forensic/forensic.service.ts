@@ -199,19 +199,22 @@ export class ForensicService {
 
   async audit(session: SessionContext, fields: ForensicAuditFields, files: readonly Upload[],
     onStage?: (stage: ForensicAuditStage) => void,
+    signal?: AbortSignal,
     benchmark?: {
       onExtraction: (observation: ForensicExtractionObservation) => void
       onReport: (observation: ForensicBenchmarkObservation) => void
     },
   ) {
     validateAuditInput(fields, files)
-    const stage = (step: ForensicAuditStage['step'], status: ForensicAuditStage['status'], detail?: string) =>
+    const stage = (step: ForensicAuditStage['step'], status: ForensicAuditStage['status'], detail?: string) => {
+      signal?.throwIfAborted()
       onStage?.({ step, status, label: stageLabels[step], detail })
+    }
     const limit = z.coerce.number().int().positive()
     stage('EXTRACT', 'running')
     const evidence = await extractAuditEvidence(this.ai, fields, files,
       limit.parse(this.config.get('UPLOAD_MAX_MB', '20')),
-      limit.parse(this.config.get('PDF_MAX_PAGES', '25')), benchmark?.onExtraction)
+      limit.parse(this.config.get('PDF_MAX_PAGES', '25')), benchmark?.onExtraction, signal)
     const sourceFilesPurgedAt = new Date()
     stage('EXTRACT', 'done', `${files.length} tệp · ${evidence.qrPayloads.length} mã QR`)
     stage('RULES', 'running')
@@ -219,9 +222,10 @@ export class ForensicService {
     const iocs = this.threatMemory ? extractThreatIocs(evidenceText, evidence.qrPayloads) : []
     const [learning, institutions, profile, sourceAlert, sourceArticle] = await Promise.all([
       this.threatMemory?.get().then(async ({ aliases }) => {
+        signal?.throwIfAborted()
         const suspicious = hasSuspiciousContext(expandTeencode(evidenceText, aliases).normalized)
         const shouldEmbed = Boolean(files.length || evidence.qrPayloads.length || evidenceText.length > 160 || iocs.length || suspicious)
-        return { memory: await this.threatMemory?.retrieve(evidenceText, iocs, { shouldEmbed }), suspicious }
+        return { memory: await this.threatMemory?.retrieve(evidenceText, iocs, { shouldEmbed, signal }), suspicious }
       }),
       this.loadInstitutions(),
       this.loadFinancialProfile(session),
@@ -235,12 +239,15 @@ export class ForensicService {
           select: { sourceUrl: true, source: { select: { name: true } } } } },
       }) : null,
     ])
+    signal?.throwIfAborted()
     const memory = learning?.memory
     const suspicious = learning?.suspicious ?? hasSuspiciousContext(expandTeencode(evidenceText).normalized)
     const hasTier2ThreatMatch = Boolean(memory?.tactics.length || memory?.examples.length)
     const indicators = (memory?.indicators ?? await this.loadThreatIndicators(evidence))
       .filter(({ indicatorType }) => indicatorType !== 'KEYWORD')
+    signal?.throwIfAborted()
     const inspectedQrs = await this.channelIntelligence.inspect(evidence.qrPayloads, indicators)
+    signal?.throwIfAborted()
     const statedTransferAmountVnd = statedTransferAmount(evidence.rawText)
     const rules = evaluateHardRules({
       evidence: evidence.evidence,
@@ -369,7 +376,7 @@ export class ForensicService {
         teencodeGlossary: memory?.glossary ? 'Chú giải cách viết tắt. Khi trích dẫn, dùng nguyên văn bằng chứng. ' + redact(memory.glossary) : undefined,
         intentSignals: evidence.intentSignals, existingFindings: findings, baseline: { verdictLevel: baseline.verdictLevel, riskScore: baseline.riskScore },
       }),
-    }).catch(() => null)
+    }, signal).catch(() => { signal?.throwIfAborted(); return null })
     const grounded = reasoning ? groundReasoningFindings(reasoning.output.findings, maskedEvidence, redact) : []
     // A verbatim quote establishes provenance. A deterministic finding corroborates the risk.
     const reasoningFindings = findings.some(finding => finding.scoreImpact > 0 && finding.ruleCode !== 'RULE_16_TRANSFER_AMOUNT_REVIEW') ? grounded : grounded.map(finding =>
@@ -404,9 +411,10 @@ export class ForensicService {
       sourceUrl: articleField(sourceArticle.sources[0]?.sourceUrl ?? '', 500),
     } : undefined
     const generateNarrative = async (qualitativeOnly: boolean) => {
+      signal?.throwIfAborted()
       const generated = await this.ai.generateWithProvider(narrativeTask, AI_TASK_SCHEMAS[narrativeTask], {
         text: JSON.stringify({ dossier: narrativeInput, comparisonArticle, ...(qualitativeOnly && { qualitativeOnly }) }),
-      }).catch(() => null)
+      }, signal).catch(() => { signal?.throwIfAborted(); return null })
       if (!generated) return null
       const original = generated.output.narrative
       const text = completeNarrativePayment(redact(original), dossier)
@@ -480,27 +488,33 @@ export class ForensicService {
     }
     const title = auditThreadTitle(response.claimedEntityName, response.privacyProof.rawTextMasked)
     const { conversationId } = fields
-    if (conversationId) {
-      await this.prisma.$transaction(tx => attachAuditToConversation(tx, session, conversationId, data, title, createdAt))
-    } else {
-      await this.prisma.forensicAudit.create({
-        data: {
-          ...data,
-          copilotThread: { create: {
-            ...ownerFilter(session), title, lastMessageAt: createdAt,
-            messages: { create: auditTimelineEntry(response.auditId, createdAt) },
-          } },
-        },
-      })
+    const persist = async (db: Prisma.TransactionClient) => {
+      signal?.throwIfAborted()
+      if (conversationId) await attachAuditToConversation(db, session, conversationId, data, title, createdAt, signal)
+      else {
+        await db.forensicAudit.create({
+          data: {
+            ...data,
+            copilotThread: { create: {
+              ...ownerFilter(session), title, lastMessageAt: createdAt,
+              messages: { create: auditTimelineEntry(response.auditId, createdAt) },
+            } },
+          },
+        })
+      }
+      signal?.throwIfAborted()
     }
-    if (verdictLevel === 'HIGH_RISK' && !degradedMode && iocs.length && this.threatMemory && this.communityQueue) {
+    signal?.throwIfAborted()
+    if (signal || conversationId) await this.prisma.$transaction(persist)
+    else await persist(this.prisma)
+    if (!signal?.aborted && verdictLevel === 'HIGH_RISK' && !degradedMode && iocs.length && this.threatMemory && this.communityQueue) {
       try {
         const proposal = await this.threatMemory.prepareProposal(session, iocs, redact(evidenceText))
-        if (proposal.candidates.length) await this.communityQueue.add('propose', proposal, {
+        if (!signal?.aborted && proposal.candidates.length) await this.communityQueue.add('propose', proposal, {
           jobId: response.auditId, attempts: 3, backoff: { type: 'exponential', delay: 1000 },
         })
       } catch {
-        this.logger.warn({ event: 'forensic_community_enqueue_failed', auditId: response.auditId })
+        if (!signal?.aborted) this.logger.warn({ event: 'forensic_community_enqueue_failed', auditId: response.auditId })
       }
     }
     stage('NARRATIVE', 'done')

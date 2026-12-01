@@ -69,7 +69,8 @@ export default function RadarArticlePage() {
     queryFn: ({ signal }) => apiClient.get('/profile/loans', { schema: UserLoanAccountsSchema, signal, cache: 'no-store' }),
   })
   const modeLoading = Boolean(userId && (profile.isPending || (loans.fetchStatus === 'fetching' && loans.isPending)))
-  const canPersonalize = Boolean(userId && (profile.data?.profile || loans.data?.loans.length))
+  const canPersonalize = Boolean(userId && (profile.data?.profile?.primaryGoal || loans.data?.loans.length))
+  const primaryMode = canPersonalize ? 'PERSONALIZED' : 'GENERAL'
   const key = `${id}:${userId ?? 'guest'}`
   const scopedState = analysisState.key === key ? analysisState : null
   const analysis = scopedState?.activeMode ? scopedState.results[scopedState.activeMode] ?? null : null
@@ -205,11 +206,12 @@ export default function RadarArticlePage() {
       <div className="analysis-actions">
         <Button
           variant={displayedMode === 'GENERAL' && canPersonalize ? 'outline' : undefined}
-          aria-pressed={canPersonalize ? displayedMode === 'PERSONALIZED' : displayedMode === 'GENERAL'}
-          onClick={() => void analyze(canPersonalize ? 'PERSONALIZED' : 'GENERAL')}
+          aria-pressed={displayedMode === primaryMode}
+          onClick={() => void analyze(primaryMode)}
           disabled={analyzing || modeLoading || session.isPending}
         >
-          <Sparkles size={15} aria-hidden="true"/> {analyzingMode === (canPersonalize ? 'PERSONALIZED' : 'GENERAL') ? 'Đang phân tích…' : 'Phân tích tác động với tôi'}
+          <Sparkles size={15} aria-hidden="true"/> {analyzingMode === primaryMode ? 'Đang phân tích…'
+            : canPersonalize ? 'Phân tích tác động với tôi' : 'Phân tích tác động tổng quát'}
         </Button>
         {canPersonalize && <Button
           variant={displayedMode === 'GENERAL' ? 'secondary' : 'ghost'}
@@ -218,7 +220,7 @@ export default function RadarArticlePage() {
           disabled={analyzing}
         >{analyzingMode === 'GENERAL' ? 'Đang phân tích bản tổng quát…' : 'Xem bản tổng quát'}</Button>}
       </div>
-      {!canPersonalize && !modeLoading && <p className="detail-muted"><Link className="underline" href="/profile">Thêm khoản vay hoặc mục tiêu trong hồ sơ</Link> để xem tác động riêng.</p>}
+      {!canPersonalize && !modeLoading && <p className="detail-muted"><Link className="underline" href="/profile">Thêm khoản vay hoặc mục tiêu trong hồ sơ để xem tác động riêng</Link>.</p>}
       {displayedMode && <p className="detail-muted text-xs font-medium">{displayedMode === 'PERSONALIZED' ? 'Đang xem: Bản cá nhân hóa theo hồ sơ' : 'Đang xem: Bản tổng quát'}</p>}
       {analysisError && <p role="alert" className="detail-error">{analysisError}</p>}
       {unavailableMode && <p role="status" className="detail-muted">{unavailableMode === 'GENERAL' ? 'AI hiện chưa khả dụng cho bản tổng quát; không tạo nhận định thay thế.' : 'AI hiện chưa khả dụng; không tạo nhận định thay thế.'}</p>}

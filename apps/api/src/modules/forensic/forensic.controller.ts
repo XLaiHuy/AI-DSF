@@ -104,7 +104,7 @@ export class ForensicController {
     }
     const stream = new PassThrough()
     const controller = new AbortController()
-    const close = () => { controller.abort(); purge() }
+    const close = () => controller.abort()
     stream.on('error', close)
     const emit = (event: ForensicAuditStreamEvent) => {
       if (!reply.raw.destroyed && !stream.destroyed) stream.write(`data: ${JSON.stringify(event)}\n\n`)
@@ -124,11 +124,13 @@ export class ForensicController {
         controller.signal.throwIfAborted()
         if (refusal) emit(refusal)
         else {
-          const audit = await this.service.audit(request.session, fields, files, (stage) => emit({ type: 'stage', stage }))
+          const audit = await this.service.audit(request.session, fields, files, (stage) => emit({ type: 'stage', stage }), controller.signal)
+          controller.signal.throwIfAborted()
           emit({ type: 'result', audit })
         }
         emit({ type: 'done' })
       } catch (error) {
+        if (controller.signal.aborted) return
         const response = error instanceof HttpException ? error.getResponse() : null
         const fields = response && typeof response === 'object' ? response : {}
         const code = ApiErrorCode.safeParse('errorCode' in fields ? fields.errorCode : undefined)

@@ -57,7 +57,10 @@ export function ThreatReviewPanel({ credentials }: { credentials: AdminCredentia
     <AgentEvaluation client={client} revision={credentials.revision} />
     <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card p-4">
       <p className="text-sm"><Badge variant={schedule.data?.scheduled ? 'safe' : 'secondary'}>
-        {schedule.isPending ? 'Đang đọc lịch quét' : schedule.data?.scheduled ? 'Tự động quét hằng ngày' : 'Chưa đọc được lịch quét'}
+        {schedule.isPending ? 'Đang đọc lịch quét'
+          : schedule.isError ? 'Chưa đọc được lịch quét'
+          : schedule.data?.scheduled === true ? 'Tự động quét hằng ngày'
+          : 'Chưa bật lịch quét tự động'}
       </Badge>{schedule.data?.nextAt && <span className="ml-2 text-muted-foreground">Kế tiếp {formatVietnamTime(schedule.data.nextAt)}</span>}</p>
       <Button type="button" onClick={() => crawl.mutate()} disabled={crawl.isPending}><RefreshCw size={15} aria-hidden="true" />
         {crawl.isPending ? 'Đang quét nguồn…' : 'Hot Crawl ngay'}

@@ -8,6 +8,45 @@ const source = { sourceId: '33333333-3333-4333-8333-333333333333', sourceKey: 'n
 const sourceStatus = ['CafeF', 'VnEconomy', 'Vietstock', 'NHNN', 'NCSC'].map((name, index) => ({ sourceKey: name.toLocaleLowerCase('en'), name, lastFetchStatus: index === 2 ? 'ERROR' : 'SUCCESS', lastAttemptAt: '2026-11-20T09:00:00.000Z', lastSuccessAt: '2026-11-20T08:00:00.000Z' }))
 const emptyMarket = { alert: null, articles: [], trending: [], scamFinanceRail: [], marketRates: [] }
 const personalStories = (page: Page) => page.locator('.radar-personal-feed :is(.desk-feature, .radar-recommendation-row)')
+
+test('article impact labels match the request for guests and signed-in readers', async ({ page }) => {
+  let signedIn = false
+  let hasGoal = true
+  const modes: string[] = []
+  const id = '9e28e6b1-f432-45c1-897b-91d963d41d82'
+  await page.route('**/api/v1/auth/session', route => route.fulfill({ json: {
+    kind: signedIn ? 'user' : 'guest',
+    user: signedIn ? { id, email: 'radar@example.test', displayName: 'Độc giả', authProvider: 'EMAIL', role: 'USER' } : null,
+    oauthProviders: { google: false },
+  } }))
+  await page.route('**/api/v1/profile', route => route.fulfill({ json: { profile: hasGoal ? {
+    id, userId: id, primaryGoal: 'BORROW_SAFE', riskAppetite: 'BALANCED', monthlyIncomeVnd: '12000000',
+    monthlyExpenseVnd: '5000000', existingDebtPaymentVnd: '0', liquidSavingsVnd: '5000000',
+  } : null } }))
+  await page.route('**/api/v1/profile/loans', route => route.fulfill({ json: {
+    loans: [], loanMonthlyDebtVnd: '0', otherMonthlyDebtVnd: '0', totalMonthlyDebtVnd: '0',
+  } }))
+  await page.route(`**/api/v1/radar/articles/${articleId}`, route => route.fulfill({ json: { ...makeArticle(0), analysis: null } }))
+  await page.route(`**/api/v1/radar/articles/${articleId}/analyze`, route => {
+    const { mode } = route.request().postDataJSON()
+    modes.push(mode)
+    return route.fulfill({ json: { mode, facts: [], assessment: 'Đối chiếu tin theo nguồn công bố.', suggestedRateDelta: null } })
+  })
+  await page.goto('/radar/' + articleId)
+  await page.getByRole('button', { name: 'Phân tích tác động tổng quát', exact: true }).click()
+  await expect(page.getByRole('link', { name: /Thêm khoản vay hoặc mục tiêu trong hồ sơ/ })).toBeVisible()
+  await expect.poll(() => modes).toEqual(['GENERAL'])
+  signedIn = true
+  await page.reload()
+  await page.getByRole('button', { name: 'Phân tích tác động với tôi', exact: true }).click()
+  await page.getByRole('button', { name: 'Xem bản tổng quát', exact: true }).click()
+  await expect.poll(() => modes).toEqual(['GENERAL', 'PERSONALIZED', 'GENERAL'])
+  hasGoal = false
+  await page.reload()
+  await page.getByRole('button', { name: 'Phân tích tác động tổng quát', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Phân tích tác động với tôi' })).toHaveCount(0)
+  await expect.poll(() => modes).toEqual(['GENERAL', 'PERSONALIZED', 'GENERAL', 'GENERAL'])
+})
 test.beforeEach(async ({ page }) => { await page.route('**/api/v1/home/market', (route) => route.fulfill({ json: emptyMarket })) })
 const makeArticle = (index: number) => ({
   id: index === 0 ? articleId : `11111111-1111-4111-8111-${String(index + 1).padStart(12, '0')}`,

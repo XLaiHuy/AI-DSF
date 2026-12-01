@@ -59,7 +59,6 @@ export function ThemeMotionProvider({ children }: { children: ReactNode }) {
     // The head script owns the initial paint. The first client render uses server defaults.
     if (preferences === defaults) return
     document.documentElement.dataset.theme = theme
-    document.documentElement.style.colorScheme = theme
     document.documentElement.dataset.motion = reducedMotion ? 'off' : 'on'
     syncThemeColor(theme)
   }, [preferences, theme, reducedMotion])
@@ -71,7 +70,6 @@ export function ThemeMotionProvider({ children }: { children: ReactNode }) {
     if (switchingFrame.current !== null) cancelAnimationFrame(switchingFrame.current)
     root.dataset.themeSwitching = 'true'
     root.dataset.theme = next
-    root.style.colorScheme = next
     syncThemeColor(next)
     void root.offsetHeight
     switchingFrame.current = requestAnimationFrame(() => {

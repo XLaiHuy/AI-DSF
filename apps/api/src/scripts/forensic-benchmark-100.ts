@@ -96,7 +96,7 @@ async function runCase(service: ForensicService, item: BenchmarkCase, session: G
   const fixture: SyntheticFixture | undefined = item.fixtureKey ? benchmarkFixtures[item.fixtureKey] : undefined
   try {
     if (item.fixtureKey) buffer = await createFixture(item.fixtureKey)
-    const audit = await service.audit(session, item.fields, buffer ? [{ buffer }] : [], stage, {
+    const audit = await service.audit(session, item.fields, buffer ? [{ buffer }] : [], stage, undefined, {
       onExtraction: (details) => { extraction = details },
       onReport: (details) => { report = details },
     })

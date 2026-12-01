@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto'
+import { resolve } from 'node:path'
 import { expect, test } from '@playwright/test'
+import { auditContrast, expandWorkspaceCapture } from './contrast'
 import { liveApiCookie } from './live-api'
 
 test.beforeEach(async ({ page }) => {
@@ -205,7 +207,7 @@ for (const width of [320, 360, 1280]) {
     await expect(page.getByRole('dialog')).toBeVisible()
     await page.keyboard.press('Escape')
     await expect(page.getByRole('dialog')).toHaveCount(0)
-    await page.getByRole('button', { name: 'Phân tích tác động với tôi' }).click()
+    await page.getByRole('button', { name: 'Phân tích tác động tổng quát' }).click()
     for (const name of ['Chuyện gì đang xảy ra?', 'Ảnh hưởng gì tới bạn?', 'Việc nên làm ngay']) {
       await expect(page.getByRole('heading', { name })).toBeVisible()
     }
@@ -452,6 +454,7 @@ test('Lời chào và nhu cầu vay dẫn tới hướng dẫn trong hội tho�
 })
 
 test('Vận hành hiển thị bốn lịch và kết quả chạy từng luồng thu thập', async ({ page }, info) => {
+  await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' })
   const proposalId = randomUUID()
   const targetProductId = randomUUID()
   const proposal = { id: proposalId, institutionCode: 'BIDV', status: 'PENDING_REVIEW', evidenceQuote: 'Lãi suất cho vay 9%/năm',
@@ -478,7 +481,7 @@ test('Vận hành hiển thị bốn lịch và kết quả chạy từng luồn
       path.endsWith('/rnd/agent-summary') ? { availableCases: 57, lastRun: null } :
       path.endsWith('/rnd/summary') ? { total: 0, active: 0, byCategory: {} } :
       path.endsWith('/loan-rate-proposals') ? { proposals: decision ? [] : [proposal] } :
-      path.endsWith('/crawl-status') ? { scheduled: true, nextAt: null } :
+      path.endsWith('/crawl-status') ? { scheduled: false, nextAt: null } :
       path.endsWith('/products') ? {
         products: [{ id: 'catalog-fixture', productName: 'Tiết kiệm 24 tháng', institution: { name: 'Ngân hàng mẫu' },
           nominalRateMin: '5.5', nominalRateMax: '5.5', effectiveDate: '2026-09-12T00:00:00Z', isActive: true,
@@ -488,11 +491,16 @@ test('Vận hành hiển thị bốn lịch và kết quả chạy từng luồn
     return route.fulfill({ json })
   })
   await page.goto('/admin')
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+  const workspace = page.locator('.desk-workspace-content')
   const presence = page.locator('[aria-labelledby="admin-presence-title"]')
   await expect(presence.getByTestId('activeUsers5m')).toHaveText('3')
   await expect(presence.getByTestId('activeGuests5m')).toHaveText('5')
   await expect(presence.getByTestId('activeTotal5m')).toHaveText('8')
   await expect(presence.getByText('Redis Bitmap · ~12KB')).toBeVisible()
+  await expect(page.getByText('Chưa bật lịch quét tự động', { exact: true })).toBeVisible()
+  await auditContrast(workspace, 'admin threat review')
+  await workspace.screenshot({ path: resolve('test-results/v6-dark-report-verify/admin-review-dark.png'), style: expandWorkspaceCapture })
   await page.screenshot({ path: info.outputPath('admin-presence.png') })
   await page.getByRole('tab', { name: 'Nguồn dữ liệu & Kho sản phẩm' }).click()
   await expect(page.getByRole('table', { name: 'Lịch tự động' }).getByRole('row')).toHaveCount(5)
@@ -506,6 +514,8 @@ test('Vận hành hiển thị bốn lịch và kết quả chạy từng luồn
   await expect(page.getByText('Tin thị trường · Đã xếp hàng')).toBeVisible()
   await expect(page.getByText('Cảnh báo lừa đảo · Lỗi')).toBeVisible()
   await expect(page.getByText('Lãi suất & sản phẩm · Hoàn tất')).toBeVisible()
+  await auditContrast(workspace, 'admin data catalog')
+  await workspace.screenshot({ path: resolve('test-results/v6-dark-report-verify/admin-catalog-dark.png'), style: expandWorkspaceCapture })
   await page.screenshot({ path: info.outputPath('admin-catalog.png') })
   await page.setViewportSize({ width: 360, height: 844 })
   await page.getByLabel('Gói vay áp dụng').selectOption(targetProductId)

@@ -57,7 +57,7 @@ for (const viewport of viewports) {
       const article = page.getByRole('link', { name: /NHNN điều chỉnh/ }).first()
       await expect(article).toHaveAttribute('href', '/radar/' + articleId)
       await page.goto('/radar/' + articleId)
-      await page.getByRole('button', { name: 'Phân tích tác động với tôi' }).click()
+      await page.getByRole('button', { name: 'Phân tích tác động tổng quát' }).click()
       await expect(page.getByRole('heading', { name: 'Ảnh hưởng gì tới bạn?' })).toBeVisible()
       await page.getByRole('link', { name: /Mô phỏng cú sốc lãi suất/ }).click()
       await expect(page).toHaveURL(/\/survey\?/)

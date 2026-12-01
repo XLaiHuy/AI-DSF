@@ -391,6 +391,34 @@ describe('Radar analysis reuse and ingestion limits', () => {
     } finally { vi.unstubAllGlobals() }
   })
 
+  it('updates a changed feed entry and replaces its categories within the throttle window', async () => {
+    const source = { id: 'source', sourceKey: 'publisher', endpointUrl: 'https://publisher.example/rss', sourceType: 'RSS' }
+    const url = 'https://publisher.example/story'
+    const prior = { id: 'article', contentHash: 'prior-content', title: 'Cảnh báo lừa đảo', summaryText: 'Bản cũ',
+      publishedAt: new Date('2026-11-20T00:00:00Z'), imageUrl: 'https://publisher.example/image.jpg' }
+    const update = vi.fn()
+    const sourceWrite = vi.fn()
+    const service = Object.create(RadarService.prototype) as RadarService
+    Object.assign(service, {
+      prisma: { marketSource: { findMany: vi.fn().mockResolvedValue([source]), update: vi.fn() },
+        marketArticle: { findUnique: vi.fn().mockResolvedValue(prior), update },
+        articleSource: { findFirst: vi.fn().mockResolvedValue({ articleId: prior.id, lastSeenAt: new Date(), sourceUrl: url }), upsert: sourceWrite },
+      },
+      classifyIngestion: vi.fn(), logger: { warn: vi.fn() },
+    })
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(
+      `<rss><item><title>Giá tiêu dùng và CPI</title><link>${url}</link><description>Tóm tắt mới</description><pubDate>2026-11-22T00:00:00Z</pubDate></item></rss>`,
+    )))
+    try {
+      await expect(service.process({ name: 'fetch-all', data: {} } as Job)).resolves.toMatchObject({ results: [{ status: 'SUCCESS' }] })
+      expect(update).toHaveBeenCalledWith({ where: { id: prior.id, contentHash: prior.contentHash }, data: expect.objectContaining({
+        title: 'Giá tiêu dùng và CPI', summaryText: 'Tóm tắt mới', publishedAt: new Date('2026-11-22T00:00:00Z'),
+        contentHash: expect.not.stringMatching(/^prior-content$/), categories: { deleteMany: {}, create: [{ categoryCode: 'INFLATION' }] },
+      }) })
+      expect(sourceWrite).toHaveBeenCalledOnce()
+    } finally { vi.unstubAllGlobals() }
+  })
+
   it('adds a syndicated image only with the exact publisher page that supplied it', async () => {
     const source = { id: 'publisher-B', sourceKey: 'publisher', endpointUrl: 'https://publisher.example/rss', sourceType: 'RSS' }
     const url = 'https://publisher.example/edition-b'
@@ -583,6 +611,20 @@ describe('Radar V2 parsing and date rules', () => {
       .toMatchObject([{ title: 'Tin RSS', url: 'https://publisher.example/news' }])
     expect(parseFeed('<feed><entry><title>Sai</title><link href="https://["/></entry><entry><title>Tin Atom</title><link href="/news"/></entry></feed>', 'ATOM', base))
       .toMatchObject([{ title: 'Tin Atom', url: 'https://publisher.example/news' }])
+  })
+
+  it('uses Atom article links and publication dates before feed metadata, falling back to a valid update date', () => {
+    const atom = `<feed>
+      <entry><title>Article</title><link rel="self" href="/self"/><link href="/default"/><link href="/article?a=1&amp;b=2" rel="alternate"/>
+        <updated>2026-11-24T09:00:00Z</updated><published>2026-11-20T09:00:00Z</published></entry>
+      <entry><title>Fallback</title><link rel="enclosure" href="/enclosure"/><link href="/fallback"/>
+        <published>invalid</published><updated>2026-11-24T09:00:00Z</updated></entry>
+      <entry><title>Related only</title><link href="/related" rel="related"/></entry>
+    </feed>`
+    expect(parseFeed(atom, 'ATOM', 'https://publisher.example/feed')).toMatchObject([
+      { url: 'https://publisher.example/article?a=1&b=2', publishedAt: new Date('2026-11-20T09:00:00Z') },
+      { url: 'https://publisher.example/fallback', publishedAt: new Date('2026-11-24T09:00:00Z') },
+    ])
   })
 
   it('reads HTTPS RSS media URLs including publisher CDN hosts and CDATA description img tags', () => {

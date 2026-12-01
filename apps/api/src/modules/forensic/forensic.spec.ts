@@ -360,7 +360,7 @@ describe('Vision image preparation', () => {
       upfrontFees: [], redFlagPhrases: [],
     } } as never)
     const evidence = await extractAuditEvidence(ai, {}, [{ buffer: makePdf('1 0 0 rg 10 20 90 60 re f') }], 20, 25)
-    expect(vision).toHaveBeenCalledWith('FORENSIC_VISION_EXTRACT', expect.anything(), expect.objectContaining({ images: [expect.any(Buffer)] }))
+    expect(vision).toHaveBeenCalledWith('FORENSIC_VISION_EXTRACT', expect.anything(), expect.objectContaining({ images: [expect.any(Buffer)] }), undefined)
     expect(evidence.loan).toBeNull()
   })
 
@@ -403,7 +403,7 @@ describe('Vision image preparation', () => {
     expect(generated).not.toHaveBeenCalled()
     expect(classify).toHaveBeenCalledTimes(3)
     const unstructured = await extractAuditEvidence(ai, { rawText: 'Có thêm đoạn thông tin tài chính chưa rõ. '.repeat(6) }, [], 20, 5)
-    expect(generated).toHaveBeenCalledWith('FORENSIC_VISION_EXTRACT', expect.anything(), expect.anything())
+    expect(generated).toHaveBeenCalledWith('FORENSIC_VISION_EXTRACT', expect.anything(), expect.anything(), undefined)
     expect(unstructured.visionDegraded).toBe(true)
   })
 

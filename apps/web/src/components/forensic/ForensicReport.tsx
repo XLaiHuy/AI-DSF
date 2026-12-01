@@ -326,8 +326,8 @@ export function ForensicReport({ audit, inline = false, animate = false, opening
       <Card className="report-print-card p-5 sm:p-6"><EntityAndQr audit={audit} /></Card>
     ) },
     { key: 'privacy' as const, kind: 'card' as const, active: true, body: (
-      <Card className="report-print-card space-y-4 p-5 sm:p-6">
-        <section aria-labelledby="privacy-proof-heading" className="space-y-2">
+      <Card className={cn('report-print-card space-y-4 p-5 sm:p-6', !audit.riskAssessment && 'print-hidden')}>
+        <section aria-labelledby="privacy-proof-heading" className="print-hidden space-y-2">
           <h2 id="privacy-proof-heading" className="flex items-center gap-2 text-lg font-semibold tracking-tight">
             <ShieldCheck size={20} className="shrink-0 text-primary" aria-hidden="true" /> Quyền riêng tư &amp; Xuất hồ sơ
           </h2>
@@ -432,7 +432,7 @@ export function ForensicReport({ audit, inline = false, animate = false, opening
           <summary>Xem phạm vi xác minh, bằng chứng &amp; X-Ray hợp đồng</summary>
           <div className="space-y-3">
             {sections.filter(({ key }) => ['law', 'reason', 'qr', 'privacy'].includes(key)).map(({ key, body }) =>
-              <div key={key} data-report-section={key} className={key === 'privacy' ? 'print-hidden' : undefined}>{body}</div>)}
+              <div key={key} data-report-section={key}>{body}</div>)}
             {audit.meta.learningTrace && <LearningTrace trace={audit.meta.learningTrace} />}
             <div className="print-hidden"><ContractXRayCard key={audit.auditId} auditId={audit.auditId} /></div>
           </div>
