@@ -36,8 +36,8 @@ for (const width of [1280, 390, 320]) {
     })
     const rail = page.locator('.desk-rail')
     await expect(rail.getByRole('heading', { name: 'Cảnh báo nổi bật' })).toBeVisible()
-    await expect(rail.locator('.desk-rail-badge[data-kind="ALERT"]')).toHaveCSS('color', 'rgb(140, 63, 44)')
-    await expect(rail.locator('.desk-rail-badge[data-kind="FINANCE_NEWS"]').first()).toHaveCSS('color', 'rgb(39, 98, 77)')
+    await expect(rail.locator('.desk-rail-badge[data-kind="ALERT"]')).toHaveCSS('color', 'rgb(180, 35, 24)')
+    await expect(rail.locator('.desk-rail-badge[data-kind="FINANCE_NEWS"]').first()).toHaveCSS('color', 'rgb(18, 112, 74)')
     await rail.screenshot({ path: testInfo.outputPath(`cot-canh-bao-${width}.png`), animations: 'disabled' })
   })
 }

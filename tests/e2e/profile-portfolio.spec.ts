@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { randomUUID } from 'node:crypto'
+import { resolve } from 'node:path'
 import { ForensicAuditListResponseSchema, ForensicAuditResponseSchema, UserLoanAccountSchema } from '../../packages/shared-types/src'
 import { liveApiCookie } from './live-api'
 
@@ -102,6 +103,8 @@ test('shows the loan portfolio and personal summary at 320px, 360px and 1280px',
     await expect(income).toHaveAttribute('aria-selected', 'true')
     const finance = page.getByRole('tabpanel', { name: 'Tài chính của tôi' })
     await expect(finance).toHaveAttribute('id', (await income.getAttribute('aria-controls'))!)
+    await expect(page.locator('#profile-number-editor')).toBeHidden()
+    await page.getByRole('button', { name: 'Chỉnh sửa thông số' }).click()
     await expect(page.getByLabel('Thu nhập thực nhận mỗi tháng (VNĐ)')).toBeVisible()
     await expect(page.getByLabel('Chi tiêu cố định mỗi tháng (VNĐ)')).toBeVisible()
     await expect(page.getByLabel('Trả nợ hằng tháng (VNĐ)')).toBeVisible()
@@ -113,7 +116,7 @@ test('shows the loan portfolio and personal summary at 320px, 360px and 1280px',
     await expect(income).toBeFocused()
     await expect(page.getByRole('complementary', { name: 'Hoạt động gần đây' })).toBeVisible()
     await expect(finance.getByRole('heading', { name: 'Dự phóng Dư nợ & Tích lũy 12 tháng tới' })).toBeVisible()
-    await expect(finance.getByText(/Nhập thu nhập, chi phí, ít nhất một khoản vay/)).toBeVisible()
+    await expect(finance.getByText(/Nhập thu nhập, chi phí và thêm một khoản vay/)).toBeVisible()
     await expect(page.getByRole('heading', { name: 'Vay mua nhà', exact: true })).toBeVisible()
     await expect(page.getByLabel('Tên khoản vay / ngân hàng')).toBeVisible()
     await expect(page.getByLabel('Phí trả trước tối thiểu (VNĐ)')).toBeHidden()
@@ -134,7 +137,7 @@ test('shows the loan portfolio and personal summary at 320px, 360px and 1280px',
 })
 
 test('Projects saved loans and goals and reads the projection with arrow keys', async ({ page, context, baseURL }, info) => {
-  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' })
   await context.addCookies([liveApiCookie(baseURL)])
   const api = context.request
   expect((await api.post('/api/v1/auth/register', {
@@ -155,6 +158,8 @@ test('Projects saved loans and goals and reads the projection with arrow keys', 
   await page.goto('/profile')
   const plot = page.getByRole('group', { name: 'Dự phóng Dư nợ & Tích lũy 12 tháng tới' })
   await expect(plot).toBeVisible()
+  await plot.hover({ position: { x: 40, y: 60 } })
+  await expect(plot.locator('.financial-svg-tooltip').getByText('Hiện tại', { exact: true })).toBeVisible()
   await plot.press('Home')
   await expect(plot.getByText(/Dư nợ 12\.000\.000/)).toBeVisible()
   await expect(plot.getByText(/Tích lũy 3\.000\.000/)).toBeVisible()
@@ -163,7 +168,23 @@ test('Projects saved loans and goals and reads the projection with arrow keys', 
   await expect(plot.getByText(/Tích lũy 3\.250\.000/)).toBeVisible()
   await plot.press('End')
   await expect(plot.getByText(/Tích lũy 6\.000\.000/)).toBeVisible()
+  const horizons = page.getByRole('group', { name: 'Kỳ dự phóng' })
+  await expect(horizons.getByRole('button', { name: '1N' })).toHaveAttribute('aria-pressed', 'true')
+  await horizons.getByRole('button', { name: '6T' }).click()
+  const sixMonth = page.getByRole('group', { name: 'Dự phóng Dư nợ & Tích lũy 6 tháng tới' })
+  await sixMonth.press('End')
+  await expect(sixMonth.getByText(/Dư nợ 6\.000\.000/)).toBeVisible()
+  await expect(sixMonth.getByText(/Tích lũy 4\.500\.000/)).toBeVisible()
+  await horizons.getByRole('button', { name: '2N' }).click()
+  const twoYear = page.getByRole('group', { name: 'Dự phóng Dư nợ & Tích lũy 24 tháng tới' })
+  await twoYear.press('End')
+  await expect(twoYear.getByText('Tháng 24')).toBeVisible()
+  await expect(twoYear.getByText(/Tích lũy 6\.000\.000/)).toBeVisible()
+  await horizons.getByRole('button', { name: '1N' }).click()
+  await page.locator('.desk-workspace-content').evaluate(element => { element.scrollTop = 0 })
+  await page.screenshot({ path: resolve('test-results/v6-fix-verify/profile-populated-light.png') })
   await page.getByRole('button', { name: 'Chuyển sang giao diện tối', exact: true }).click()
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
   await page.screenshot({ path: info.outputPath('profile-projection-obsidian.png') })
+  await page.screenshot({ path: resolve('test-results/v6-fix-verify/profile-populated-dark.png') })
 })

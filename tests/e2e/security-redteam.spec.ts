@@ -107,6 +107,7 @@ test('Ảnh chân dung, tên hiển thị và lời khuyên Copilot tại ba kí
   await expect(account.getByText(/Choose file|No file chosen/i)).toHaveCount(0)
 
   await page.getByRole('tab', { name: 'Tài chính của tôi' }).click()
+  await page.getByRole('button', { name: 'Chỉnh sửa thông số' }).click()
   await page.locator('#monthlyIncomeVnd').fill('18000000')
   await page.locator('#monthlyExpenseVnd').fill('8000000')
   await page.locator('#existingDebtPaymentVnd').fill('2000000')

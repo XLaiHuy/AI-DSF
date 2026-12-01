@@ -54,6 +54,7 @@ for (const [name, viewport] of Object.entries(viewports)) {
     await page.getByRole('button', { name: 'Cài đặt tài khoản' }).click()
     await expect(page.getByRole('heading', { name: 'Bạn đang dùng phiên khách' })).toBeVisible()
     await page.getByRole('tab', { name: 'Tài chính của tôi' }).click()
+    await page.getByRole('button', { name: 'Chỉnh sửa thông số' }).click()
     await page.locator('#monthlyIncomeVnd').fill('18000000')
     await page.locator('#monthlyExpenseVnd').fill('8000000')
     await page.locator('#existingDebtPaymentVnd').fill('2000000')
