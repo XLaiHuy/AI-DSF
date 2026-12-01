@@ -41,7 +41,7 @@ function serializeProfile(profile: FinancialProfile, debt?: Awaited<ReturnType<P
     existingDebtPaymentVnd: debt?.trackedLoanCount ? debt.totalMonthlyDebtVnd : profile.existingDebtPaymentVnd?.toFixed() ?? null,
     ...(debt?.trackedLoanCount && { trackedLoanCount: debt.trackedLoanCount, trackedLoanPaymentVnd: debt.loanMonthlyDebtVnd }),
     ...(profile.userId && {
-      otherMonthlyDebtVnd: profile.otherMonthlyDebtVnd?.toFixed(),
+      otherMonthlyDebtVnd: debt?.trackedLoanCount ? debt.otherMonthlyDebtVnd : profile.otherMonthlyDebtVnd?.toFixed(),
       proactiveAlertsEnabled: profile.proactiveAlertsEnabled,
     }),
     liquidSavingsVnd: profile.liquidSavingsVnd?.toFixed() ?? null,
@@ -84,10 +84,16 @@ export class ProfileAuthService {
       }
     }
     const owner = profileOwner(session)
+    // An explicit declaration replaces the legacy debt estimate used for reconciliation.
+    const debts = session.kind !== 'user' ? {}
+      : data.otherMonthlyDebtVnd !== undefined && data.existingDebtPaymentVnd === undefined
+        ? { existingDebtPaymentVnd: data.otherMonthlyDebtVnd }
+        : data.existingDebtPaymentVnd !== undefined && data.otherMonthlyDebtVnd === undefined
+          ? { otherMonthlyDebtVnd: null } : {}
     const profile = await db.financialProfile.upsert({
       where: owner,
-      create: { ...data, ...owner, id: randomUUID() },
-      update: { ...data, updatedAt: new Date() },
+      create: { ...data, ...debts, ...owner, id: randomUUID() },
+      update: { ...data, ...debts, updatedAt: new Date() },
     })
     return this.serializeActiveProfile(profile, db)
   }

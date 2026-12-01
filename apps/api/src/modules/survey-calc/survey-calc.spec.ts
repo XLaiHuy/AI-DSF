@@ -113,7 +113,9 @@ describe('Contract comparison', () => {
           quotedRateLabel: '3% mỗi tháng', effectiveAprPct: '60', effectiveEarPct: '70', termMonths: 12, scheduleType: 'FIXED_FLAT' },
       },
     })
-    const result = await service.refinance({ sourceAuditId }, borrower)
+    await expect(service.refinance({ sourceAuditId }, borrower)).rejects.toMatchObject({ status: 400 })
+    expect(prisma.financialProduct.findMany).not.toHaveBeenCalled()
+    const result = await service.refinance({ sourceAuditId, earlySettlementFeePct: '0' }, borrower)
     expect(result.currentContract).toMatchObject({ ...terms, sourceAuditId, referenceAprPct: '60', rateIsEstimate: false })
     expect(prisma.forensicAudit.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: sourceAuditId, userId: borrower.userId } }))
   })
@@ -141,6 +143,28 @@ describe('Contract comparison', () => {
 })
 
 describe('Survey API contracts', () => {
+  it('ranks an 11.85% Actual/365 offer ahead of a 12% monthly-compounded offer by effective annual cost', async () => {
+    const { service } = setup([
+      { ...offer, id: 'monthly', interestBasis: 'MONTHLY_12' },
+      { ...offer, id: 'actual', interestBasis: 'ACTUAL_365', nominalRateMin: decimal('11.85'), nominalRateMax: decimal('11.85') },
+    ])
+    const result = await service.loan({ ...loan, disbursementDate: '2026-03-01' }, session)
+    expect(result.offers.map(item => item.interestBasis)).toEqual(['ACTUAL_365', 'MONTHLY_12'])
+  })
+
+  it('defaults Actual/365 dates to the Vietnam calendar just after midnight', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-02-28T17:30:00Z'))
+    try {
+      const { service, prisma } = setup([{ ...offer, interestBasis: 'ACTUAL_365' }])
+      const result = await service.loan(loan, session)
+      expect(prisma.calculationSession.create.mock.calls[0][0].data.inputParamsJson.disbursementDate).toBe('2026-03-01')
+      expect(result.offers[0].schedule[0]).toMatchObject({ paymentDate: '2026-04-01', interestDays: 31 })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it.each([
     ['UNSECURED_SALARY', undefined], ['CONSUMER_FLAT_INSTALLMENT', undefined],
     ['EDUCATION_STUDY', ['UNSECURED_SALARY', 'CONSUMER_FLAT_INSTALLMENT']],

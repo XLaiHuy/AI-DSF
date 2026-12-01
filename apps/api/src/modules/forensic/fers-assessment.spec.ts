@@ -25,6 +25,11 @@ const quote: ForensicAuditResponse['findings'][number] = {
 }
 
 describe('FERS v1', () => {
+  it('abstains when a verified source alert has no corroboration in the submitted evidence', () => {
+    expect(buildForensicRiskAssessment(base, { sourceAlertVerified: true, threatCategory: 'PHISHING' }))
+      .toMatchObject({ evidenceConfidence: 'D4', riskTier: 'T1', abstention: true })
+  })
+
   it('maps every published AIS topic to its own code and prioritizes explicit rules', () => {
     const subjects = [
       'combo du lịch giá rẻ', 'video deepfake', 'khóa SIM', 'làm giả biên lai', 'nhân viên y tế gọi báo cấp cứu',

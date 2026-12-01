@@ -226,7 +226,8 @@ export class ForensicService {
       this.loadInstitutions(),
       this.loadFinancialProfile(session),
       fields.sourceAlertId ? this.prisma.threatAlert.findFirst({
-        where: { id: fields.sourceAlertId, verificationStatus: 'VERIFIED', publishedAt: { not: null } }, select: { id: true, threatCategory: true },
+        where: { id: fields.sourceAlertId, verificationStatus: 'VERIFIED', publishedAt: { not: null } },
+        select: { id: true, threatCategory: true, indicators: { select: { id: true } } },
       }) : null,
       fields.sourceArticleId ? this.prisma.marketArticle.findFirst({
         where: { id: fields.sourceArticleId, feedStatus: 'ACTIVE' },
@@ -369,14 +370,18 @@ export class ForensicService {
         intentSignals: evidence.intentSignals, existingFindings: findings, baseline: { verdictLevel: baseline.verdictLevel, riskScore: baseline.riskScore },
       }),
     }).catch(() => null)
-    const reasoningFindings = reasoning ? groundReasoningFindings(reasoning.output.findings, maskedEvidence, redact) : []
+    const grounded = reasoning ? groundReasoningFindings(reasoning.output.findings, maskedEvidence, redact) : []
+    // A verbatim quote establishes provenance. A deterministic finding corroborates the risk.
+    const reasoningFindings = findings.some(finding => finding.scoreImpact > 0 && finding.ruleCode !== 'RULE_16_TRANSFER_AMOUNT_REVIEW') ? grounded : grounded.map(finding =>
+      finding.severity === 'HIGH_RISK' ? { ...finding, severity: 'CAUTION' as const } : finding)
     if (shouldReason) stage('REASONING', 'done')
     const verdict = elevateVerdict(baseline, reasoningFindings)
     const privacyProof = { sourceFilesPurgedAt: sourceFilesPurgedAt.toISOString(), rawTextMasked: evidence.rawText ? redact(evidence.rawText) : null }
     const riskAssessment = buildForensicRiskAssessment({
       ...verdict, deterministicOverride: rules.deterministicOverride, findings, reasoningFindings, qrPayloads,
       mathBreakdown, entityLicense: rules.entityLicense, privacyProof,
-    }, { sourceAlertVerified: Boolean(sourceAlert), threatCategory: sourceAlert?.threatCategory })
+    }, { sourceAlertVerified: Boolean(sourceAlert), sourceIndicatorIds: sourceAlert?.indicators?.map(indicator => indicator.id),
+      threatCategory: sourceAlert?.threatCategory })
     const { verdictLevel, riskScore } = abstentionVerdict(verdict, riskAssessment)
     const useAbstentionNarrative = riskAssessment.abstention && verdictLevel !== 'HIGH_RISK'
     const claimedEntityName = evidence.claimedEntityName ? redact(evidence.claimedEntityName) : null
@@ -632,7 +637,7 @@ export class ForensicService {
       where: { id, ...ownerFilter(session) },
       include: {
         qrPayloads: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] },
-        sourceAlert: { select: { verificationStatus: true, publishedAt: true, threatCategory: true } },
+        sourceAlert: { select: { verificationStatus: true, publishedAt: true, threatCategory: true, indicators: { select: { id: true } } } },
         findings: { orderBy: [{ ruleCode: 'asc' }, { id: 'asc' }] },
         feedbackExamples: { where: { reporterSessionHash: feedbackReporter(session), sourceChannel: 'USER_REPORT' },
           select: { assessment: true, reviewStatus: true, createdAt: true }, take: 1, orderBy: { createdAt: 'desc' } },
@@ -668,7 +673,8 @@ export class ForensicService {
     const currentCitations = selectLegalCitations(audit)
     const verifiedAlert = row.sourceAlert?.verificationStatus === 'VERIFIED' && row.sourceAlert.publishedAt
     const riskAssessment = buildForensicRiskAssessment(audit, {
-      sourceAlertVerified: Boolean(verifiedAlert), threatCategory: verifiedAlert ? row.sourceAlert?.threatCategory : null,
+      sourceAlertVerified: Boolean(verifiedAlert), sourceIndicatorIds: row.sourceAlert?.indicators?.map(indicator => indicator.id),
+      threatCategory: verifiedAlert ? row.sourceAlert?.threatCategory : null,
     })
     const verdict = abstentionVerdict(audit, riskAssessment)
     return { ...audit, ...verdict, riskAssessment,

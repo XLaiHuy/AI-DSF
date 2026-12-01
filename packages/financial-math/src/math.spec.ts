@@ -58,6 +58,23 @@ describe('Refinance with Decimal cash flows', () => {
     expect(simulateRefinanceBreakEven(zero)).toMatchObject({ breakEvenMonth: null, netSavingsVnd: '0', recommendation: 'KEEP_CURRENT' })
     expect(simulateRefinanceBreakEven({ ...zero, newTermMonths: 18 })).toMatchObject({ breakEvenMonth: null, netSavingsVnd: '0' })
   })
+
+  it('reports month seven when the first break-even at month three is temporary', () => {
+    const result = simulateRefinanceBreakEven({
+      ...contract, currentAnnualRatePct: '12', newAnnualRatePct: '0', newCalcMethod: 'FLAT_RATE',
+      newUpfrontFeeVnd: '250000', newLaterRate: { afterMonths: 3, annualRatePct: '20' },
+      currentLaterRate: { afterMonths: 6, annualRatePct: '60' },
+    })
+    const savings = result.comparisonPoints.map(point => new Decimal(point.currentCumulativeVnd).minus(point.refinanceCumulativeVnd).toFixed())
+    expect(savings.slice(3, 8)).toEqual(['110000', '30000', '-50000', '-130000', '270000'])
+    expect(result.breakEvenMonth).toBe(7)
+  })
+})
+
+it('keeps a 0.5% fund base return between the conservative and optimistic scenarios', () => {
+  const bands = openFundScenarioBands('1000000', '0', 12, '0.5', '0', '0')
+  expect(new Decimal(bands.conservative.annualReturnPct).lte(bands.base.annualReturnPct)).toBe(true)
+  expect(new Decimal(bands.base.annualReturnPct).lte(bands.optimistic.annualReturnPct)).toBe(true)
 })
 
 describe('Survey cash flows', () => {

@@ -1,6 +1,7 @@
 'use client'
 
 import { CalcMethod, InterestBasis, type ManualCompareRequest, type ManualFromAuditResponse } from '@fincopilot/shared-types'
+import { vietnamCalendarDate } from '@fincopilot/financial-math'
 import { Button, Input, Label } from '@/components/ui'
 import { MoneyInput, stripSpacedAmount } from '@/components/ui/money-input'
 import { TermInfo } from '@/components/ui/term-info'
@@ -54,7 +55,7 @@ export function manualDraft(index: number, offer?: ManualOffer) {
     upfrontFeeVnd: offer?.upfrontFeeVnd ?? '',
     calcMethod: offer?.calcMethod ?? 'REDUCING_BALANCE',
     interestBasis: offer?.interestBasis ?? 'MONTHLY_12',
-    disbursementDate: offer?.disbursementDate ?? new Date().toISOString().slice(0, 10),
+    disbursementDate: offer?.disbursementDate ?? vietnamCalendarDate(),
     firstPaymentDate: offer?.firstPaymentDate ?? '',
     gracePeriodMonths: offer?.gracePeriodMonths == null ? '' : String(offer.gracePeriodMonths),
     monthlyFeeVnd: offer?.monthlyFeeVnd ?? '',

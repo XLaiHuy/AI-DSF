@@ -53,14 +53,14 @@ describe('grounded second-pass reasoning', () => {
     return { service: new ForensicService(prisma, ai, config), create, prisma, generate }
   }
 
-  it('elevates on a matching quote, drops invented evidence, redacts and restores JSON fields', async () => {
+  it('keeps an uncorroborated surcharge at caution, drops invented evidence, redacts and restores JSON fields', async () => {
     const { service, create, prisma, generate } = setup(0.72, [
       { ...high, explanation: 'Hỏi tổng đài, SĐT 0901234567.' },
       { ...high, evidenceQuote: 'Phí bảo lãnh 400 nghìn đồng' },
       { ...high, evidenceQuote: ' ' },
     ])
     const audit = await service.audit(session, { rawText: 'Phụ phí xử lý 300 nghìn đồng. SĐT 0901234567.' }, [])
-    expect(audit).toMatchObject({ complexityTier: 'HARD', riskScore: 80, verdictLevel: 'HIGH_RISK' })
+    expect(audit).toMatchObject({ complexityTier: 'HARD', riskScore: 40, verdictLevel: 'CAUTION' })
     expect(audit.reasoningFindings).toHaveLength(1)
     expect(audit.reasoningFindings?.[0]?.explanation).not.toContain('0901234567')
     expect(generate.mock.calls.find(([task]) => task === 'FORENSIC_DEEP_REASONING')?.[2].text).not.toContain('0901234567')
@@ -91,6 +91,16 @@ describe('grounded second-pass reasoning', () => {
     await expect(setup(0.72, [high]).service.audit(session, { rawText: 'Mình đang xem lại hóa đơn tiền ăn.' }, []))
       .resolves.toMatchObject({ complexityTier: 'HARD', reasoningFindings: [], verdictLevel: 'CAUTION', riskScore: 30,
         riskAssessment: { abstention: true, evidenceConfidence: 'D4' } })
+  })
+
+  it('does not turn a quoted ordinary invoice into a high-risk verdict', async () => {
+    const rawText = 'Tôi chuyển tiền mua hàng theo hóa đơn.'
+    const { service, generate } = setup(0.72, [{ ...high, evidenceQuote: rawText }])
+    const audit = await service.audit(session, { rawText }, [])
+    expect(generate.mock.calls.some(([task]) => task === 'FORENSIC_DEEP_REASONING')).toBe(true)
+    expect(audit.findings).toEqual([])
+    expect(audit.verdictLevel).toBe('CAUTION')
+    expect(audit.riskScore).toBeLessThan(70)
   })
 
   it.each([

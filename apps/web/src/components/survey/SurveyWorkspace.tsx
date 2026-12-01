@@ -2,6 +2,7 @@
 
 import { formatCatalogDate, freshnessLabels } from '@/lib/catalog-provenance'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { effectiveLoanEarFromApr } from '@fincopilot/financial-math'
 import {
   handoffRoutes, loanUseCaseCategory, LoanUseCase, ManualCompareRequestSchema, ManualCompareResponseSchema, ManualFromAuditResponseSchema, SurveyInvestResponseSchema, SurveyLoanResponseSchema,
   SurveySessionDetailResponseSchema, SurveyTermMonthsSchema, type SurveyLoanRequest, type parseSurveyHandoff,
@@ -57,7 +58,7 @@ const manualPresets = [
   },
 ]
 const priorities: Record<SurveyLoanRequest['priority'], string> = {
-  LOWEST_APR: 'Chi phí vay mỗi năm thấp nhất (APR)',
+  LOWEST_APR: 'Chi phí vay mỗi năm thấp nhất (EAR)',
   LOWEST_MONTHLY_PAYMENT: 'Trả tháng thấp nhất',
   LOWEST_TOTAL_COST: 'Tổng chi phí thấp nhất',
 }
@@ -629,6 +630,7 @@ function LoanResults({ result }: { result: Extract<Result, { tab: 'loan' }> }) {
   const { data, amount, term, cashflow } = result
   const offer = data.offers[open]
   const dti = offer.dtiAssessment
+  const peakPayment = Decimal.max(0, ...offer.schedule.map(row => row.paymentVnd)).toFixed(0)
   const checkedInstitution = data.meta?.checkedInstitution
   const matchesChecked = (institutionName: string) => {
     if (!checkedInstitution) return false
@@ -655,7 +657,8 @@ function LoanResults({ result }: { result: Extract<Result, { tab: 'loan' }> }) {
     {cashflow && dti && <CashflowStrip segments={[
       { label: 'Sinh hoạt', amount: cashflow.monthlyExpenseVnd, color: chartColors.amber },
       { label: 'Nợ hiện tại', amount: cashflow.existingDebtPaymentVnd, color: chartColors.red },
-      { label: 'Nợ mới', amount: offer.monthlyPaymentFirstVnd, color: chartColors.navy },
+      { label: new Decimal(peakPayment).gt(offer.monthlyPaymentFirstVnd) ? 'Nợ mới (kỳ cao nhất)' : 'Nợ mới',
+        amount: peakPayment, color: chartColors.navy },
       { label: 'Còn lại', amount: dti.disposableCashflowVnd, color: chartColors.green },
     ]} />}
     <LoanAprDtiChart offers={data.offers.map((item) => ({ label: item.productName, ...item }))}
@@ -666,19 +669,19 @@ function LoanResults({ result }: { result: Extract<Result, { tab: 'loan' }> }) {
     </CardHeader>
       <CardContent className="space-y-3">{data.offers.map((item, index) => <div key={item.productId}
         className={`relative rounded-xl border p-4 [&_a]:relative [&_button:not([aria-pressed])]:relative ${open === index ? 'border-primary bg-accent/50' : 'border-border'}`}>
-        <button type="button" aria-pressed={open === index} onClick={() => setOpen(index)} className="grid w-full grid-cols-[minmax(0,1fr)_auto] items-start gap-4 rounded text-left after:absolute after:inset-0 after:rounded-xl">
-          <span><strong>{item.institutionName}</strong><span className="block text-sm text-muted-foreground">{item.productName}</span></span>
-          <strong className="whitespace-nowrap text-right text-xl text-primary"><span className="tabular-nums">{formatVnd(item.monthlyPaymentFirstVnd)}</span> <span className="text-xs font-normal">/tháng</span></strong>
+        <button type="button" aria-pressed={open === index} onClick={() => setOpen(index)} className="survey-loan-offer-heading w-full rounded text-left after:absolute after:inset-0 after:rounded-xl">
+          <span className="min-w-0 [overflow-wrap:anywhere]"><strong>{item.institutionName}</strong><span className="block text-sm text-muted-foreground">{item.productName}</span></span>
+          <strong className="survey-loan-offer-payment min-w-0 text-xl text-primary [overflow-wrap:anywhere]"><span className="tabular-nums">{formatVnd(item.monthlyPaymentFirstVnd)}</span> <span className="text-xs font-normal">/tháng</span></strong>
         </button>
         <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
           {matchesChecked(item.institutionName) && <Badge variant="secondary">Khớp tổ chức bạn kiểm tra</Badge>}
           <Badge variant={item.trustScore >= 90 ? 'safe' : 'warning'}>Uy tín {item.trustScore}/100</Badge>
           {item.fitScore != null && <Badge variant="outline">Phù hợp hồ sơ {item.fitScore}/100</Badge>}
         </div>
-        <div className="mt-3 grid gap-x-4 gap-y-2 text-sm sm:grid-cols-[minmax(120px,0.8fr)_minmax(190px,1fr)_minmax(190px,1fr)] sm:items-center">
-          <span className="whitespace-nowrap">APR <TermInfo term="APR" /> <strong className="tabular-nums">{aprPercent(item.effectiveAprPct)}%</strong></span>
-          <span className="whitespace-nowrap sm:text-right">Tổng trả <strong className="tabular-nums">{formatVnd(item.totalPayableVnd)}</strong></span>
-          <span className="whitespace-nowrap sm:text-right">Tổng chi phí <strong className="tabular-nums">{formatVnd(item.totalInterestAndFeesVnd)}</strong></span>
+        <div className="survey-loan-offer-metrics mt-3 text-sm">
+          <span>EAR <TermInfo term="EAR" /> <strong className="tabular-nums">{aprPercent(item.interestBasis === 'ACTUAL_365' ? item.effectiveAprPct : effectiveLoanEarFromApr(item.effectiveAprPct))}%</strong></span>
+          <span>Tổng trả <strong className="tabular-nums">{formatVnd(item.totalPayableVnd)}</strong></span>
+          <span>Tổng chi phí <strong className="tabular-nums">{formatVnd(item.totalInterestAndFeesVnd)}</strong></span>
         </div>
         <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
           {item.rateValidUntil && <span className="text-xs text-muted-foreground">Hiệu lực đến {item.rateValidUntil}</span>}
@@ -688,7 +691,7 @@ function LoanResults({ result }: { result: Extract<Result, { tab: 'loan' }> }) {
       </div>)}</CardContent>
     </Card>
     {offer.verificationReceipt && <p className="text-sm text-muted-foreground">{offer.verificationReceipt.dayCountNote}</p>}
-    <Card><CardHeader><CardTitle>Lịch trả nợ của phương án đang chọn</CardTitle><CardDescription>{offer.productName}</CardDescription></CardHeader>
+    <Card><CardHeader><CardTitle>Lịch trả nợ của phương án đang chọn</CardTitle><CardDescription className="[overflow-wrap:anywhere]">{offer.productName}</CardDescription></CardHeader>
       <CardContent>
         <details className="mb-4 rounded-lg border border-border p-3">
           <summary className="cursor-pointer text-sm font-semibold">Điều khoản của gói đang xem</summary>
