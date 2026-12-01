@@ -7,7 +7,8 @@ import {
 } from '@fincopilot/shared-types'
 import { useQueryClient } from '@tanstack/react-query'
 import { Save } from 'lucide-react'
-import { useState, type FormEvent } from 'react'
+import { useState, type FormEvent, type ReactNode } from 'react'
+import { FinCopilotSignatureMark } from '@/components/brand/FinCopilotSignatureMark'
 import { Button, Card, Label, TermInfo } from '@/components/ui'
 import { apiClient } from '@/lib/api-client'
 import { formatVnd, profileQuery, profileResponseSchema, requestError } from '@/lib/workspace-data'
@@ -39,7 +40,7 @@ function initialAmounts(profile: FinancialProfileDto | null) {
 const selectStyle = 'h-11 w-full rounded-lg border border-input bg-card px-3 text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring'
 
 export function FinancialProfileForm({
-  initial, initialHealth, saved, setSaved, editOpen, openEditor,
+  initial, initialHealth, saved, setSaved, editOpen, openEditor, children,
 }: {
   initial: FinancialProfileDto | null
   initialHealth: FinancialHealth | null
@@ -47,6 +48,7 @@ export function FinancialProfileForm({
   setSaved: (saved: boolean) => void
   editOpen: boolean
   openEditor: () => void
+  children: ReactNode
 }) {
   const queryClient = useQueryClient()
   const [amounts, setAmounts] = useState(() => initialAmounts(initial))
@@ -105,7 +107,7 @@ export function FinancialProfileForm({
         if (values[key] !== null && !(tracksLoans && key === 'existingDebtPaymentVnd')) next[key] = values[key]
       }
       if (fields.every(([key]) => values[key] === null || (tracksLoans && key === 'existingDebtPaymentVnd'))) {
-        setNaturalError('Chưa nhận ra số tiền. Thử ghi rõ từng khoản hoặc điền vào các ô bên dưới.')
+        setNaturalError('Chưa nhận ra số tiền. Thử ghi rõ từng khoản hoặc chọn Chỉnh sửa thông số.')
         return
       }
       changeAmounts(next)
@@ -172,7 +174,8 @@ export function FinancialProfileForm({
 
   return (
     <div className="space-y-4">
-    {editOpen && <Card id="profile-number-editor" className="space-y-4 p-4 sm:p-5">
+    <div id="profile-number-editor" hidden={!editOpen} tabIndex={-1} aria-labelledby={editOpen ? 'financial-details-heading' : undefined}>
+    {editOpen && <Card className="space-y-4 rounded-[14px] p-4 sm:p-5">
       <section aria-labelledby="financial-details-heading" className="space-y-5">
         <div className="space-y-1">
           <h2 id="financial-details-heading" className="text-lg font-semibold tracking-tight">Thu nhập và chi phí</h2>
@@ -240,24 +243,30 @@ export function FinancialProfileForm({
         busy={busy} coaching={coaching} onCoach={() => void requestCoach()} />
       <p role="alert" className={coachError ? 'text-sm text-destructive' : 'sr-only'}>{coachError}</p>
     </Card>}
+    </div>
     {saved && <p role="status" className="text-sm text-primary">Đã lưu hồ sơ tài chính.</p>}
-    <Card className="p-4 sm:p-5">
-        <form onSubmit={autoFill} aria-labelledby="profile-autofill-heading" className="space-y-2">
-          <div className="space-y-1">
-            <Label id="profile-autofill-heading" htmlFor="profile-natural">Cập nhật hồ sơ bằng một câu</Label>
+    {children}
+    <Card className="rounded-[14px] p-4 sm:p-5">
+      <form onSubmit={autoFill} aria-labelledby="profile-autofill-heading" className="grid gap-3">
+        <div className="flex items-center gap-2.5">
+          <FinCopilotSignatureMark variant="crest" thinking={parsing} className="size-7" />
+          <div className="min-w-0 space-y-1">
+            <h2 id="profile-autofill-heading" className="text-lg font-semibold tracking-tight">Cập nhật hồ sơ bằng một câu</h2>
             <p id="profile-natural-help" className="text-xs leading-relaxed text-muted-foreground">
-              Ví dụ «Lương 18 triệu, sinh hoạt 8 triệu, trả góp 2 triệu, có 30 triệu tiết kiệm».
+              Mô tả thu nhập và chi phí. Bạn có thể kiểm tra và điều chỉnh các số tiền trước khi lưu.
             </p>
           </div>
-          <textarea id="profile-natural" value={naturalText} onChange={(event) => setNaturalText(event.target.value)}
-            aria-describedby="profile-natural-help" required disabled={busy} rows={2} maxLength={1000}
-            className="w-full rounded-lg border border-input bg-card px-3 py-2 text-base focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring" />
-          <Button type="submit" variant="outline" className="min-h-11" disabled={busy}>
-            {parsing ? 'Đang đọc…' : 'Tự điền vào hồ sơ'}
-          </Button>
-          <p role="status" className={naturalStatus ? 'text-sm text-primary' : 'sr-only'}>{naturalStatus}</p>
-          <p role="alert" className={naturalError ? 'text-sm text-destructive' : 'sr-only'}>{naturalError}</p>
-        </form>
+        </div>
+        <textarea id="profile-natural" value={naturalText} onChange={(event) => setNaturalText(event.target.value)}
+          aria-labelledby="profile-autofill-heading" aria-describedby="profile-natural-help" required disabled={busy} rows={2} maxLength={1000}
+          placeholder="Ví dụ «Lương 18 triệu, sinh hoạt 8 triệu, trả góp 2 triệu…»"
+          className="min-h-20 w-full rounded-[10px] border border-input bg-muted px-3 py-2.5 text-base placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring" />
+        <Button type="submit" className="min-h-11 justify-self-start" disabled={busy}>
+          {parsing ? 'Đang đọc…' : 'Tự điền vào hồ sơ'}
+        </Button>
+        <p role="status" className={naturalStatus ? 'text-sm text-primary' : 'sr-only'}>{naturalStatus}</p>
+        <p role="alert" className={naturalError ? 'text-sm text-destructive' : 'sr-only'}>{naturalError}</p>
+      </form>
     </Card>
     </div>
   )

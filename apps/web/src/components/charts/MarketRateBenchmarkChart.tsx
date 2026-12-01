@@ -48,7 +48,7 @@ export function MarketRateBenchmarkChart({ className }: { className?: string }) 
       const { ticks, percent } = rateAxis(Math.min(0, ...rows.map(row => row.minRatePct)), Math.max(0, ...rows.map(row => row.maxRatePct)))
       const color = group === 'LOAN' ? chartColors.red : chartColors.green
       return <section key={group} className="mb-5" data-testid={`benchmark-group-${group}`}>
-        <h3 className="font-semibold">{group === 'LOAN' ? 'Lãi suất vay niêm yết' : 'Tiết kiệm và lợi suất quỹ mở'}</h3>
+        <h3 className="font-semibold text-foreground">{group === 'LOAN' ? 'Lãi suất vay niêm yết' : 'Tiết kiệm và lợi suất quỹ mở'}</h3>
         <p className="text-sm text-muted-foreground">{group === 'LOAN' ? 'Lãi thấp hơn có lợi khi các điều kiện và phí tương đương.' : 'Lợi suất quỹ mở chỉ để tham khảo và có thể thay đổi.'}</p>
         {rows.map(row => {
           const isSingleRate = row.maxRatePct === row.minRatePct
@@ -60,9 +60,9 @@ export function MarketRateBenchmarkChart({ className }: { className?: string }) 
           const details = [sample + ' niêm yết', institutions].filter(Boolean).join(' · ')
           return <div key={row.category} className="mt-3" title={details}>
             <div className="flex flex-wrap justify-between gap-x-3 gap-y-1 text-sm">
-              <strong className="font-medium">{row.label}</strong>
+              <strong className="font-medium text-foreground">{row.label}</strong>
               {isSingleRate
-                ? <span className="tabular-nums">{fmt.format(row.medianRatePct)}% · {sample} niêm yết</span>
+                ? <span className="tabular-nums text-foreground">{fmt.format(row.medianRatePct)}% · {sample} niêm yết</span>
                 : <span className="text-muted-foreground"><span className="tabular-nums text-foreground">{fmt.format(row.minRatePct)}% – {fmt.format(row.maxRatePct)}%</span>
                   {' · Trung vị '}<span className="tabular-nums">{fmt.format(row.medianRatePct)}%</span>{' · ' + sample}</span>}
             </div>
@@ -81,7 +81,7 @@ export function MarketRateBenchmarkChart({ className }: { className?: string }) 
             </div>
           </div>
         })}
-        <div className="relative mx-2 h-7 border-t text-[11px] tabular-nums text-muted-foreground" aria-label="Thang tỷ lệ theo năm" data-testid="benchmark-rate-axis">
+        <div className="relative mx-2 h-7 border-t border-border text-[11px] tabular-nums text-muted-foreground" aria-label="Thang tỷ lệ theo năm" data-testid="benchmark-rate-axis">
           {ticks.map((tick, index) => {
             const align = index === 0 ? 'items-start' : index === ticks.length - 1 ? '-translate-x-full items-end' : '-translate-x-1/2 items-center'
             return <span className={`absolute flex flex-col ${align}`} key={tick} style={{ left: `${percent(tick)}%` }}>
@@ -91,10 +91,10 @@ export function MarketRateBenchmarkChart({ className }: { className?: string }) 
         </div>
       </section>
     })}
-    <footer className="space-y-1 border-t pt-3 text-sm"><strong>Nguồn số liệu</strong>
-      <p>Trung vị là mức ở giữa các gói niêm yết, ít bị kéo lệch bởi vài gói có tỷ lệ quá cao hoặc quá thấp.</p>
-      <p>Đối chiếu {rates.reduce((sum, row) => sum + row.sampleCount, 0)} gói vay, tiết kiệm &amp; quỹ mở chính thống · Hiệu lực mới nhất {latest?.split('-').reverse().join('/')}</p>
-      <p>{[...new Set(rates.flatMap(row => row.institutions))].join(', ')}</p>
+    <footer className="space-y-1 border-t border-border pt-3 text-sm text-foreground"><strong>Nguồn số liệu</strong>
+      <p className="text-muted-foreground">Trung vị là mức ở giữa các gói niêm yết, ít bị kéo lệch bởi vài gói có tỷ lệ quá cao hoặc quá thấp.</p>
+      <p className="text-muted-foreground">Đối chiếu {rates.reduce((sum, row) => sum + row.sampleCount, 0)} gói vay, tiết kiệm &amp; quỹ mở chính thống · Hiệu lực mới nhất {latest?.split('-').reverse().join('/')}</p>
+      <p className="text-muted-foreground">{[...new Set(rates.flatMap(row => row.institutions))].join(', ')}</p>
       <Link className="font-semibold text-primary underline" href={ROUTES.survey}>Tính thử khoản vay &amp; tích lũy</Link>
     </footer>
   </ChartCard>

@@ -1,6 +1,6 @@
 'use client'
 
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { darkPreference, motionKey, motionPreference, themeKey } from '@/lib/theme-preferences'
 
 type Theme = 'light' | 'dark'
@@ -22,6 +22,7 @@ function persist(key: string, value: string) {
 
 export function ThemeMotionProvider({ children }: { children: ReactNode }) {
   const [preferences, setPreferences] = useState(defaults)
+  const switchingFrame = useRef<number | null>(null)
   const theme = preferences.theme ?? (preferences.darkSystem ? 'dark' : 'light')
   const reducedMotion = !preferences.motion || preferences.reduceSystem
 
@@ -43,6 +44,8 @@ export function ThemeMotionProvider({ children }: { children: ReactNode }) {
     systemMotion.addEventListener('change', updateSystem)
     window.addEventListener('storage', restore)
     return () => {
+      if (switchingFrame.current !== null) cancelAnimationFrame(switchingFrame.current)
+      delete document.documentElement.dataset.themeSwitching
       systemTheme.removeEventListener('change', updateSystem)
       systemMotion.removeEventListener('change', updateSystem)
       window.removeEventListener('storage', restore)
@@ -56,16 +59,23 @@ export function ThemeMotionProvider({ children }: { children: ReactNode }) {
     // The head script owns the initial paint. The first client render uses server defaults.
     if (preferences === defaults) return
     document.documentElement.dataset.theme = theme
+    document.documentElement.style.colorScheme = theme
     document.documentElement.dataset.motion = reducedMotion ? 'off' : 'on'
   }, [preferences, theme, reducedMotion])
 
   function toggleTheme() {
-    const next = theme === 'dark' ? 'light' : 'dark'
+    const root = document.documentElement
+    const next = root.dataset.theme === 'dark' ? 'light' : 'dark'
     persist(themeKey, next)
-    document.documentElement.dataset.themeSwitching = 'true'
-    document.documentElement.dataset.theme = next
-    void document.documentElement.offsetHeight
-    requestAnimationFrame(() => { delete document.documentElement.dataset.themeSwitching })
+    if (switchingFrame.current !== null) cancelAnimationFrame(switchingFrame.current)
+    root.dataset.themeSwitching = 'true'
+    root.dataset.theme = next
+    root.style.colorScheme = next
+    void root.offsetHeight
+    switchingFrame.current = requestAnimationFrame(() => {
+      switchingFrame.current = null
+      delete root.dataset.themeSwitching
+    })
     setPreferences(current => ({ ...current, theme: next }))
   }
 

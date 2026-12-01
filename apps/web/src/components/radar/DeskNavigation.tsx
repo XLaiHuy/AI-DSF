@@ -3,13 +3,14 @@
 import { ROUTES } from '@fincopilot/shared-types'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  AudioLines, Calculator, CircleUserRound, Clock3, ListFilter, Menu, Moon, Newspaper,
+  Calculator, CircleUserRound, Clock3, ListFilter, Menu, Moon, Newspaper,
   PanelLeft, PanelLeftClose, Plus, Settings, Settings2, Sparkles, Sun, UserRound, Wallet, X,
 } from 'lucide-react'
 import Image from 'next/image'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { FinCopilotSignatureMark } from '@/components/brand/FinCopilotSignatureMark'
 import { DeskThreadHistory } from '@/components/layout/DeskThreadHistory'
 import { useRadarDesk } from '@/components/layout/RadarDeskContext'
 import { useThemeMotion } from '@/components/layout/ThemeMotionProvider'
@@ -42,7 +43,7 @@ const destinations = [
 ] as const
 
 export function DeskMark() {
-  return <span aria-hidden="true" className="desk-logo"><AudioLines size={20} /></span>
+  return <span aria-hidden="true" className="desk-logo"><FinCopilotSignatureMark variant="compact" className="size-[22px]" /></span>
 }
 
 export function DeskOnline({ className = '' }: { className?: string }) {

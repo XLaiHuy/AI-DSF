@@ -7,6 +7,7 @@ export function ChartCard({
   title,
   subtitle,
   unit,
+  headerAction,
   legend,
   summaryText,
   className,
@@ -15,6 +16,7 @@ export function ChartCard({
   title: string
   subtitle?: string
   unit?: string
+  headerAction?: ReactNode
   legend?: Array<{ label: string; color: string }>
   summaryText?: string
   className?: string
@@ -35,6 +37,7 @@ export function ChartCard({
         {unit && (
           <span className="shrink-0 font-mono text-[11px] text-muted-foreground">{unit}</span>
         )}
+        {headerAction}
       </header>
 
       <div className="mt-3 w-full min-w-0">{children}</div>

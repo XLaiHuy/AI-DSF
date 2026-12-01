@@ -15,7 +15,7 @@ export const chartTooltip: CSSProperties = {
 export const chartCrosshair = { stroke: 'var(--foreground)', strokeWidth: 1, strokeDasharray: '3 3' }
 export const chartGridDash = '3 4'
 const compact = new Intl.NumberFormat('vi-VN', { notation: 'compact', maximumFractionDigits: 1 })
-export const compactValue = (value: number) => compact.format(value)
+export const compactValue = (value: number | `${number}`) => compact.format(value)
 export const percentTick = (value: number) => compact.format(value) + '%'
 const decimal = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 2 })
 export const millionsTick = (value: number) => decimal.format(value / 1_000_000)

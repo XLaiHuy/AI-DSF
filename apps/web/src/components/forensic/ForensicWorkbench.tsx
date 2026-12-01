@@ -5,7 +5,8 @@ import {
   type ForensicAuditFields, type ForensicAuditStage, type ForensicGuidance, type ForensicHandoff,
 } from '@fincopilot/shared-types'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Activity, ArrowUp, Bot, ChartNoAxesCombined, Check, FileText, LoaderCircle, Newspaper, Plus, QrCode, RotateCcw, ShieldAlert, ShieldCheck, Sparkles, Wallet, X } from 'lucide-react'
+import { Activity, ArrowUp, Bot, ChartNoAxesCombined, Check, FileText, LoaderCircle, Newspaper, Plus, QrCode, RotateCcw, ShieldAlert, ShieldCheck, Wallet, X } from 'lucide-react'
+import { FinCopilotSignatureMark } from '@/components/brand/FinCopilotSignatureMark'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type FormEvent, type ReactNode } from 'react'
@@ -696,6 +697,7 @@ export function ForensicWorkbench({ handoff, uploadMaxMb, pdfMaxPages, threadId,
     <section className="forensic-workspace min-w-0" data-welcome={welcome} aria-label="Hội thoại giám định">
       {welcome && <ForensicAuroraCanvas paused={auroraPaused} />}
       {!welcome && <header className="forensic-workspace-heading print-hidden flex shrink-0 flex-wrap items-center justify-between gap-1">
+        {pending && <FinCopilotSignatureMark variant="crest" thinking className="mr-1 size-7" />}
         <h1 className="min-w-0 flex-1 truncate text-lg font-semibold tracking-tight sm:text-xl" title={storedReplies.data?.title}>
           {storedReplies.data?.title ?? 'Giám định tài chính'}
         </h1>
@@ -750,7 +752,7 @@ export function ForensicWorkbench({ handoff, uploadMaxMb, pdfMaxPages, threadId,
         Chưa mở được cuộc trò chuyện. <button className="text-primary underline" type="button" onClick={() => void storedReplies.refetch()}>Thử lại</button>
       </p>}
       {welcome && <header className="forensic-welcome-title">
-        <Sparkles size={39} aria-hidden="true" />
+        <FinCopilotSignatureMark variant="crest" thinking={Boolean(pending) || loadingDemo} className="size-[52px]" />
         <h1>Hôm nay, bạn muốn hiểu rõ điều gì?</h1>
         <p>Kiểm tra một giao dịch, đọc hợp đồng hoặc tính thử một phương án tài chính.</p>
       </header>}
