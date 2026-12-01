@@ -434,7 +434,7 @@ export default function SurveyWorkspace({ handoff }: { handoff: Handoff }) {
                   {Object.entries(priorities).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
                 </select>
               </label>
-              {loanUseCase && <p id="catalog-term-hint" className="text-xs text-muted-foreground sm:col-span-2">
+              {loanUseCase && <p id="catalog-term-hint" className="text-xs text-muted-foreground">
                 Bạn có thể tính thử với {formatVnd(loanDefaults[loanUseCase].amount)} trong {loanDefaults[loanUseCase].term} tháng.
               </p>}
               {loanUseCase === '' && <>

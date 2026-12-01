@@ -69,8 +69,8 @@ function VerdictHero({ audit, inline }: { audit: ForensicAuditResponse; inline: 
       )}
       {(audit.deterministicOverride || audit.meta.degradedMode) && (
         <div className="flex flex-wrap gap-2 lg:col-start-1">
-          {audit.deterministicOverride && <Badge variant="danger" className="whitespace-normal">Có dấu hiệu nghiêm trọng</Badge>}
-          {audit.meta.degradedMode && <Badge variant="outline" className="whitespace-normal">Kết quả dựa trên dữ liệu đã kiểm tra</Badge>}
+          {audit.deterministicOverride && <Badge variant="danger" className="whitespace-normal border-verdict-danger/50 bg-card/80">Có dấu hiệu nghiêm trọng</Badge>}
+          {audit.meta.degradedMode && <Badge variant="outline" className="whitespace-normal bg-card/85">Kết quả dựa trên dữ liệu đã kiểm tra</Badge>}
         </div>
       )}
     </header>

@@ -62,6 +62,10 @@ export function ThemeMotionProvider({ children }: { children: ReactNode }) {
   function toggleTheme() {
     const next = theme === 'dark' ? 'light' : 'dark'
     persist(themeKey, next)
+    document.documentElement.dataset.themeSwitching = 'true'
+    document.documentElement.dataset.theme = next
+    void document.documentElement.offsetHeight
+    requestAnimationFrame(() => { delete document.documentElement.dataset.themeSwitching })
     setPreferences(current => ({ ...current, theme: next }))
   }
 

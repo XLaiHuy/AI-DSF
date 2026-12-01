@@ -16,19 +16,23 @@ function monthsAhead(
 ) {
   const income = profile?.monthlyIncomeVnd
   const expenses = profile?.monthlyExpenseVnd
-  if (income == null || expenses == null || !loans.length || !goals.length) return null
-  if (goals.some(goal => goal.currentSavedVnd == null || goal.monthlyContributionVnd == null || goal.expectedReturnPct == null)) return null
+  const validGoals = goals.filter(goal =>
+    goal.currentSavedVnd != null && goal.monthlyContributionVnd != null && goal.expectedReturnPct != null,
+  )
+  const hasLoans = loans.length > 0
+  const hasGoals = validGoals.length > 0
+  if (income == null || expenses == null || (!hasLoans && !hasGoals)) return null
   const schedules = loans.map(loan => schedulePortfolioLoan(loan).schedule)
-  const savings = goals.map(goal => new Decimal(goal.currentSavedVnd ?? 0))
+  const savings = validGoals.map(goal => new Decimal(goal.currentSavedVnd ?? 0))
   const available = new Decimal(income).minus(expenses).minus(otherDebt)
-  return Array.from({ length: 13 }, (_, month) => {
+  const points = Array.from({ length: 13 }, (_, month) => {
     const debt = loans.reduce((sum, loan, index) => sum.plus(month ? schedules[index][month - 1]?.remainingBalanceVnd ?? 0 : loan.remainingPrincipalVnd), new Decimal(0))
-    if (month) {
+    if (month && hasGoals) {
       const budget = Decimal.max(0, schedules.reduce((cash, rows) => cash.minus(rows[month - 1]?.paymentVnd ?? 0), available))
-      const contributions = goals.map(goal => new Decimal(month <= goal.targetMonths ? goal.monthlyContributionVnd ?? 0 : 0))
+      const contributions = validGoals.map(goal => new Decimal(month <= goal.targetMonths ? goal.monthlyContributionVnd ?? 0 : 0))
       const planned = contributions.reduce((sum, amount) => sum.plus(amount), new Decimal(0))
-      const ratio = planned.gt(budget) ? budget.div(planned) : new Decimal(1)
-      for (const [index, goal] of goals.entries()) {
+      const ratio = planned.gt(budget) && planned.gt(0) ? budget.div(planned) : new Decimal(1)
+      for (const [index, goal] of validGoals.entries()) {
         if (month <= goal.targetMonths) {
           const result = compoundDca(savings[index], contributions[index].times(ratio), 1, goal.expectedReturnPct ?? 0, 0, 0)
           savings[index] = new Decimal(result.netValueVnd)
@@ -37,29 +41,35 @@ function monthsAhead(
     }
     return { month, debt: debt.toFixed(), savings: savings.reduce((sum, amount) => sum.plus(amount), new Decimal(0)).toFixed() }
   })
+  return { points, hasLoans, hasGoals }
 }
 
 const projectionLegend = [
-  { label: 'Dư nợ trong Sổ vay', color: chartColors.navy },
-  { label: 'Tích lũy cho mục tiêu', color: chartColors.green },
+  { key: 'debt' as const, label: 'Dư nợ trong Sổ vay', color: chartColors.navy },
+  { key: 'savings' as const, label: 'Tích lũy cho mục tiêu', color: chartColors.green },
 ]
 
-function ProfileProjection({ points, pending, error }: { points: ReturnType<typeof monthsAhead>; pending: boolean; error: boolean }) {
+function ProfileProjection({ projection, pending, error }: {
+  projection: ReturnType<typeof monthsAhead>; pending: boolean; error: boolean
+}) {
   const label = 'Dự phóng Dư nợ & Tích lũy 12 tháng tới'
-  if (!points) return <ChartCard title={label} subtitle="Dự phóng từ hồ sơ hiện tại">
+  if (!projection) return <ChartCard title={label} subtitle="Dự phóng từ hồ sơ hiện tại">
     <div className="profile-projection-empty" role="status">
       {pending ? 'Đang đọc Sổ vay và mục tiêu…' : error ? 'Chưa tải được Sổ vay hoặc mục tiêu.' :
-        'Nhập thu nhập, chi phí, ít nhất một khoản vay và số tiền dành cho một mục tiêu để xem dự phóng.'}
+        'Nhập thu nhập, chi phí, ít nhất một khoản vay hoặc một mục tiêu để xem dự phóng.'}
     </div>
   </ChartCard>
-  const max = Decimal.max(1, ...points.flatMap(point => [point.debt, point.savings]))
+  const { points, hasLoans, hasGoals } = projection
+  const activeSeries = projectionLegend.filter(({ key }) => key === 'debt' ? hasLoans : hasGoals)
+  const max = Decimal.max(1, ...points.flatMap(point => activeSeries.map(({ key }) => point[key])))
   const top = 12
   const bottom = 184
   const y = (value: string) => bottom - new Decimal(value).div(max).times(bottom - top).toNumber()
-  return <ChartCard title={label} subtitle="Dự phóng từ hồ sơ hiện tại" unit="triệu ₫" legend={projectionLegend}>
+  return <ChartCard title={label} subtitle="Dự phóng từ hồ sơ hiện tại" unit="triệu ₫" legend={activeSeries}>
     <InteractiveFinancialPlot count={points.length} height={213} label={label} tooltip={index => <div>
       <strong>{index ? `Tháng ${index}` : 'Hiện tại'}</strong>
-      <p>Dư nợ {formatVnd(points[index].debt)}</p><p>Tích lũy {formatVnd(points[index].savings)}</p>
+      {hasLoans && <p>Dư nợ {formatVnd(points[index].debt)}</p>}
+      {hasGoals && <p>Tích lũy {formatVnd(points[index].savings)}</p>}
     </div>}>
       {({ left, right, x, active }) => <>
         {[0, .25, .5, .75, 1].map(fraction => {
@@ -69,13 +79,12 @@ function ProfileProjection({ points, pending, error }: { points: ReturnType<type
             <text {...chartAxis} textAnchor="end" x={left - 6} y={lineY + 4}>{millionsTick(max.times(fraction).toNumber())}</text>
           </g>
         })}
-        {(['debt', 'savings'] as const).map((series, index) => {
-          const line = points.map(point => `${x(point.month)},${y(point[series])}`).join(' ')
-          const color = projectionLegend[index].color
-          return <g key={series}>
-            {series === 'savings' && <polygon points={`${left},${bottom} ${line} ${right},${bottom}`} fill={color} opacity={.08} />}
+        {activeSeries.map(({ key, color }) => {
+          const line = points.map(point => `${x(point.month)},${y(point[key])}`).join(' ')
+          return <g key={key}>
+            {key === 'savings' && <polygon points={`${left},${bottom} ${line} ${right},${bottom}`} fill={color} opacity={.08} />}
             <polyline points={line} fill="none" stroke={color} strokeWidth={2.5} strokeLinejoin="round" />
-            {active !== null && <circle cx={x(active)} cy={y(points[active][series])} r={4} fill={color} />}
+            {active !== null && <circle cx={x(active)} cy={y(points[active][key])} r={4} fill={color} />}
           </g>
         })}
         {active !== null && <line x1={x(active)} x2={x(active)} y1={top} y2={bottom} {...chartCrosshair} />}
@@ -93,7 +102,7 @@ export function ProfileDashboard({ profile, health, userId }: { profile: Financi
   const totals = financialProfileDraftTotals({
     incomeVnd: profile?.monthlyIncomeVnd ?? '', expenseVnd: profile?.monthlyExpenseVnd ?? '', debtVnd: profile?.existingDebtPaymentVnd ?? '',
   })
-  const points = useMemo(() => loans.data && goals.data ? monthsAhead(profile, loans.data.loans, goals.data.goals, loans.data.otherMonthlyDebtVnd) : null,
+  const projection = useMemo(() => loans.data && goals.data ? monthsAhead(profile, loans.data.loans, goals.data.goals, loans.data.otherMonthlyDebtVnd) : null,
     [profile, loans.data, goals.data])
   const income = profile?.monthlyIncomeVnd
   const expense = profile?.monthlyExpenseVnd
@@ -110,7 +119,7 @@ export function ProfileDashboard({ profile, health, userId }: { profile: Financi
       <div><dt>Trả nợ / thu nhập (DTI)</dt><dd className="tabular-nums">{(health?.dtiPct ?? totals.dtiPct)?.replace('.', ',') ?? '—'}{(health?.dtiPct ?? totals.dtiPct) != null && '%'}</dd></div>
     </dl>
     <div className="profile-chart-grid">
-      <ProfileProjection points={points} pending={Boolean(userId && (loans.isPending || goals.isPending))} error={loans.isError || goals.isError} />
+      <ProfileProjection projection={projection} pending={Boolean(userId && (loans.isPending || goals.isPending))} error={loans.isError || goals.isError} />
       {income == null || expense == null || debt == null || remaining == null ? <ChartCard title="Phân bổ thu nhập">
         <div className="profile-projection-empty">Thêm thu nhập, chi phí và số tiền trả nợ để xem phân bổ.</div>
       </ChartCard> : <SegmentedDonut income={income} segments={[

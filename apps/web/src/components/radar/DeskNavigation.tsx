@@ -3,8 +3,8 @@
 import { ROUTES } from '@fincopilot/shared-types'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  Activity, AudioLines, Calculator, CircleUserRound, Clock3, ListFilter, Menu, Moon, Newspaper,
-  PanelLeft, PanelLeftClose, Plus, Settings2, Sparkles, Sun, UserRound, Wallet, X,
+  AudioLines, Calculator, CircleUserRound, Clock3, ListFilter, Menu, Moon, Newspaper,
+  PanelLeft, PanelLeftClose, Plus, Settings, Settings2, Sparkles, Sun, UserRound, Wallet, X,
 } from 'lucide-react'
 import Image from 'next/image'
 import Link from 'next/link'
@@ -64,7 +64,7 @@ export function DeskNavigation({ collapsed, setCollapsed }: { collapsed: boolean
   const router = useRouter()
   const pathname = usePathname()
   const { controls } = useRadarDesk()
-  const { theme, motionEnabled, toggleTheme, toggleMotion } = useThemeMotion()
+  const { theme, toggleTheme } = useThemeMotion()
   const { viewerKey, startFreshForensic } = useWorkspaceSession()
   const user = session.data?.kind === 'user' ? session.data.user : undefined
   const market = pathname === ROUTES.home || pathname.startsWith('/radar')
@@ -100,6 +100,7 @@ export function DeskNavigation({ collapsed, setCollapsed }: { collapsed: boolean
         ? <Image unoptimized width={34} height={34} className="h-full w-full object-cover" src={user.avatarUrl} alt="" />
         : <CircleUserRound size={20} aria-hidden="true" />}</span>
       <span className="desk-profile-copy"><strong>{user?.displayName || (user ? 'Tài khoản cá nhân' : 'Tài khoản khách')}</strong><DeskOnline /></span>
+      <Settings aria-hidden="true" size={16} className="desk-profile-gear" />
     </Link>
     <button type="button" className="desk-new-chat" onClick={newConversation} aria-label="Cuộc trò chuyện mới" title="Cuộc trò chuyện mới">
       <span>Cuộc trò chuyện mới</span><Plus size={18} aria-hidden="true" />
@@ -119,9 +120,6 @@ export function DeskNavigation({ collapsed, setCollapsed }: { collapsed: boolean
       aria-label="Lịch sử trò chuyện" onClick={() => setCollapsed(false)}><Clock3 aria-hidden="true" /></button>
       : <DeskThreadHistory key={viewerKey} onNavigate={close} />}
     <div className="desk-nav-settings">
-      <button type="button" className="desk-nav-item" onClick={toggleMotion} title={`Chuyển động: ${motionEnabled ? 'bật' : 'tắt'}`}>
-        <Activity aria-hidden="true" /><span>Chuyển động: {motionEnabled ? 'bật' : 'tắt'}</span>
-      </button>
       <button type="button" className="desk-nav-item" onClick={toggleTheme} title={themeLabel} aria-label="Giao diện sáng / tối" aria-pressed={theme === 'dark'}>
         <ThemeIcon aria-hidden="true" /><span>Giao diện sáng / tối</span>
       </button>
