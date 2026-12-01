@@ -45,7 +45,7 @@ describe('public forensic samples', () => {
     const evidence = await extractAuditEvidence(ai, { rawText: 'Đọc hợp đồng trong ảnh giúp mình.' }, [
       { buffer: await fixture('demo-lai-phang-hopdong.png') },
     ], 20, 5)
-    expect(vision).toHaveBeenCalledWith('FORENSIC_VISION_EXTRACT', expect.anything(), expect.objectContaining({ images: [expect.any(Buffer)] }))
+    expect(vision).toHaveBeenCalledWith('FORENSIC_VISION_EXTRACT', expect.anything(), expect.objectContaining({ images: [expect.any(Buffer)] }), undefined)
     expect(evidence.loan && calculateFlatRateApr(evidence.loan)).toMatchObject({
       termMonths: 12, monthlyPaymentVnd: '4616667', effectiveAprPct: '40.2398', effectiveEarPct: '48.5569',
     })

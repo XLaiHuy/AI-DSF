@@ -54,7 +54,8 @@ const server = createServer(async (request, response) => {
   response.setHeader('content-type', 'application/json; charset=utf-8')
   const liveRequest = /(?:^|;\s*)fincopilot_e2e_mode=phase-two(?:\.([a-f\d]{32}))?(?:;|$)/.exec(request.headers.cookie ?? '')
   const liveTrends = /^\/api\/v1\/radar\/alerts\/trends(?:\?|$)/.test(request.url ?? '')
-  if (request.method === 'GET' && request.url === '/api/v1/radar/spotlight') {
+  const liveSpotlight = liveRequest && /^\/api\/v1\/radar\/spotlight(?:\?|$)/.test(request.url ?? '')
+  if (!liveSpotlight && request.method === 'GET' && request.url === '/api/v1/radar/spotlight') {
     response.setHeader('cache-control', 'private, no-store')
     response.end(JSON.stringify({ mode: 'HOT_TREND', generatedAt: new Date().toISOString(),
       lead: 'Tin tài chính đáng chú ý trong ngày.', synthesis: [article.summaryText], personalSummary: null,
@@ -62,7 +63,7 @@ const server = createServer(async (request, response) => {
         href: '/radar/' + article.id, publishedAt: article.publishedAt, sourceName: 'NHNN' }] }))
     return
   }
-  if (liveTrends || (liveRequest &&
+  if (liveTrends || liveSpotlight || (liveRequest &&
       /^\/api\/v1\/(?:auth|profile|forensic|survey|calculator)(?:[/?]|$)/.test(request.url ?? ''))) {
     const headers = proxyHeaders(request.headers)
     const client = liveRequest?.[1]

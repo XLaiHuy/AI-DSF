@@ -1,6 +1,8 @@
-import { expect, test, type Locator } from '@playwright/test'
+import { expect, test } from '@playwright/test'
+import { auditContrast, expandWorkspaceCapture, expectReadable, renderedColors } from './contrast'
 import type { ManualCompareRequest, ManualCompareResponse } from '@fincopilot/shared-types'
 import { resolve } from 'node:path'
+import { liveApiCookie } from './live-api'
 import { amortizeLoan, effectiveLoanApr } from '../../packages/financial-math/src'
 
 const routes = [
@@ -13,73 +15,164 @@ const routes = [
 ] as const
 
 const screenshotDirectory = resolve('test-results/v6-fix-verify')
+const darkReportDirectory = resolve('test-results/v6-dark-report-verify')
 
-async function renderedColors(locator: Locator, pseudo?: string) {
-  return locator.evaluateAll((elements, pseudo) => {
-    type Pixel = [number, number, number, number]
-    const context = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!
-    function pixel(color: string): Pixel {
-      context.clearRect(0, 0, 1, 1)
-      context.fillStyle = color
-      context.fillRect(0, 0, 1, 1)
-      const [red, green, blue, alpha] = context.getImageData(0, 0, 1, 1).data
-      return [red, green, blue, alpha / 255]
+test('Obsidian report controls and print output stay readable for the full forensic samples', async ({ page, context, baseURL }) => {
+  test.setTimeout(120_000)
+  await context.addCookies([liveApiCookie(baseURL)])
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' })
+  await page.addInitScript(() => {
+    window.print = () => window.dispatchEvent(new Event('beforeprint'))
+  })
+  for (const { name, rawText } of [
+    { name: 'loi-102', rawText: 'Bên cho vay báo lỗi 102, yêu cầu nộp 500.000 đồng phí giải ngân để mở khóa khoản vay.' },
+    { name: 'lai-phang', rawText: 'Khoản vay 50 000 000 đồng. Kỳ hạn 24 tháng. Lãi phẳng 3%/tháng. Phí hồ sơ 1 000 000 đồng. Phí tất toán trước hạn 2% dư nợ gốc.' },
+    { name: 'lai-bac-thang', rawText: [
+      'Khoản vay 50 000 000 đ', 'Kỳ hạn 12 tháng', 'Lãi phẳng trên dư nợ ban đầu', '3 tháng đầu 0,8%/tháng', '9 tháng sau 2,2%/tháng',
+      'Phí quản lý 200 000 đ/tháng', 'Nếu trễ hạn dù 1 ngày sẽ mất ưu đãi, áp dụng 2,2%/tháng cho cả 12 tháng.',
+    ].join('\n') },
+  ]) {
+    const response = await context.request.post('/api/v1/forensic/audit', { data: { rawText } })
+    expect(response.ok()).toBe(true)
+    const { auditId, mathBreakdown } = await response.json()
+    if (name === 'lai-bac-thang') expect(mathBreakdown?.stressScenario).toBeTruthy()
+    await page.goto('/forensic/' + auditId)
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+    const report = page.locator('.forensic-report')
+    await expect(report.getByRole('button', { name: 'In / Lưu PDF trình báo', exact: true })).toBeVisible()
+    if (name === 'lai-bac-thang') await expect(report.getByRole('heading', { name: 'Đóng đúng hạn và nếu dính điều kiện gài' })).toBeVisible()
+    await report.getByText(/Xem phạm vi xác minh, bằng chứng/).click()
+    await report.getByText('Sổ bằng chứng & Chuẩn đối chiếu', { exact: true }).click()
+    await expect(report.getByRole('link', { name: 'Tải hồ sơ STIX 2.1 (JSON)' })).toBeVisible()
+    await report.getByText('Soi kỹ điều khoản hợp đồng', { exact: true }).click()
+    await expect(report.getByText('Đang tải điều khoản hợp đồng…')).toBeHidden()
+    await report.getByRole('button', { name: 'Báo sai / Chưa đủ' }).click()
+    const incident = report.locator('div[aria-labelledby]').filter({ has: page.getByRole('heading', { name: 'Mẫu trình báo và tra soát' }) })
+    await expect(incident).toBeVisible()
+    await incident.getByText(/Điền thông tin vào mẫu/).click()
+    const transferDate = incident.getByLabel('Thời điểm chuyển tiền')
+    await expect(transferDate).toHaveCSS('color-scheme', 'dark')
+    await transferDate.fill('2026-11-20T08:30')
+    await expect(incident.getByRole('button', { name: /^In \/ Lưu PDF/ }).first()).toBeVisible()
+    await auditContrast(report, name + ' screen')
+    for (const action of [report.getByRole('button', { name: 'In / Lưu PDF trình báo', exact: true }),
+      incident.getByRole('button', { name: /^In \/ Lưu PDF/ }).first()]) {
+      await action.hover()
+      await action.evaluate(element => Promise.allSettled(element.getAnimations().map(animation => animation.finished)))
+      expect.soft((await renderedColors(action))[0].contrast, name + ' hovered PDF action').toBeGreaterThanOrEqual(4.5)
+      await page.mouse.move(0, 0)
+      await action.focus()
+      const [color] = await renderedColors(action)
+      expect.soft(color.contrast, name + ' focused PDF action').toBeGreaterThanOrEqual(4.5)
     }
-    function blend(top: Pixel, bottom: Pixel): Pixel {
-      const opacity = top[3]
-      return [0, 1, 2].map(channel => top[channel] * opacity + bottom[channel] * (1 - opacity))
-        .concat(1) as Pixel
-    }
-    function luminance(color: Pixel) {
-      return [0.2126, 0.7152, 0.0722].reduce((sum, weight, channel) => {
-        const sRgb = color[channel] / 255
-        return sum + weight * (sRgb <= 0.04045 ? sRgb / 12.92 : ((sRgb + 0.055) / 1.055) ** 2.4)
-      }, 0)
-    }
-    function backdropBounds(shell: Element, surface: Pixel): [Pixel, Pixel] {
-      const backdrop = shell.querySelector('.desk-backdrop')!
-      const grid = backdrop.querySelector('.desk-backdrop-grid')!
-      const opacity = Number(getComputedStyle(backdrop).opacity)
-      const dot = pixel(getComputedStyle(shell).color)
-      dot[3] *= 0.12 * Number(getComputedStyle(grid).opacity)
-      const layers = [dot, ...Array.from(backdrop.querySelectorAll('.desk-orb'), orb =>
-        pixel(getComputedStyle(orb).backgroundColor))]
-      // Bound each layer from invisible to full strength so contrast holds as the orbs move.
-      function tint(bound: typeof Math.min): Pixel {
-        const tinted = layers.reduce<Pixel>((base, layer) => {
-          const next = blend(layer, base)
-          return [bound(base[0], next[0]), bound(base[1], next[1]), bound(base[2], next[2]), 1]
-        }, surface)
-        return blend([tinted[0], tinted[1], tinted[2], opacity], surface)
-      }
-      return [tint(Math.min), tint(Math.max)]
-    }
-    return elements.map(element => {
-      const ancestors: Element[] = []
-      for (let parent: Element | null = element; parent; parent = parent.parentElement) ancestors.unshift(parent)
-      const surfaces = ancestors.reduce<[Pixel, Pixel]>(([low, high], parent) => {
-        const color = pixel(getComputedStyle(parent).backgroundColor)
-        const lower = blend(color, low)
-        return parent.matches('.desk-shell') ? backdropBounds(parent, lower) : [lower, blend(color, high)]
-      }, [[255, 255, 255, 1], [255, 255, 255, 1]])
-      const ink = pixel(getComputedStyle(element, pseudo).color)
-      const contrast = Math.min(...surfaces.map(surface => {
-        const background = luminance(surface)
-        const foreground = luminance(blend(ink, surface))
-        return (Math.max(background, foreground) + 0.05) / (Math.min(background, foreground) + 0.05)
+    await report.screenshot({ path: resolve(darkReportDirectory, name + '-dark.png'), style: expandWorkspaceCapture })
+    await incident.screenshot({ path: resolve(darkReportDirectory, name + '-incident-dark.png') })
+    await report.getByRole('button', { name: 'In / Lưu PDF trình báo', exact: true }).click()
+    await page.emulateMedia({ media: 'print' })
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+    await expect(page.locator('html')).toHaveCSS('color-scheme', 'light')
+    await expect.soft(page.locator('.desk-shell')).toHaveCSS('overflow-y', 'visible')
+    await expect.soft(page.locator('.forensic-transcript')).toHaveCSS('overflow-y', 'visible')
+    await expect.soft(page.locator('.desk-shell')).toHaveCSS('background-color', 'rgb(255, 255, 255)')
+    await expect.soft(page.locator('.desk-nav')).toBeHidden()
+    await expect.soft(report.locator('.report-print-card').filter({ visible: true }).first()).toBeVisible()
+    await expect.soft(report.getByText('Dữ kiện dẫn đến đánh giá', { exact: true })).toBeVisible()
+    expect.soft((await report.boundingBox())?.width, name + ' fits A4 minus both margins').toBeLessThanOrEqual(704)
+    if (mathBreakdown) {
+      const charts = report.locator('svg.recharts-surface')
+      const dimensions = await charts.evaluateAll(plots => plots.map(plot => {
+        const { width, height } = plot.getBoundingClientRect()
+        const frameWidth = plot.closest('.financial-chart-canvas')!.clientWidth
+        return { width, height, frameWidth }
       }))
-      return { text: element.textContent?.trim().slice(0, 60) || element.getAttribute('aria-label'),
-        background: luminance(surfaces[1]), contrast }
-    })
-  }, pseudo)
-}
-
-async function expectReadable(locator: Locator, pseudo?: string) {
-  await expect(locator.first()).toBeVisible()
-  for (const { text, contrast } of await renderedColors(locator, pseudo)) {
-    expect(contrast, `Contrast for ${text}`).toBeGreaterThanOrEqual(4.5)
+      expect(dimensions.length).toBeGreaterThanOrEqual(2)
+      expect.soft(dimensions.filter(({ width, height, frameWidth }) => width <= 0 || height <= 0 || width > frameWidth + 1), name + ' printable chart dimensions').toEqual([])
+    }
+    const backgrounds = await report.locator('.report-print-card:visible').evaluateAll(nodes => nodes.map(node => getComputedStyle(node).backgroundColor))
+    expect.soft(backgrounds).not.toContain('rgb(24, 26, 29)')
+    await auditContrast(report, name + ' print')
+    await page.screenshot({ path: resolve(darkReportDirectory, name + '-print.png'), fullPage: true })
+    await page.pdf({ path: resolve(darkReportDirectory, name + '-report.pdf'), preferCSSPageSize: true, printBackground: true })
+    await page.emulateMedia({ media: 'screen' })
+    await page.evaluate(() => window.dispatchEvent(new Event('afterprint')))
+    await incident.getByRole('button', { name: /^In \/ Lưu PDF/ }).first().click()
+    await page.emulateMedia({ media: 'print' })
+    const template = page.locator('body > .incident-print')
+    await expect(template).toBeVisible()
+    await expect.soft(template).toHaveCSS('background-color', 'rgb(255, 255, 255)')
+    await expect.soft(template).toHaveCSS('color', 'rgb(17, 17, 17)')
+    await page.screenshot({ path: resolve(darkReportDirectory, name + '-template-print.png'), fullPage: true })
+    await page.pdf({ path: resolve(darkReportDirectory, name + '-template.pdf'), preferCSSPageSize: true, printBackground: true })
+    await page.emulateMedia({ media: 'screen' })
+    await page.evaluate(() => window.dispatchEvent(new Event('afterprint')))
   }
-}
+  await page.emulateMedia({ colorScheme: 'light' })
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
+  const report = page.locator('.forensic-report')
+  await auditContrast(report, 'stepped-rate report in light mode')
+  await report.getByRole('button', { name: 'In / Lưu PDF trình báo', exact: true }).click()
+  await page.emulateMedia({ media: 'print' })
+  await expect(page.locator('.desk-shell')).toHaveCSS('background-color', 'rgb(255, 255, 255)')
+  await auditContrast(report, 'stepped-rate report printed from light mode')
+})
+
+test('Obsidian survey inputs and all three borrowing results stay readable', async ({ page, context, baseURL }) => {
+  test.setTimeout(90_000)
+  await context.addCookies([liveApiCookie(baseURL)])
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' })
+  for (const mode of ['loan', 'manual', 'refinance']) {
+    await page.goto('/survey?mode=' + mode)
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+    if (mode === 'loan') await page.getByLabel('Số tiền cần vay (VNĐ)').fill('60000000')
+    if (mode === 'manual') await page.getByLabel('Gói A · Cơ sở tính lãi').selectOption('ACTUAL_365')
+    if (mode === 'refinance') {
+      await page.getByLabel('Số tiền gốc còn nợ (VNĐ)').fill('60000000')
+      await page.getByLabel('Kỳ hạn còn lại (tháng)').fill('24')
+      await page.getByLabel('Lãi suất hiện tại (%/năm)').fill('19')
+      await page.getByLabel('Phí tất toán (% dư nợ)').fill('0')
+    }
+    await page.getByRole('button', { name: mode === 'refinance' ? 'So sánh khoản vay' : 'Tính và xem phương án', exact: true }).click()
+    const result = mode === 'loan' ? 'Phương án từ danh mục'
+      : mode === 'manual' ? 'So sánh số liệu bạn nhập' : 'Đối chiếu với ngân hàng có giấy phép'
+    await expect(page.getByRole('heading', { name: result })).toBeVisible({ timeout: 15_000 })
+    const chart = mode === 'loan' ? 'Lịch trả nợ theo dòng tiền'
+      : mode === 'manual' ? 'Lãi suất nhập và chi phí thực tế (EAR)' : 'Điểm hòa vốn theo thời gian'
+    await expect(page.getByRole('heading', { name: chart, exact: true })).toBeVisible()
+    const workspace = page.locator('.desk-workspace-content')
+    await auditContrast(workspace, 'survey ' + mode)
+    await workspace.screenshot({ path: resolve(darkReportDirectory, 'survey-' + mode + '-dark.png'), style: expandWorkspaceCapture })
+  }
+})
+
+test('Obsidian judge profile editor and expanded Radar analysis stay readable', async ({ page, context, baseURL }) => {
+  test.setTimeout(60_000)
+  await context.addCookies([liveApiCookie(baseURL)])
+  const login = await context.request.post('/api/v1/auth/login', { data: {
+    email: process.env.DEMO_JUDGE_EMAIL ?? 'demo@fincopilot.vn',
+    password: process.env.DEMO_JUDGE_PASSWORD ?? 'Demo@FinCopilot2026!',
+  } })
+  expect(login.ok()).toBe(true)
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' })
+  await page.goto('/profile')
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+  await page.getByRole('button', { name: 'Chỉnh sửa thông số' }).click()
+  await expect(page.locator('#profile-number-editor')).toBeVisible()
+  await expect(page.getByLabel('Thu nhập hằng tháng (thực nhận) (VNĐ)', { exact: true })).not.toHaveValue('')
+  const profile = page.locator('.desk-workspace-content')
+  await auditContrast(profile, 'populated profile editor')
+  await profile.screenshot({ path: resolve(darkReportDirectory, 'profile-editor-dark.png'), style: expandWorkspaceCapture })
+
+  await page.goto('/radar/11111111-1111-4111-8111-111111111111')
+  const personal = page.getByRole('button', { name: 'Phân tích tác động với tôi' })
+  await personal.click()
+  await expect(page.getByRole('heading', { name: 'Ảnh hưởng gì tới bạn?' })).toBeVisible()
+  const article = page.locator('.editorial-detail')
+  await auditContrast(article, 'radar article and analysis')
+  await article.screenshot({ path: resolve(darkReportDirectory, 'radar-article-dark.png'), style: expandWorkspaceCapture })
+})
 
 for (const route of routes) {
   for (const width of [1280, 360]) {
@@ -93,6 +186,7 @@ for (const route of routes) {
         await page.route('**/api/v1/radar/articles?category=FINANCIAL_FRAUD&limit=5', request => request.fulfill({ json: {
           items: [{ id: '11111111-1111-4111-8111-000000000003', title: 'Nhận biết cuộc gọi giả danh nhân viên ngân hàng',
             publishedAt: '2026-11-20T08:00:00.000Z', categories: ['FINANCIAL_FRAUD'], image: null, sources: [] }],
+          page: { hasMore: false, nextCursor: null },
         } }))
       }
       await page.goto(route.path)

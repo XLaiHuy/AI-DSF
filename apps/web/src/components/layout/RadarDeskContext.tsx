@@ -5,7 +5,7 @@ import { createContext, useContext, useMemo, useState, type ReactNode } from 're
 export type DeskPanel = 'topics' | 'history' | 'profile' | 'preferences'
 export type RadarTab = 'articles' | 'alerts' | 'personal' | 'saved' | 'history'
 type RadarDeskControls = {
-  openPanel: (panel: DeskPanel) => void
+  openPanel: (panel: DeskPanel, trigger: HTMLElement) => void
   selectView: (tab: RadarTab) => void
   isAlertsTab: boolean
 }

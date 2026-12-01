@@ -45,14 +45,14 @@ export function AuditFeedback({ audit }: { audit: ForensicAuditResponse }) {
       }}>
         <fieldset disabled={submission.isPending} className="grid max-w-xl gap-2">
           <Label htmlFor={id + '-verdict'}>Mức rủi ro bạn đề xuất</Label>
-          <select id={id + '-verdict'} name="verdict" className="min-h-11 w-full rounded-md border border-border bg-card px-3 text-sm">
+          <select id={id + '-verdict'} name="verdict" className="min-h-11 w-full rounded-md border border-border bg-card px-3 text-sm text-card-foreground">
             <option value="">Chưa xác định</option>
             <option value="SAFE">An toàn</option>
             <option value="CAUTION">Cần thận trọng</option>
             <option value="HIGH_RISK">Nguy hiểm cao</option>
           </select>
           <Label htmlFor={id + '-note'}>Ghi chú (tùy chọn)</Label>
-          <textarea id={id + '-note'} name="note" rows={2} maxLength={500} className="w-full rounded-md border border-border bg-card p-3 text-sm" />
+          <textarea id={id + '-note'} name="note" rows={2} maxLength={500} className="w-full rounded-md border border-border bg-card p-3 text-sm text-card-foreground" />
           <Button type="submit" className="justify-self-start">{submission.isPending ? 'Đang gửi…' : 'Gửi góp ý'}</Button>
         </fieldset>
       </form>

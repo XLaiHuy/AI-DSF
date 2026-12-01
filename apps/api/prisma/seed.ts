@@ -5,6 +5,7 @@ import { AuthLoginSchema } from '@fincopilot/shared-types'
 import { parse } from 'yaml'
 import { hashPassword } from '../src/modules/profile-auth/password'
 import { stableUuid } from '../src/common/stable-uuid'
+import { applyProductSnapshot, readProductSnapshot } from '../src/modules/survey-calc/product-catalog'
 import { seedProducts } from './seed-products'
 import { seedRadarAlerts } from './seed-radar-alerts'
 import { seedDemoJudge } from './seed-demo-judge'
@@ -61,6 +62,7 @@ async function seed() {
     await seedProducts(prisma)
     await seedRadarAlerts(prisma)
     await seedDemoJudge(prisma)
+    if (process.env.SEED_DEMO_JUDGE === 'true') await applyProductSnapshot(prisma, await readProductSnapshot())
   } finally {
     await prisma.$disconnect()
   }

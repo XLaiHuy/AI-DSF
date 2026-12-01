@@ -249,15 +249,20 @@ export class AiGatewayService implements IAiGatewayService {
     })
   }
 
-  async classifyForensicIntent(text: string): Promise<ForensicIntentSignals | null> {
+  async classifyForensicIntent(text: string, parentSignal?: AbortSignal): Promise<ForensicIntentSignals | null> {
+    parentSignal?.throwIfAborted()
     const evidence = stripSpoofedBoundaryTags(text).trim()
     if (!evidence) return null
     try {
       const [route] = modelRoutes('FORENSIC_INTENT_SIGNAL', this.config.get('aiRouting'), this.env)
       if (route?.provider !== 'openrouter') return null
       const key = this.env(providerKeys.openrouter)?.trim()
-      return key ? await requestForensicIntent(route.modelId, key, evidence, AbortSignal.timeout(4_500)) : null
+      if (!key) return null
+      const deadline = AbortSignal.timeout(4_500)
+      const signal = parentSignal ? AbortSignal.any([parentSignal, deadline]) : deadline
+      return await requestForensicIntent(route.modelId, key, evidence, signal)
     } catch {
+      parentSignal?.throwIfAborted()
       return null
     }
   }

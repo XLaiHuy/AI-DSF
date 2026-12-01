@@ -1,4 +1,5 @@
 import 'reflect-metadata'
+import { request } from 'node:http'
 import cookie from '@fastify/cookie'
 import multipart from '@fastify/multipart'
 import { ForensicAuditStreamEventSchema, type SessionContext } from '@fincopilot/shared-types'
@@ -52,6 +53,10 @@ describe('audit stream route', () => {
     vi.spyOn(prisma.financialInstitution, 'findMany').mockResolvedValue([])
     vi.spyOn(prisma.threatIndicator, 'findMany').mockResolvedValue([])
     vi.spyOn(prisma.financialProfile, 'findFirst').mockResolvedValue(null)
+    const transaction = vi.spyOn(prisma, '$transaction').mockImplementation(action => {
+      if (typeof action !== 'function') throw new Error('Expected an interactive transaction')
+      return action(prisma)
+    })
     const create = vi.spyOn(prisma.forensicAudit, 'create').mockResolvedValue({} as Awaited<ReturnType<typeof prisma.forensicAudit.create>>)
     const ai = new AiGatewayService(config)
     const classify = vi.spyOn(ai, 'classifyForensicIntent').mockResolvedValue(null)
@@ -85,8 +90,41 @@ describe('audit stream route', () => {
       method: 'POST', url: '/api/v1/forensic/' + path, ...input,
       cookies: { [guestCookie]: server.signCookie(session.guestSessionId) },
     })
-    return { inject, audit, create, classify, generate }
+    return { inject, audit, create, classify, generate, server, transaction }
   }
+
+  it('cancels active AI work and skips persistence after the SSE client disconnects', async () => {
+    const { server, audit, create, generate, transaction } = await setup()
+    const started = Promise.withResolvers<AbortSignal | undefined>()
+    const provider = Promise.withResolvers<never>()
+    generate.mockImplementation((_task, _schema, _input, signal) => {
+      signal?.addEventListener('abort', () => provider.reject(signal.reason), { once: true })
+      started.resolve(signal)
+      return provider.promise
+    })
+    const endpoint = await server.listen({ host: '127.0.0.1', port: 0 })
+    const payload = JSON.stringify({ rawText: 'Bên cho vay báo lỗi 102 và yêu cầu phí giải ngân.' })
+    const client = request(endpoint + '/api/v1/forensic/audit/stream', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(payload) },
+    })
+    client.on('error', () => undefined)
+    client.on('response', response => response.resume())
+    client.end(payload)
+    try {
+      const signal = await started.promise
+      const finished = expect(audit.mock.results[0].value).rejects.toMatchObject({ name: 'AbortError' })
+      client.destroy()
+      if (!signal) provider.reject(new Error('Provider has no abort signal'))
+      await finished
+      expect(signal?.aborted).toBe(true)
+      expect(generate).toHaveBeenCalledOnce()
+      expect(transaction).not.toHaveBeenCalled()
+      expect(create).not.toHaveBeenCalled()
+    } finally {
+      client.destroy()
+    }
+  })
 
   it('streams real EASY stage pairs, returns the saved result, and zeroes the original upload', async () => {
     const { inject, audit, create } = await setup()

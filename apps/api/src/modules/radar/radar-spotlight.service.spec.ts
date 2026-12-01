@@ -5,10 +5,14 @@ import { radarSpotlightCacheKey } from '../../common/public-cache-keys'
 import type { PortfolioService } from '../profile-auth/portfolio.service'
 import type { ProactiveAlertsService } from './proactive-alerts.service'
 import { RadarSpotlightService } from './radar-spotlight.service'
+import { RadarController } from './radar.controller'
+import type { RadarService } from './radar.service'
+import type { FastifyRequest } from 'fastify'
 
 const now = new Date('2026-11-30T03:00:00.000Z')
 const guest = { kind: 'guest', guestSessionId: 'guest-session' } as const
 const owner = { kind: 'user', userId: 'signed-in-owner' } as const
+const fullConsent = { enabled: true, includeProfileGoal: true, includeLoans: true, includeMemory: true } as const
 const otherOwner = { kind: 'user', userId: 'another-user' } as const
 const id = (n: number) => '368235dc-70f3-4ce4-a34f-' + String(n).padStart(12, '0')
 
@@ -26,7 +30,7 @@ function article(n: number, title: string, ageHours: number, categoryCode: strin
     id: id(n), title, publishedAt: new Date(+now - ageHours * 3_600_000),
     summaryText: null,
     categories: [{ categoryCode }], sources,
-    impactAnalyses: [{ suggestedRateDelta: hasRateDelta ? '0.25' : null }],
+    impactAnalyses: [{ suggestedRateDelta: hasRateDelta ? '0.25' : null, aiAssessmentJson: { sourceRateVerified: hasRateDelta } }],
   }
 }
 
@@ -55,6 +59,35 @@ beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(now)
 afterEach(() => vi.useRealTimers())
 
 describe('Radar Spotlight', () => {
+  it('shows the public digest for a signed-in viewer without consent and skips all private reads', async () => {
+    const { spotlight, db, portfolio, alerts } = fixture()
+    db.financialProfile.findUnique.mockResolvedValue({ primaryGoal: 'BORROW_SAFE' })
+    expect(await spotlight.forViewer(owner)).toMatchObject({ mode: 'HOT_TREND', personalSummary: null })
+    expect(db.financialProfile.findUnique).not.toHaveBeenCalled()
+    expect(db.userFinancialGoal.findMany).not.toHaveBeenCalled()
+    expect(db.userMemory.findMany).not.toHaveBeenCalled()
+    expect(portfolio.getLoans).not.toHaveBeenCalled()
+    expect(alerts.list).not.toHaveBeenCalled()
+  })
+
+  it('ignores a stale viewer identifier and isolates a current viewer’s granted profile scope', async () => {
+    const { spotlight, db, portfolio } = fixture()
+    const controller = new RadarController({} as RadarService, spotlight)
+    const request = { session: owner } as FastifyRequest
+    expect(await controller.spotlight(request, { personalize: '1', viewer: otherOwner.userId, includeProfileGoal: '1' }))
+      .toMatchObject({ mode: 'HOT_TREND', personalSummary: null })
+    expect(db.financialProfile.findUnique).not.toHaveBeenCalled()
+
+    db.financialProfile.findUnique.mockResolvedValue({ primaryGoal: 'BORROW_SAFE' })
+    expect(await controller.spotlight(request, { personalize: '1', viewer: owner.userId, includeProfileGoal: '1' }))
+      .toMatchObject({ mode: 'PERSONALIZED', personalSummary: 'Mục tiêu vay an toàn' })
+    expect(db.financialProfile.findUnique).toHaveBeenCalledWith({ where: { userId: owner.userId },
+      select: { primaryGoal: true, memoryEnabled: false, proactiveAlertsEnabled: false, dismissedAlertKeys: false,
+        existingDebtPaymentVnd: false, otherMonthlyDebtVnd: false } })
+    expect(portfolio.getLoans).not.toHaveBeenCalled()
+    expect(db.userMemory.findMany).not.toHaveBeenCalled()
+  })
+
   it('uses four signals deterministically, balances finance and scam, and reads no private data for guests', async () => {
     const { spotlight, db, portfolio, alerts, cache } = fixture()
     const rate = article(1, 'Vietcombank điều chỉnh biểu lãi suất tiết kiệm tháng 11', 3, 'INTEREST_RATE', [cafef], true)
@@ -112,17 +145,17 @@ describe('Radar Spotlight', () => {
     db.financialProfile.findUnique.mockImplementation(async ({ where: { userId } }) => userId === owner.userId
       ? { primaryGoal: 'SAVE_INVEST', memoryEnabled: true, proactiveAlertsEnabled: false, existingDebtPaymentVnd: null, otherMonthlyDebtVnd: null }
       : { primaryGoal: 'SAVE_INVEST', memoryEnabled: false, proactiveAlertsEnabled: false, existingDebtPaymentVnd: null, otherMonthlyDebtVnd: null })
-    const customized = await spotlight.forViewer(owner)
+    const customized = await spotlight.forViewer(owner, fullConsent)
     expect(customized.items.find(item => item.id === id(1))?.score).toBe(60)
     expect(customized).toMatchObject({ mode: 'PERSONALIZED', personalSummary: expect.stringContaining('tiết kiệm') })
     expect(JSON.stringify(customized)).not.toContain('Nguyễn Văn Riêng')
     expect(portfolio.getLoans).toHaveBeenCalledWith(owner.userId)
     expect(db.userMemory.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { userId: owner.userId } }))
-    expect(await spotlight.forViewer(owner)).toEqual(customized)
-    const other = await spotlight.forViewer(otherOwner)
+    expect(await spotlight.forViewer(owner, fullConsent)).toEqual(customized)
+    const other = await spotlight.forViewer(otherOwner, fullConsent)
     expect(other.items.find(item => item.id === id(1))?.score).toBe(45)
     db.financialProfile.findUnique.mockResolvedValue({ primaryGoal: 'SAVE_INVEST', memoryEnabled: false, proactiveAlertsEnabled: false })
-    const afterOptOut = await spotlight.forViewer(owner)
+    const afterOptOut = await spotlight.forViewer(owner, fullConsent)
     expect(afterOptOut.items.find(item => item.id === id(1))?.score).toBe(45)
     expect(cache.setJson.mock.calls.filter((call) => call[2] === 120)).toHaveLength(3)
     expect([...records.keys()].join(' ')).not.toContain('Nguyễn Văn Riêng')
@@ -132,7 +165,7 @@ describe('Radar Spotlight', () => {
 
   it('uses the public digest for a new user without saved signals', async () => {
     const { spotlight } = fixture()
-    expect(await spotlight.forViewer(owner)).toEqual(await spotlight.publicDigest())
+    expect(await spotlight.forViewer(owner, fullConsent)).toEqual(await spotlight.publicDigest())
   })
 
   it('keeps opposing rate movements distinct and finds fraud outside the finance query limit', async () => {
@@ -195,19 +228,19 @@ describe('Radar Spotlight', () => {
     db.userMemory.findMany.mockResolvedValue([{ factKey: 'PREFERENCE:rate', summaryText: 'Ưu tiên lãi suất cố định' }])
     db.financialProfile.findUnique.mockResolvedValue({ memoryEnabled: true, proactiveAlertsEnabled: false,
       primaryGoal: null, existingDebtPaymentVnd: null, otherMonthlyDebtVnd: { toFixed: () => '1250000' } })
-    const result = await spotlight.forViewer(owner)
+    const result = await spotlight.forViewer(owner, fullConsent)
     expect(result.items.map(item => item.score)).toEqual([60, 37])
     expect(result.personalSummary).toContain('1.250.000 ₫')
     expect(JSON.stringify(result)).not.toContain('Ưu tiên lãi suất cố định')
     db.financialProfile.findUnique.mockResolvedValue({ memoryEnabled: false, proactiveAlertsEnabled: false })
-    expect((await spotlight.forViewer(owner)).items.map(item => item.score)).toEqual([45, 37])
+    expect((await spotlight.forViewer(owner, fullConsent)).items.map(item => item.score)).toEqual([45, 37])
   })
 
   it('refreshes the public digest within fifteen minutes of reading its sources', async () => {
     const { spotlight, db } = fixture()
     db.financialProfile.findUnique.mockResolvedValue({ memoryEnabled: false, proactiveAlertsEnabled: false, primaryGoal: 'BORROW_SAFE' })
     db.marketArticle.findMany.mockResolvedValue([article(1, 'Ngân hàng điều chỉnh lãi suất', 1, 'INTEREST_RATE')])
-    await spotlight.forViewer(owner)
+    await spotlight.forViewer(owner, fullConsent)
     vi.setSystemTime(+now + 14 * 60_000)
     expect((await spotlight.publicDigest()).items[0]?.id).toBe(id(1))
     db.marketArticle.findMany.mockResolvedValue([article(2, 'Lạm phát thay đổi trong tháng', 1, 'INFLATION')])
@@ -223,8 +256,8 @@ describe('Radar Spotlight', () => {
       existingDebtPaymentVnd: null, otherMonthlyDebtVnd: null,
     })
     db.userMemory.findMany.mockResolvedValue([{ factKey: 'PREFERENCE:bank', summaryText: 'Theo dõi VPBank' }])
-    const first = await spotlight.forViewer(owner)
-    const second = await spotlight.forViewer(owner)
+    const first = await spotlight.forViewer(owner, fullConsent)
+    const second = await spotlight.forViewer(owner, fullConsent)
     expect(second).toEqual(first)
     expect(alerts.list).toHaveBeenCalledTimes(1)
     expect(alerts.list).toHaveBeenCalledWith(owner, expect.objectContaining({

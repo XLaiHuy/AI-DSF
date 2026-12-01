@@ -30,7 +30,11 @@ const unsaved = () => false
 const dateTimeFormat = new Intl.DateTimeFormat('vi-VN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Ho_Chi_Minh' })
 const categoryLabels: Record<string, string> = { INTEREST_RATE: 'Lãi suất', BANKING: 'Ngân hàng', MARKET: 'Thị trường', POLICY: 'Chính sách', INFLATION: 'Lạm phát', FINANCIAL_FRAUD: 'Lừa đảo tài chính' }
 const categoryLabel = (value: string) => categoryLabels[value] ?? value.replaceAll('_', ' ')
-const threatCategoryLabels: Record<string, string> = { PHISHING: 'Lừa đảo qua đường dẫn hoặc tin nhắn', IMPERSONATION: 'Mạo danh', FAKE_LOAN: 'Vay giả mạo', INVESTMENT_SCAM: 'Đầu tư giả mạo' }
+const threatCategoryLabels: Record<string, string> = {
+  PHISHING: 'Lừa đảo qua đường dẫn hoặc tin nhắn', IMPERSONATION: 'Mạo danh', FAKE_LOAN: 'Vay giả mạo',
+  INVESTMENT_SCAM: 'Đầu tư giả mạo', LOAN_SHARK: 'Tín dụng đen', MALWARE: 'Phần mềm độc hại',
+  CRYPTO_SCAM: 'Lừa đảo tiền mã hóa', RECOVERY_SCAM: 'Lừa đảo thu hồi tiền',
+}
 const threatCategoryLabel = (value: string) => threatCategoryLabels[value] ?? value.replaceAll('_', ' ').toLocaleLowerCase('vi-VN')
 const indicatorLabels: Record<string, string> = { KEYWORD: 'Cụm từ', DOMAIN: 'Tên miền', PHONE: 'Số điện thoại', BANK_ACCOUNT: 'Tài khoản nhận tiền', QR_PATTERN: 'Mẫu QR' }
 const isHashedIndicator = (value: string) => /^sha256:[a-f0-9]{64}$/i.test(value)
@@ -65,7 +69,8 @@ export default function RadarArticlePage() {
     queryFn: ({ signal }) => apiClient.get('/profile/loans', { schema: UserLoanAccountsSchema, signal, cache: 'no-store' }),
   })
   const modeLoading = Boolean(userId && (profile.isPending || (loans.fetchStatus === 'fetching' && loans.isPending)))
-  const canPersonalize = Boolean(userId && (profile.data?.profile || loans.data?.loans.length))
+  const canPersonalize = Boolean(userId && (profile.data?.profile?.primaryGoal || loans.data?.loans.length))
+  const primaryMode = canPersonalize ? 'PERSONALIZED' : 'GENERAL'
   const key = `${id}:${userId ?? 'guest'}`
   const scopedState = analysisState.key === key ? analysisState : null
   const analysis = scopedState?.activeMode ? scopedState.results[scopedState.activeMode] ?? null : null
@@ -201,11 +206,12 @@ export default function RadarArticlePage() {
       <div className="analysis-actions">
         <Button
           variant={displayedMode === 'GENERAL' && canPersonalize ? 'outline' : undefined}
-          aria-pressed={canPersonalize ? displayedMode === 'PERSONALIZED' : displayedMode === 'GENERAL'}
-          onClick={() => void analyze(canPersonalize ? 'PERSONALIZED' : 'GENERAL')}
+          aria-pressed={displayedMode === primaryMode}
+          onClick={() => void analyze(primaryMode)}
           disabled={analyzing || modeLoading || session.isPending}
         >
-          <Sparkles size={15} aria-hidden="true"/> {analyzingMode === (canPersonalize ? 'PERSONALIZED' : 'GENERAL') ? 'Đang phân tích…' : 'Phân tích tác động với tôi'}
+          <Sparkles size={15} aria-hidden="true"/> {analyzingMode === primaryMode ? 'Đang phân tích…'
+            : canPersonalize ? 'Phân tích tác động với tôi' : 'Phân tích tác động tổng quát'}
         </Button>
         {canPersonalize && <Button
           variant={displayedMode === 'GENERAL' ? 'secondary' : 'ghost'}
@@ -214,7 +220,7 @@ export default function RadarArticlePage() {
           disabled={analyzing}
         >{analyzingMode === 'GENERAL' ? 'Đang phân tích bản tổng quát…' : 'Xem bản tổng quát'}</Button>}
       </div>
-      {!canPersonalize && !modeLoading && <p className="detail-muted"><Link className="underline" href="/profile">Thêm khoản vay hoặc mục tiêu trong hồ sơ</Link> để xem tác động riêng.</p>}
+      {!canPersonalize && !modeLoading && <p className="detail-muted"><Link className="underline" href="/profile">Thêm khoản vay hoặc mục tiêu trong hồ sơ để xem tác động riêng</Link>.</p>}
       {displayedMode && <p className="detail-muted text-xs font-medium">{displayedMode === 'PERSONALIZED' ? 'Đang xem: Bản cá nhân hóa theo hồ sơ' : 'Đang xem: Bản tổng quát'}</p>}
       {analysisError && <p role="alert" className="detail-error">{analysisError}</p>}
       {unavailableMode && <p role="status" className="detail-muted">{unavailableMode === 'GENERAL' ? 'AI hiện chưa khả dụng cho bản tổng quát; không tạo nhận định thay thế.' : 'AI hiện chưa khả dụng; không tạo nhận định thay thế.'}</p>}

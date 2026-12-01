@@ -48,6 +48,8 @@ test('the seeded judge can open both audits, read the portfolio and import the a
 
 test('dropping memory refreshes the Home digest during client-side navigation', async ({ page }) => {
   let enabled = true
+  await page.addInitScript(ownerId => localStorage.setItem('fincopilot.radar.interests',
+    JSON.stringify({ ownerId, enabled: true, includeMemory: true })), userId)
   await page.route('**/api/v1/auth/session', route => route.fulfill({ json: {
     kind: 'user', user: { id: userId, email: 'memory@example.test', displayName: 'Hồ sơ thử', authProvider: 'EMAIL', role: 'USER' },
     oauthProviders: { google: false },
@@ -57,11 +59,14 @@ test('dropping memory refreshes the Home digest during client-side navigation', 
     enabled = route.request().postDataJSON().enabled
     return route.fulfill({ json: { enabled } })
   })
-  await page.route('**/api/v1/radar/spotlight', route => route.fulfill({ json: {
-    mode: enabled ? 'PERSONALIZED' : 'HOT_TREND', generatedAt: '2026-11-30T03:00:00Z',
-    lead: enabled ? 'Tin ưu tiên theo trí nhớ.' : 'Tin công khai trong ngày.',
-    personalSummary: enabled ? 'Trả nợ mỗi tháng 612.000 ₫' : null, synthesis: [], items: [],
-  } }))
+  await page.route('**/api/v1/radar/spotlight**', route => {
+    const consented = new URL(route.request().url()).searchParams.has('includeMemory') && enabled
+    return route.fulfill({ json: {
+      mode: consented ? 'PERSONALIZED' : 'HOT_TREND', generatedAt: '2026-11-30T03:00:00Z',
+      lead: consented ? 'Tin ưu tiên theo trí nhớ.' : 'Tin công khai trong ngày.',
+      personalSummary: consented ? 'Trả nợ mỗi tháng 612.000 ₫' : null, synthesis: [], items: [],
+    } })
+  })
   await page.goto('/')
   const digest = page.getByRole('complementary', { name: 'FinCopilot tổng hợp hôm nay' })
   await expect(digest.getByText('Tin ưu tiên theo trí nhớ.')).toBeVisible()
@@ -77,6 +82,8 @@ test('dropping memory refreshes the Home digest during client-side navigation', 
 })
 
 test('shows the loan portfolio and personal summary at 320px, 360px and 1280px', async ({ page }) => {
+  await page.addInitScript(ownerId => localStorage.setItem('fincopilot.radar.interests',
+    JSON.stringify({ ownerId, enabled: true, includeLoans: true })), userId)
   await page.route('**/api/v1/auth/session', route => route.fulfill({ json: {
     kind: 'user', user: { id: userId, email: 'portfolio@example.test', displayName: 'Hồ sơ thử', authProvider: 'EMAIL', role: 'USER' },
     oauthProviders: { google: false },
@@ -92,10 +99,13 @@ test('shows the loan portfolio and personal summary at 320px, 360px and 1280px',
       key: 'promo:' + loanId + ':2026-11-28', kind: 'PROMO_ENDING', summary: 'Vay mua nhà sắp hết ưu đãi.', monthlyDeltaVnd: '200000',
     }],
   } }))
-  await page.route('**/api/v1/radar/spotlight', route => route.fulfill({ json: {
-    mode: 'PERSONALIZED', generatedAt: '2026-11-30T03:00:00Z', lead: 'Tin tài chính đáng chú ý.',
-    synthesis: [], items: [], personalSummary: 'Trả nợ mỗi tháng 612.000 ₫ · Khoản trả có thể đổi 200.000 ₫/tháng',
-  } }))
+  await page.route('**/api/v1/radar/spotlight**', route => {
+    const consented = new URL(route.request().url()).searchParams.has('includeLoans')
+    return route.fulfill({ json: {
+      mode: consented ? 'PERSONALIZED' : 'HOT_TREND', generatedAt: '2026-11-30T03:00:00Z', lead: 'Tin tài chính đáng chú ý.',
+      synthesis: [], items: [], personalSummary: consented ? 'Trả nợ mỗi tháng 612.000 ₫ · Khoản trả có thể đổi 200.000 ₫/tháng' : null,
+    } })
+  })
   for (const width of [320, 360, 1280]) {
     await page.setViewportSize({ width, height: 844 })
     await page.goto('/profile')

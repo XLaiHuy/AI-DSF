@@ -53,7 +53,7 @@ export function LoanAprDtiChart({ offers, dtiPct, selectedOffer, manual = false 
           <Tooltip cursor={{ fill: 'var(--muted)', opacity: .6 }} content={({ active, label }) => {
             const point = points.find(item => item.label === label)
             if (!active || !point) return null
-            return <div className="max-w-52 break-words rounded-md border p-2" style={chartTooltip}>
+            return <div className="max-w-52 [overflow-wrap:anywhere] rounded-md border p-2" style={chartTooltip}>
               <p className="mb-1 font-semibold">{point.name || point.label}</p>
               {point.originalNominal != null && <p>{series[0].label} · {formatRate(point.originalNominal)}</p>}
               {point.isActual365 ? <p>Lãi quy đổi Actual/365 · {formatRate(point.ear)}</p> : <>
@@ -70,8 +70,8 @@ export function LoanAprDtiChart({ offers, dtiPct, selectedOffer, manual = false 
         </BarChart>
       </FinancialChartFrame>
       <ul className="grid gap-1 border-t border-border pt-2 text-sm leading-6 text-muted-foreground">
-        {points.map(({ label, name, originalNominal, originalApr, ear, difference, isActual365 }) => <li key={label} className="flex flex-wrap items-baseline gap-x-2 gap-y-1 break-words">
-          <span><strong className="text-foreground">{label}</strong>{name && name !== label && <> · {name}</>}</span>
+        {points.map(({ label, name, originalNominal, originalApr, ear, difference, isActual365 }) => <li key={label} className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+          <span className="min-w-0 [overflow-wrap:anywhere]"><strong className="text-foreground">{label}</strong>{name && name !== label && <> · {name}</>}</span>
           <span className="tabular-nums">
             {isActual365 ? <>Lãi quy đổi Actual/365 {formatRate(ear)}</> : <>
               {originalNominal != null && <>{manual ? 'Lãi nhập' : 'Lãi công bố'} {formatRate(originalNominal)} · </>}
@@ -89,7 +89,7 @@ export function LoanAprDtiChart({ offers, dtiPct, selectedOffer, manual = false 
         hoặc đổi sang Lãi phẳng để thấy chênh lệch phí.
       </p>}
     </ChartCard>
-    <ChartCard title="Tỷ lệ trả nợ (DTI)" className="min-w-0" unit="% thu nhập" subtitle={selectedOffer} legend={thresholds}>
+    <ChartCard title="Tỷ lệ trả nợ (DTI)" className="min-w-0 [overflow-wrap:anywhere]" unit="% thu nhập" subtitle={selectedOffer} legend={thresholds}>
       <FinancialChartFrame height={95}>
         <BarChart data={[{ label: 'DTI', value: dti }]} layout="vertical" accessibilityLayer
           margin={{ top: 10, right: 24, left: 8, bottom: 1 }}>

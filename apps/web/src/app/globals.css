@@ -93,7 +93,7 @@
   --secondary: #141619;
   --secondary-foreground: #f3f2ee;
   --muted: #202226;
-  --muted-foreground: #a1a1aa;
+  --muted-foreground: #aaaab2;
   --accent: #342722;
   --accent-foreground: #f5aa97;
   --destructive: #f1948e;
@@ -1307,13 +1307,70 @@ body {
 }
 
 @media print {
+  :root, :root[data-theme="dark"] {
+    color-scheme: light;
+    --background: #ffffff;
+    --foreground: #111111;
+    --card: #ffffff;
+    --card-foreground: #111111;
+    --popover: #ffffff;
+    --popover-foreground: #111111;
+    --primary: #8e392b;
+    --primary-foreground: #ffffff;
+    --sidebar: #f5f5f4;
+    --secondary: #f5f5f4;
+    --secondary-foreground: #111111;
+    --muted: #f5f5f4;
+    --muted-foreground: #44403c;
+    --accent: #f7e8e0;
+    --accent-foreground: #8e392b;
+    --destructive: #b42318;
+    --destructive-foreground: #ffffff;
+    --border: #d6d3d1;
+    --input: #d6d3d1;
+    --ring: #8e392b;
+    --verdict-safe: #12704a;
+    --verdict-safe-bg: #e7f6ee;
+    --verdict-safe-border: #b6e2cc;
+    --verdict-warning: #a15c07;
+    --verdict-warning-bg: #fef6e4;
+    --verdict-warning-border: #f5d694;
+    --verdict-danger: #b42318;
+    --verdict-danger-bg: #fef0ef;
+    --verdict-danger-border: #f7c3be;
+    --ai-ink: #3d4d9e;
+    --ai-gradient: linear-gradient(105deg, #315dd2, #6552be 48%, #7d49ab);
+    --chart-principal: #2b4c7e;
+    --chart-positive: #1d6f5a;
+    --chart-risk: #8e392b;
+    --chart-interest: #c57b2a;
+    --chart-interest-ink: #8a501c;
+    --chart-neutral: #706b66;
+    --chart-grid: rgba(28, 25, 23, .07);
+    --chart-tip-bg: #1c1917;
+    --chart-tip-ink: #faf9f6;
+  }
+
+  html:has(.desk-shell), body:has(.desk-shell),
+  .desk-shell, .desk-workspace-content, .desk-route-content {
+    display: block !important;
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    overflow: visible !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+    color: #111111 !important;
+  }
+
   body:has(> .incident-print) > :not(.incident-print) { display: none !important; }
   body > .incident-print {
     display: block;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
     font: 11pt/1.5 system-ui, sans-serif;
-    color: #111;
+    background: #ffffff;
+    color: #111111;
   }
 
   html:has(.forensic-report),
@@ -1337,6 +1394,7 @@ body {
 
   body:has(.forensic-report) :has(.forensic-report) > :not(.forensic-report, :has(.forensic-report)),
   .topbar, .app-nav, .print-hidden,
+  .desk-nav, .desk-topbar, .desk-sidebar, .desk-bottom-nav, .desk-backdrop, .forensic-safety-rail,
   .forensic-report button, .forensic-report [popover] {
     display: none !important;
   }
@@ -1360,8 +1418,17 @@ body {
   }
 
   .forensic-report {
+    max-inline-size: 186mm;
+    margin-inline: auto;
     color: #111;
     font-size: 10pt;
+  }
+
+  /* Recharts measures an outer container and gives its inner wrapper zero width. */
+  .forensic-report .recharts-responsive-container > div,
+  .forensic-report .recharts-wrapper,
+  .forensic-report .recharts-wrapper > svg.recharts-surface {
+    width: 100% !important;
   }
 
   .forensic-report > * { margin-block: 0 2mm; }
@@ -1507,10 +1574,6 @@ body:has(.desk-shell) {margin:0;background:var(--background);isolation:isolate}
   from { transform: translate3d(0, 0, 0) scale(1); }
   to { transform: translate3d(-7vw, 9vh, 0) scale(1.06); }
 }
-@media print {
-  .desk-backdrop { display: none !important; }
-}
-
 @media screen and (min-width:901px) {
   html:has(.desk-shell),
   body:has(.desk-shell) {
@@ -1558,11 +1621,6 @@ body:has(.desk-shell) {margin:0;background:var(--background);isolation:isolate}
     padding-bottom:var(--desk-bottom-nav-height);
   }
 }
-@media print {
-  .desk-shell {--desk-bottom-nav-height:0px}
-  .desk-bottom-nav {display:none}
-}
-
 .forensic-workspace{
   position:relative;display:flex;flex-direction:column;isolation:isolate;gap:8px;
   min-height:0;max-width:1140px;margin-inline:auto;padding:16px clamp(12px,2.3vw,30px) 12px;
@@ -1677,7 +1735,7 @@ body:has(.desk-shell) {margin:0;background:var(--background);isolation:isolate}
 @media(max-width:450px){
   .forensic-workspace[data-welcome="true"] .forensic-composer{padding:8px}
   .forensic-composer{grid-template-columns:minmax(0,1fr)}
-  .forensic-composer-shortcuts{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;white-space:nowrap}
+  .forensic-composer-shortcuts{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;white-space:nowrap;mask-image:linear-gradient(to right,#000 0,#000 calc(100% - 20px),transparent 100%);padding-inline-end:18px}
   .forensic-composer .forensic-composer-tool{flex:none;min-height:44px;padding-inline:8px;font-size:12px}
   .forensic-composer .forensic-composer-tool:focus-visible{outline-offset:-2px}
 }
@@ -1790,6 +1848,16 @@ body:has(.desk-shell) {margin:0;background:var(--background);isolation:isolate}
 .survey-stress{display:flex;align-items:center;gap:8px;min-height:38px;font-size:13px;font-weight:600;cursor:pointer}
 .survey-stress input{accent-color:var(--primary);width:16px;height:16px;flex:none}
 .survey-result-kpis{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.survey-loan-offer-heading{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,max-content);align-items:start;gap:12px}
+.survey-loan-offer-payment{text-align:end}
+.survey-loan-offer-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:start;gap:8px}
+.survey-loan-offer-metrics > span{min-width:0;overflow-wrap:anywhere}
+.survey-loan-offer-metrics strong{display:block}
+@media(max-width:419px){
+  .survey-loan-offer-heading{grid-template-columns:minmax(0,1fr);gap:6px}
+  .survey-loan-offer-payment{text-align:start}
+  .survey-loan-offer-metrics{gap:5px;font-size:.75rem}
+}
 .survey-result-kpis > div{min-width:0;border:1px solid var(--border);border-radius:12px;padding:14px;background:var(--card)}
 .survey-result-kpis dt,.survey-result-kpis p{font-size:12px;color:var(--muted-foreground)}
 .survey-result-kpis dd{margin:.35rem 0;font:600 clamp(1rem,2vw,1.6rem)/1.25 var(--font-mono),monospace;overflow-wrap:anywhere}

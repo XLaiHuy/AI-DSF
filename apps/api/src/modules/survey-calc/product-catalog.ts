@@ -128,7 +128,15 @@ export async function syncProductCatalog(prisma: PrismaService) {
   const endpoints = [...new Set(sources.filter(({ isTrustedForRates }) => isTrustedForRates).map(({ endpointUrl }) => endpointUrl))]
   const checks = await Promise.all(endpoints.map(checkSource))
 
-  const result = await prisma.$transaction(async (tx) => {
+  const result = await applyProductSnapshot(prisma, products)
+  return AdminProductSyncResultSchema.parse({
+    ...result, sourcesChecked: endpoints.length, sourcesReachable: checks.filter(Boolean).length,
+    syncedAt: new Date().toISOString(),
+  })
+}
+
+export async function applyProductSnapshot(prisma: Pick<PrismaService, '$transaction'>, products: Awaited<ReturnType<typeof readProductSnapshot>>) {
+  return prisma.$transaction(async (tx) => {
     let productsUpserted = 0
     let productsActivated = 0
     await tx.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(hashtextextended('finance-product-catalog-sync', 0))`
@@ -184,8 +192,4 @@ export async function syncProductCatalog(prisma: PrismaService) {
     return { productsUpserted, productsActivated }
   }, { timeout: 15000 })
 
-  return AdminProductSyncResultSchema.parse({
-    ...result, sourcesChecked: endpoints.length, sourcesReachable: checks.filter(Boolean).length,
-    syncedAt: new Date().toISOString(),
-  })
 }

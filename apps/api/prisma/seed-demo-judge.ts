@@ -85,9 +85,18 @@ async function seedDemoAudits(tx: Prisma.TransactionClient, profileId: string) {
 }
 
 export async function seedDemoJudge(prisma: PrismaClient) {
+  if (process.env.NODE_ENV === 'production'
+    ? process.env.SEED_DEMO_JUDGE !== 'true'
+    : process.env.SEED_DEMO_JUDGE === 'false') return
+
+  const defaultPassword = 'Demo@FinCopilot2026!'
+  const configuredPassword = process.env.DEMO_JUDGE_PASSWORD
+  if (process.env.NODE_ENV === 'production' && (!configuredPassword?.trim() || configuredPassword === defaultPassword)) {
+    throw new Error('Set a custom DEMO_JUDGE_PASSWORD before enabling SEED_DEMO_JUDGE in production.')
+  }
   const { email, password } = AuthLoginSchema.parse({
     email: (process.env.DEMO_JUDGE_EMAIL ?? 'demo@fincopilot.vn').trim().toLowerCase(),
-    password: process.env.DEMO_JUDGE_PASSWORD ?? 'Demo@FinCopilot2026!',
+    password: configuredPassword ?? defaultPassword,
   })
   await prisma.$transaction(async tx => {
     const select = { id: true, role: true, authProvider: true, passwordHash: true } as const

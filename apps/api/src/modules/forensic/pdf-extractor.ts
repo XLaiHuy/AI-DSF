@@ -20,7 +20,8 @@ function invalidPdf() {
   })
 }
 
-export async function extractPdf(input: Buffer | readonly Buffer[], maxPages: number, rasterBudget = maxPages, forceRaster = false) {
+export async function extractPdf(input: Buffer | readonly Buffer[], maxPages: number, rasterBudget = maxPages, forceRaster = false, signal?: AbortSignal) {
+  signal?.throwIfAborted()
   const buffers = Buffer.isBuffer(input) ? [input] : input
   if (!buffers.length) return { text: '', documentsText: [], images: [] }
   const { extractText, getDocumentProxy, renderPageAsImage } = await import('unpdf')
@@ -31,10 +32,12 @@ export async function extractPdf(input: Buffer | readonly Buffer[], maxPages: nu
     const text: string[] = []
     const pages: { text: string; documentIndex: number; pageNumber: number }[] = []
     for (const buffer of buffers) {
+      signal?.throwIfAborted()
       const bytes = Uint8Array.from(buffer)
       sources.push(bytes)
       const doc = await getDocumentProxy(bytes, { stopAtErrors: true, maxImageSize: 25_000_000, enableXfa: false, verbosity: 0 })
       const documentIndex = documents.push(doc) - 1
+      signal?.throwIfAborted()
       if (doc.numPages > maxPages) throw new BadRequestException({
         errorCode: 'ERR_PDF_PAGE_LIMIT', message: 'Mỗi tệp PDF phải có tối đa ' + maxPages + ' trang.',
       })
@@ -43,9 +46,11 @@ export async function extractPdf(input: Buffer | readonly Buffer[], maxPages: nu
       extracted.text.forEach((pageText, index) => pages.push({ text: pageText, documentIndex, pageNumber: index + 1 }))
     }
     for (const number of selectPdfRasterPages(pages.map(page => page.text), rasterBudget, forceRaster)) {
+      signal?.throwIfAborted()
       const { documentIndex, pageNumber } = pages[number - 1]
       const doc = documents[documentIndex]
       const page = await doc.getPage(pageNumber)
+      signal?.throwIfAborted()
       const { width, height } = page.getViewport({ scale: 1 })
       const scale = Math.min(2, 1800 / Math.max(width, height))
       const raster = await renderPageAsImage(doc, pageNumber, { scale, canvasImport: () => import('@napi-rs/canvas') })
@@ -60,8 +65,9 @@ export async function extractPdf(input: Buffer | readonly Buffer[], maxPages: nu
     const cleanup = await Promise.allSettled(documents.map(doc => doc.loadingTask.destroy()))
     // PDF.js can transfer and detach its input view.
     for (const bytes of sources) if (bytes.byteLength > 0) bytes.fill(0)
-    if (cleanup.some(result => result.status === 'rejected')) {
+    if (signal?.aborted || cleanup.some(result => result.status === 'rejected')) {
       for (const image of images) image.fill(0)
+      signal?.throwIfAborted()
       throw invalidPdf()
     }
   }

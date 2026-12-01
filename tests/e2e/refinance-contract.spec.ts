@@ -18,7 +18,7 @@ for (const width of [1280, 390, 360, 320]) {
     page.on('pageerror', error => errors.push(error.message))
     page.on('console', message => { if (message.type() === 'error') errors.push(message.text()) })
     const audit = await context.request.post('/api/v1/forensic/audit', {
-      data: { rawText: 'Khoản vay 50 000 000 đồng. Kỳ hạn 24 tháng. Lãi phẳng 3%/tháng. Phí hồ sơ 1 000 000 đồng.' },
+      data: { rawText: 'Khoản vay 50 000 000 đồng. Kỳ hạn 24 tháng. Lãi phẳng 3%/tháng. Phí hồ sơ 1 000 000 đồng. Phí tất toán trước hạn 0% dư nợ gốc.' },
     })
     expect(audit.ok()).toBe(true)
     const { auditId, mathBreakdown } = await audit.json()
@@ -75,4 +75,29 @@ test('Khoản vay có đổi lãi yêu cầu nhập lãi hiện tại và thời
   await expect(page.getByLabel('Lãi suất hiện tại (%/năm)')).toHaveValue('')
   await expect(page.getByText(/hợp đồng ghi.*24%/i)).toBeVisible()
   await expect(page.getByText(/mức phí.*đang áp dụng/i)).toHaveCount(0)
+})
+
+test('FIN-02 requires an explicit fee before comparing an imported contract', async ({ page }) => {
+  const auditId = '33333333-3333-4333-8333-333333333333'
+  await page.route(`**/survey/refinance/from-audit/${auditId}`, route => route.fulfill({ json: {
+    sourceAuditId: auditId, claimedEntityName: null, referenceAprPct: null, rateIsEstimate: false,
+    remainingPrincipalVnd: '12000000', remainingTermMonths: 12, currentAnnualRatePct: '20',
+    currentCalcMethod: 'REDUCING_BALANCE', productCategory: 'UNSECURED_LOAN', missingFields: ['earlySettlementFeePct'],
+  } }))
+  const requests: unknown[] = []
+  await page.route('**/api/v1/survey/refinance', route => {
+    requests.push(route.request().postDataJSON())
+    return route.fulfill({ status: 400, json: { message: 'Dừng ở yêu cầu kiểm thử.' } })
+  })
+  await page.goto('/survey?mode=refinance&auditId=' + auditId)
+  await expect(page.getByText(/Hợp đồng chưa nêu phí tất toán trước hạn/)).toBeVisible()
+  const fee = page.getByLabel('Phí tất toán (% dư nợ)')
+  await expect(fee).toHaveValue('')
+  const compare = page.getByRole('button', { name: 'So sánh khoản vay', exact: true })
+  await compare.click()
+  await expect(page.getByRole('alert').filter({ hasText: 'Nhập phí tất toán trước hạn' })).toBeVisible()
+  expect(requests).toHaveLength(0)
+  await fee.fill('0')
+  await compare.click()
+  await expect.poll(() => requests).toEqual([expect.objectContaining({ sourceAuditId: auditId, earlySettlementFeePct: '0' })])
 })

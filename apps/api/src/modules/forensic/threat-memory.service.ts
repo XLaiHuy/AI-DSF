@@ -90,10 +90,11 @@ export class ThreatMemoryService {
   constructor(private readonly prisma: PrismaService, private readonly config: ConfigService,
     @Optional() private readonly ai?: AiGatewayService) {}
 
-  async computeEmbedding(text: string, aliases?: Awaited<ReturnType<ThreatMemoryService['get']>>['aliases'], model?: string) {
+  async computeEmbedding(text: string, aliases?: Awaited<ReturnType<ThreatMemoryService['get']>>['aliases'], model?: string, signal?: AbortSignal) {
     if (!this.ai) return null
     const activeAliases = aliases ?? (await this.get()).aliases
-    return this.ai.embedTextWithModel(expandTeencode(maskForensicText(text), activeAliases).normalized, model)
+    signal?.throwIfAborted()
+    return this.ai.embedTextWithModel(expandTeencode(maskForensicText(text), activeAliases).normalized, model, signal)
   }
 
   fingerprint(type: string, value: string) {
@@ -198,18 +199,21 @@ export class ThreatMemoryService {
     return cached && cached.expiresAt > Date.now() ? cached.data.aliases : []
   }
 
-  async retrieve(text: string, iocs: readonly ThreatIoc[], options?: { shouldEmbed?: boolean; queryEmbeddings?: ReadonlyMap<string, number[]> }) {
+  async retrieve(text: string, iocs: readonly ThreatIoc[], options?: { shouldEmbed?: boolean; queryEmbeddings?: ReadonlyMap<string, number[]>; signal?: AbortSignal }) {
+    options?.signal?.throwIfAborted()
     const snapshot = await this.get()
+    options?.signal?.throwIfAborted()
     const { normalized, glossary, expandedCount } = expandTeencode(text, snapshot.aliases)
     const tokens = features(normalized)
     const models = new Set([...snapshot.tactics.rows, ...snapshot.examples.rows].flatMap(({ embedding }) => embedding ? [embedding.model] : []))
     const queries = new Map(options?.queryEmbeddings)
     if (options?.shouldEmbed && !options.queryEmbeddings) {
       await Promise.all([...models].map(async (model) => {
-        const result = await this.computeEmbedding(text, snapshot.aliases, model)
+        const result = await this.computeEmbedding(text, snapshot.aliases, model, options.signal)
         if (result) queries.set(result.model, result.vector)
       }))
     }
+    options?.signal?.throwIfAborted()
     const tactics = bestMatches(tokens, snapshot.tactics, queries).slice(0, 3)
     const rankedExamples = bestMatches(tokens, snapshot.examples, queries)
     const scam = rankedExamples.filter(({ value }) => value.feedbackType === 'CONFIRMED_SCAM').slice(0, 2)

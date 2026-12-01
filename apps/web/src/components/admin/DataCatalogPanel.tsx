@@ -116,7 +116,10 @@ export function DataCatalogPanel({ credentials }: { credentials: AdminCredential
           </Button></td>
         </tr>)}
       </CatalogTable>}
-      {crawl.data && <p role="status" className="text-sm text-muted-foreground">{crawl.data.newArticles} tin mới · {crawl.data.newProposals} đề xuất · {crawl.data.skippedDuplicates} mục trùng</p>}
+      {crawl.data && <p role="status" className="text-sm text-muted-foreground">
+        {crawl.data.newArticles} tin mới · {crawl.data.newProposals} đề xuất · {crawl.data.skippedDuplicates} mục trùng
+        {crawl.data.sourcesFailed ? ` · ${crawl.data.sourcesFailed}/${crawl.data.sourcesScanned} nguồn lỗi` : ''}
+      </p>}
       {crawl.isError && <p role="alert" className="text-sm text-destructive">{requestError(crawl.error, 'Không quét được nguồn.')}</p>}
     </section>
     <LoanRateProposalQueue credentials={credentials} />

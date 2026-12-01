@@ -59,8 +59,9 @@ describe('threat memory', () => {
     const embed = vi.fn(async (_text: string, selected?: string) => selected === model ? { vector: query, model } : null)
     const memory = new ThreatMemoryService(prisma, new ConfigService(), { embedTextWithModel: embed } as unknown as AiGatewayService)
     const wording = 'dvc cập nhật giấy tờ qua ứng dụng'
-    const result = await memory.retrieve(wording, [], { shouldEmbed: true })
-    expect(embed).toHaveBeenCalledWith('dich vu cong cap nhat giay to qua ung dung', model)
+    const { signal } = new AbortController()
+    const result = await memory.retrieve(wording, [], { shouldEmbed: true, signal })
+    expect(embed).toHaveBeenCalledWith('dich vu cong cap nhat giay to qua ung dung', model, signal)
     expect(result.tactics).toEqual([fused, lexical, semantic])
     expect(result.learningTrace).toMatchObject({
       retrievalMode: 'hybrid_rrf', expandedTeencodeCount: 1, matchedTacticsCount: 3, fewShotScamCount: 2, fewShotSafeCount: 2,

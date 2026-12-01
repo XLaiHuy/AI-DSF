@@ -110,6 +110,7 @@ test('giữ báo cáo, kết quả bốn tab và bản nháp khi chuyển phân 
   await page.getByLabel('Số tiền gốc còn nợ (VNĐ)').fill('60000000')
   await page.getByLabel('Kỳ hạn còn lại (tháng)').fill('24')
   await page.getByLabel('Lãi suất hiện tại (%/năm)').fill('19')
+  await page.getByLabel('Phí tất toán (% dư nợ)').fill('0')
   await calculate(page, 'So sánh khoản vay')
   await expect(page.getByRole('heading', { name: 'Đối chiếu với ngân hàng có giấy phép' })).toBeVisible()
   await page.getByLabel('Lãi suất hiện tại (%/năm)').fill('20')

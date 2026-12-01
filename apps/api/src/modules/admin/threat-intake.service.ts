@@ -11,6 +11,7 @@ import { normalizeVietnamese } from '../forensic/data/trusted-institutions'
 import { maskForensicText } from '../forensic/qr-evidence'
 import { attachThreatDraft } from '../forensic/threat-draft'
 import { ThreatMemoryService } from '../forensic/threat-memory.service'
+import { isSyndicationFeed } from '../radar/feed-source'
 import { articleBody, fetchPublicDocument, normalizeThreatIndicator, stripDocument } from './threat-safety'
 
 export const threatIntakeQueue = 'admin-threat-intake'
@@ -152,13 +153,15 @@ export class ThreatIntakeService extends WorkerHost implements OnModuleInit {
     const sources = await this.prisma.marketSource.findMany({
       where: { isActive: true, ...(sourceKey ? { sourceKey } : {}) }, orderBy: { sourceKey: 'asc' },
     })
-    const stats = { sourcesScanned: 0, newArticles: 0, newProposals: 0, newIocsAttached: 0, skippedDuplicates: 0 }
+    const stats = { sourcesScanned: 0, sourcesSucceeded: 0, sourcesFailed: 0, newArticles: 0, newProposals: 0, newIocsAttached: 0, skippedDuplicates: 0 }
     for (const source of sources) {
       stats.sourcesScanned += 1
       const attemptedAt = new Date()
       try {
         const feed = await fetchPublicDocument(source.endpointUrl)
-        const entries = readEntries(feed.text, feed.url, source.sourceType === 'WEB')
+        const isWeb = source.sourceType.toUpperCase() === 'WEB'
+        if (!isWeb && !isSyndicationFeed(feed.text)) throw new Error('Invalid syndication feed')
+        const entries = readEntries(feed.text, feed.url, isWeb)
         for (const entry of entries) {
           const titleAndDescription = `${entry.title}\n${entry.description}`
           const candidateArticle = fraudTerms.test(normalizeVietnamese(titleAndDescription))
@@ -229,11 +232,14 @@ export class ThreatIntakeService extends WorkerHost implements OnModuleInit {
         }
         await this.prisma.marketSource.update({ where: { id: source.id }, data: { lastFetchStatus: 'SUCCESS',
           lastAttemptAt: attemptedAt, lastSuccessAt: new Date(), updatedAt: new Date() } })
+        stats.sourcesSucceeded += 1
       } catch {
+        stats.sourcesFailed += 1
         await this.prisma.marketSource.update({ where: { id: source.id }, data: { lastFetchStatus: 'ERROR', lastAttemptAt: attemptedAt, updatedAt: new Date() } })
         this.log.warn(`Không đọc được nguồn ${source.sourceKey}`)
       }
     }
-    return stats
+    const status = stats.sourcesFailed === 0 ? 'SUCCESS' : stats.sourcesSucceeded === 0 ? 'ERROR' : 'PARTIAL'
+    return { ...stats, status } as const
   }
 }

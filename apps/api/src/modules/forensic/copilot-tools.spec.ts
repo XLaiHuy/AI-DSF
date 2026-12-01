@@ -433,6 +433,14 @@ describe('Verified Copilot tools', () => {
       breakEvenMonth: expect.any(Number), netSavingsVnd: expect.any(String) })
   })
 
+  it('asks for the early settlement fee before suggesting refinancing', async () => {
+    const { run } = setup()
+    const result = await run('Nên đảo nợ không? Dư nợ 100 triệu, còn 24 tháng, lãi suất hiện tại 18%/năm.')
+    expect(result.message).toContain('phí tất toán')
+    expect(result.richCard).toBeUndefined()
+    expect(result.toolTrace ?? []).toEqual([])
+  })
+
   it('reads verified Radar records and computes the Decimal median of advertised intervals', async () => {
     const { prisma, run, taxonomy, publishedAt } = setup()
     prisma.financialProduct.findMany.mockResolvedValue([

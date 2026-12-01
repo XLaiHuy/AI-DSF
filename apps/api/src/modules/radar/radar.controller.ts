@@ -43,8 +43,16 @@ export class RadarController {
   @Get('spotlight')
   @Header('Cache-Control', 'private, no-store')
   @UseGuards(GuestSessionGuard)
-  spotlight(@Req() request: FastifyRequest) {
-    return this.spotlightService.forViewer(request.session)
+  spotlight(@Req() request: FastifyRequest, @Query() query: {
+    personalize?: string; viewer?: string; includeProfileGoal?: string; includeLoans?: string; includeMemory?: string
+  }) {
+    return this.spotlightService.forViewer(request.session, {
+      enabled: query.personalize === '1' && (query.viewer === undefined ||
+        request.session.kind === 'user' && request.session.userId === query.viewer),
+      includeProfileGoal: query.includeProfileGoal === '1',
+      includeLoans: query.includeLoans === '1',
+      includeMemory: query.includeMemory === '1',
+    })
   }
 
   @Get('articles')

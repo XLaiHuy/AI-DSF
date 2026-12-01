@@ -223,15 +223,19 @@ export function simulateRefinanceBreakEven(input: RefinanceInput, options?: { ve
   const comparisonPoints = [{ month: 0, currentCumulativeVnd: '0', refinanceCumulativeVnd: money(switchCost) }]
   let currentPaid = new Decimal(0)
   let refinancePaid = switchCost
-  let breakEvenMonth: number | null = null
+  let breakEven: (typeof comparisonPoints)[number] | null = null
   for (let month = 1; month <= horizon; month += 1) {
     currentPaid = currentPaid.add(current.schedule[month - 1]?.paymentVnd ?? '0')
     refinancePaid = refinancePaid.add(next.schedule[month - 1]?.paymentVnd ?? '0')
-    const crosses = netSavings.gt(0) && breakEvenMonth === null && currentPaid.gte(refinancePaid)
-    if (crosses) breakEvenMonth = month
-    if (month % interval === 0 || month === horizon || crosses) {
-      comparisonPoints.push({ month, currentCumulativeVnd: money(currentPaid), refinanceCumulativeVnd: money(refinancePaid) })
-    }
+    const point = { month, currentCumulativeVnd: money(currentPaid), refinanceCumulativeVnd: money(refinancePaid) }
+    if (currentPaid.lt(refinancePaid)) breakEven = null
+    else if (netSavings.gt(0)) breakEven ??= point
+    if (month % interval === 0 || month === horizon) comparisonPoints.push(point)
+  }
+  const breakEvenMonth = breakEven?.month ?? null
+  if (breakEven && breakEvenMonth !== null) {
+    const index = comparisonPoints.findIndex(point => point.month >= breakEvenMonth)
+    if (comparisonPoints[index].month !== breakEvenMonth) comparisonPoints.splice(index, 0, breakEven)
   }
 
   const recommendation = netSavings.lte(0) ? 'KEEP_CURRENT' : netSavings.lt(principal.div(100)) ? 'MARGINAL' : 'WORTH_REFINANCING'
@@ -268,7 +272,8 @@ export type PortfolioLoan = {
 }
 
 const vietnamDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh', year: 'numeric', month: '2-digit', day: '2-digit' })
-const portfolioToday = () => vietnamDate.format(new Date())
+export const vietnamCalendarDate = (date = new Date()) => vietnamDate.format(date)
+const portfolioToday = vietnamCalendarDate
 
 export function schedulePortfolioLoan(loan: PortfolioLoan, rateShockPct: Decimal.Value = '0', asOf = portfolioToday()) {
   const shock = new Decimal(rateShockPct)
@@ -914,7 +919,7 @@ export function openFundScenarioBands(
     ...compoundDca(initialVnd, monthlyContributionVnd, termMonths, rate, sellFeePct, taxPct, options),
   })
   return {
-    conservative: calculate(Decimal.max(1, base.sub('3.5'))),
+    conservative: calculate(Decimal.min(base, Decimal.max(1, base.sub('3.5')))),
     base: calculate(base),
     optimistic: calculate(base.add('3.5')),
   }

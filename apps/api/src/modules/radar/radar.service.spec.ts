@@ -7,6 +7,7 @@ import type { Job } from 'bullmq'
 import type { PrismaService } from '../../common/prisma.service'
 import * as threatSafety from '../admin/threat-safety'
 import { fetchPublicImage } from '../admin/threat-safety'
+import * as threatDraft from '../forensic/threat-draft'
 import { cleanArticleSummary, extractArticleExcerpt, extractArticleMetaSummary, looksEnglishAnalysis, redactArticlePii } from './radar-article-insight'
 import { articleImageUrl, categoriesFor, dateOnly, extractOgImageUrl, parseFeed, RadarService } from './radar.service'
 
@@ -16,7 +17,7 @@ describe('Radar analysis reuse and ingestion limits', () => {
   const article = { id: 'article-1', title: 'Lãi suất điều chỉnh', summaryText: 'Ngân hàng công bố mức lãi mới.', publishedAt: new Date(), sources: [] }
   const stamp = (goal: string | null = null, hasBody = false) => createHash('sha256')
     .update(JSON.stringify(['v3', hasBody, article.title, article.summaryText, goal, null, null, null, null, null, []])).digest('hex')
-  const saved = { extractedFactsJson: ['Dữ kiện nguồn'], aiAssessmentJson: { text: 'Phân tích đã lưu', contextStamp: stamp() },
+  const saved = { extractedFactsJson: ['Dữ kiện nguồn'], aiAssessmentJson: { text: 'Phân tích đã lưu', contextStamp: stamp(), sourceRateVerified: true },
     suggestedRateDelta: '1.25', createdAt: new Date() }
   function analysisHarness() {
     const findFirst = vi.fn().mockResolvedValue(saved)
@@ -45,6 +46,54 @@ describe('Radar analysis reuse and ingestion limits', () => {
     expect(getActiveProfile).not.toHaveBeenCalled()
     expect(prisma.$transaction).not.toHaveBeenCalled()
     expect(create).not.toHaveBeenCalled()
+  })
+
+  it('does not expose a previously cached rate suggestion without supporting source evidence', async () => {
+    const { service, findFirst } = analysisHarness()
+    findFirst.mockResolvedValue({ ...saved, aiAssessmentJson: { text: 'Phân tích đã lưu', contextStamp: stamp() } })
+    await expect(service.analyzeArticle(article.id, session)).resolves.toMatchObject({ suggestedRateDelta: null })
+  })
+
+  it.each([
+    ['Thông báo lịch nghỉ lễ', 'Chi nhánh mở cửa lại ngày 5 tháng 1.', '0.5', null],
+    ['Ngân hàng công bố lãi suất mới', 'Xem thông báo trên trang ngân hàng.', '0.5', null],
+    ['Ngân hàng giữ nguyên lãi suất 5%', 'Xem thông báo trên trang ngân hàng.', '2', null],
+    ['Lãi suất tiền gửi từ 5% đến 6% tùy kỳ hạn', 'Xem biểu lãi theo kỳ hạn.', '1', null],
+    ['Ngân hàng không giảm lãi suất cho vay 0,5 điểm %', 'Áp dụng từ hôm nay.', '-0.5', null],
+    ['Ngân hàng hạ lãi suất cho vay 0,5 điểm %', 'Áp dụng biểu lãi mới từ hôm nay.', '0.5', null],
+    ['Ngân hàng hạ lãi suất cho vay 0,5 điểm %', 'Áp dụng biểu lãi mới từ hôm nay.', '-0.5', '-0.5'],
+    ['Ngân hàng giảm lãi suất từ 5% xuống 4,5%', 'Áp dụng biểu lãi mới từ hôm nay.', '-0.5', '-0.5'],
+  ])('grounds the suggested rate change for %s', async (title, summaryText, proposed, expected) => {
+    const { service, prisma, findFirst, create, generateStructured } = analysisHarness()
+    prisma.marketArticle.findUnique.mockResolvedValue({ ...article, title, summaryText })
+    findFirst.mockResolvedValue(null)
+    generateStructured.mockResolvedValue({
+      extractedFacts: [summaryText], aiAssessment: 'Đọc thông báo chính thức.', topics: [], isFraudAlert: false, suggestedRateDelta: proposed,
+    })
+    await service.analyzeArticle(article.id, session)
+    expect(create).toHaveBeenCalledWith({ data: expect.objectContaining({ suggestedRateDelta: expected }) })
+  })
+
+  it('classifies a securities scam draft by source evidence instead of phishing', async () => {
+    const { service, prisma, findFirst, generateStructured } = analysisHarness()
+    prisma.marketArticle.findUnique.mockResolvedValue({
+      ...article, title: 'Cảnh báo sàn chứng khoán quốc tế giả mạo',
+      summaryText: 'Đối tượng dụ nạn nhân đầu tư chứng khoán để chiếm đoạt tiền.',
+      sources: [{ sourceId: 'trusted', sourceUrl: 'https://publisher.example/story', source: { name: 'Nguồn báo', isTrustedForAlerts: true } }],
+    })
+    findFirst.mockResolvedValue(null)
+    generateStructured.mockResolvedValue({
+      extractedFacts: ['Cảnh báo sàn chứng khoán giả.'], aiAssessment: 'Đề nghị xác minh đơn vị đầu tư.',
+      isFraudAlert: true, indicators: [{ indicatorType: 'KEYWORD', indicatorText: 'sàn chứng khoán giả' }], topics: [],
+    })
+    Object.assign(service, { threatMemory: { get: vi.fn().mockResolvedValue({ trusted: [] }) } })
+    const attach = vi.spyOn(threatDraft, 'attachThreatDraft').mockResolvedValue({ proposal: 1, attached: 0 })
+    try {
+      await service.analyzeArticle(article.id, session)
+      expect(attach).toHaveBeenCalledWith(expect.anything(), expect.anything(), expect.objectContaining({
+        origin: 'RADAR_AUTO', draft: expect.objectContaining({ threatCategory: 'INVESTMENT_SCAM' }),
+      }))
+    } finally { attach.mockRestore() }
   })
 
   it('replaces an English cache row and supplies the Vietnamese article lead to the model', async () => {
@@ -227,7 +276,8 @@ describe('Radar analysis reuse and ingestion limits', () => {
   })
 
   it('preserves public press person names in article impact analysis while still masking sensitive identifiers', async () => {
-    const { service, findFirst, create, generateStructured } = analysisHarness()
+    const { service, prisma, findFirst, create, generateStructured } = analysisHarness()
+    prisma.marketArticle.findUnique.mockResolvedValue({ ...article, title: 'Cảnh báo số 0912345678, ngân hàng công bố lãi suất 5%.' })
     findFirst.mockResolvedValue(null)
     generateStructured.mockResolvedValue({
       extractedFacts: ['Bị can Nguyễn Văn Minh từng làm tại ngân hàng, gọi 0912345678 để vay.'],
@@ -247,6 +297,9 @@ describe('Radar analysis reuse and ingestion limits', () => {
     expect(result.facts).toEqual(['Bị can Nguyễn Văn Minh từng làm tại ngân hàng, gọi [ĐÃ CHE] để vay.'])
     expect(result.assessment).toBe('Cần cảnh giác với thủ đoạn của Nguyễn Văn Minh qua số [ĐÃ CHE] hoặc STK [ĐÃ CHE].')
     expect(result.actionItems).toEqual(['Liên hệ cơ quan công an nếu từng giao dịch với Nguyễn Văn Minh qua email [ĐÃ CHE].'])
+    expect(create).toHaveBeenCalledWith({ data: expect.objectContaining({
+      aiAssessmentJson: expect.objectContaining({ sourceNumbers: ['5%'] }),
+    }) })
   })
 
   it('detects English prose embedded in an otherwise Vietnamese analysis without false positives on Vietnamese accents or homographs', () => {
@@ -318,6 +371,81 @@ describe('Radar analysis reuse and ingestion limits', () => {
     expect(peak).toBe(3)
   })
 
+  it('records an HTTP 200 HTML maintenance page as a failed RSS fetch', async () => {
+    const source = { id: 'source', sourceKey: 'publisher', endpointUrl: 'https://publisher.example/rss', sourceType: 'RSS' }
+    const update = vi.fn()
+    const service = Object.create(RadarService.prototype) as RadarService
+    Object.assign(service, {
+      prisma: { marketSource: { findMany: vi.fn().mockResolvedValue([source]), update } },
+      logger: { warn: vi.fn() },
+    })
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('<!doctype html><html><h1>Bảo trì</h1></html>', {
+      headers: { 'content-type': 'text/html' },
+    })))
+    try {
+      await expect(service.process({ name: 'fetch-all', data: {} } as Job))
+        .resolves.toMatchObject({ results: [{ status: 'ERROR', items: 0 }] })
+      expect(update).toHaveBeenCalledWith({ where: { id: source.id }, data: {
+        lastFetchStatus: 'ERROR', lastAttemptAt: expect.any(Date), updatedAt: expect.any(Date),
+      } })
+    } finally { vi.unstubAllGlobals() }
+  })
+
+  it('updates a changed feed entry and replaces its categories within the throttle window', async () => {
+    const source = { id: 'source', sourceKey: 'publisher', endpointUrl: 'https://publisher.example/rss', sourceType: 'RSS' }
+    const url = 'https://publisher.example/story'
+    const prior = { id: 'article', contentHash: 'prior-content', title: 'Cảnh báo lừa đảo', summaryText: 'Bản cũ',
+      publishedAt: new Date('2026-11-20T00:00:00Z'), imageUrl: 'https://publisher.example/image.jpg' }
+    const update = vi.fn()
+    const sourceWrite = vi.fn()
+    const service = Object.create(RadarService.prototype) as RadarService
+    Object.assign(service, {
+      prisma: { marketSource: { findMany: vi.fn().mockResolvedValue([source]), update: vi.fn() },
+        marketArticle: { findUnique: vi.fn().mockResolvedValue(prior), update },
+        articleSource: { findFirst: vi.fn().mockResolvedValue({ articleId: prior.id, lastSeenAt: new Date(), sourceUrl: url }), upsert: sourceWrite },
+      },
+      classifyIngestion: vi.fn(), logger: { warn: vi.fn() },
+    })
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(
+      `<rss><item><title>Giá tiêu dùng và CPI</title><link>${url}</link><description>Tóm tắt mới</description><pubDate>2026-11-22T00:00:00Z</pubDate></item></rss>`,
+    )))
+    try {
+      await expect(service.process({ name: 'fetch-all', data: {} } as Job)).resolves.toMatchObject({ results: [{ status: 'SUCCESS' }] })
+      expect(update).toHaveBeenCalledWith({ where: { id: prior.id, contentHash: prior.contentHash }, data: expect.objectContaining({
+        title: 'Giá tiêu dùng và CPI', summaryText: 'Tóm tắt mới', publishedAt: new Date('2026-11-22T00:00:00Z'),
+        contentHash: expect.not.stringMatching(/^prior-content$/), categories: { deleteMany: {}, create: [{ categoryCode: 'INFLATION' }] },
+      }) })
+      expect(sourceWrite).toHaveBeenCalledOnce()
+    } finally { vi.unstubAllGlobals() }
+  })
+
+  it('adds a syndicated image only with the exact publisher page that supplied it', async () => {
+    const source = { id: 'publisher-B', sourceKey: 'publisher', endpointUrl: 'https://publisher.example/rss', sourceType: 'RSS' }
+    const url = 'https://publisher.example/edition-b'
+    const imageUrl = 'https://cdn.example/edition-b.jpg'
+    const attachImage = vi.fn()
+    const articleSource = { findFirst: vi.fn().mockResolvedValue(null), upsert: vi.fn().mockResolvedValue({ sourceUrl: url }) }
+    const service = Object.create(RadarService.prototype) as RadarService
+    Object.assign(service, {
+      prisma: { marketSource: { findMany: vi.fn().mockResolvedValue([source]), update: vi.fn() },
+        articleSource, marketArticle: { findFirst: vi.fn().mockResolvedValue({ id: 'syndicated' }), updateMany: attachImage },
+        articleCategory: { upsert: vi.fn() } },
+      classifyIngestion: vi.fn(), logger: { warn: vi.fn() },
+    })
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(
+      `<rss><item><title>Tin lãi suất</title><link>${url}</link><media:content url="${imageUrl}" medium="image"/></item></rss>`,
+    )))
+    try {
+      const job = { name: 'fetch-all', data: {} } as Job
+      await expect(service.process(job)).resolves.toMatchObject({ results: [{ status: 'SUCCESS', items: 1 }] })
+      expect(attachImage).toHaveBeenCalledWith({ where: { id: 'syndicated', imageUrl: null }, data: { imageUrl, imageSourceId: source.id } })
+      attachImage.mockClear()
+      articleSource.upsert.mockResolvedValue({ sourceUrl: 'https://publisher.example/edition-a' })
+      await service.process(job)
+      expect(attachImage).not.toHaveBeenCalled()
+    } finally { vi.unstubAllGlobals() }
+  })
+
   it('persists every feed item but tries AI only for ten new items per source and crawl', async () => {
     const existing = new Set(['https://publisher.example/articles/0'])
     const articleSource = {
@@ -373,7 +501,7 @@ describe('Radar analysis reuse and ingestion limits', () => {
         .resolves.toMatchObject({ results: [{ status: 'SUCCESS', items: 1 }] })
       expect(articleSource.findFirst).toHaveBeenCalledWith({
         where: { sourceId: 's1', normalizedSourceUrl: 'https://publisher.example/story' },
-        select: { articleId: true, lastSeenAt: true },
+        select: { articleId: true, lastSeenAt: true, sourceUrl: true },
       })
       expect(articleSource.upsert).toHaveBeenCalledTimes(writes)
       if (writes) expect(articleCategory.upsert).toHaveBeenCalled()
@@ -459,17 +587,44 @@ describe('Radar V2 parsing and date rules', () => {
     const imageDto = service as unknown as { articleDto: (row: Record<string, unknown>) => { image: { url: string } | null } }
     const row: Record<string, unknown> = {
       id: '00000000-0000-4000-8000-000000000119', title: 'Tin có ảnh', canonicalUrl: 'https://publisher.example/story', publishedAt: new Date(),
-      imageUrl: 'https://cdn.publisher-cdn.example/photo.jpg',
+      imageUrl: 'https://cdn.publisher-cdn.example/photo.jpg', imageSourceId: 's1',
       categories: [{ categoryCode: 'MARKET' }], sources: [{ sourceId: 's1', sourceUrl: 'https://publisher.example/story', firstSeenAt: new Date(), lastSeenAt: new Date(), source: { id: 's1', name: 'Publisher', sourceKey: 'publisher' } }],
     }
     expect(imageDto.articleDto(row).image).toMatchObject({ url: 'https://cdn.publisher-cdn.example/photo.jpg', credit: 'Publisher', sourceUrl: 'https://publisher.example/story' })
     expect(imageDto.articleDto({ ...row, imageUrl: 'http://publisher.example/photo.jpg' }).image).toBeNull()
     expect(imageDto.articleDto({ ...row, imageUrl: null }).image).toBeNull()
+    const other = { sourceId: 's2', sourceUrl: 'https://other.example/story', source: { id: 's2', name: 'Other', sourceKey: 'other' } }
+    const syndicated = { ...row, sources: [...row.sources as unknown[], other] }
+    expect(imageDto.articleDto({ ...syndicated, imageSourceId: 's2' }).image)
+      .toMatchObject({ credit: 'Other', sourceUrl: other.sourceUrl })
+    expect(imageDto.articleDto({ ...syndicated, imageSourceId: null }).image).toMatchObject({ credit: null, sourceUrl: null })
   })
 
   it('classifies inflation signals without manufacturing statistics', () => {
     expect(categoriesFor('CPI và giá tiêu dùng tăng')).toContain('INFLATION')
     expect(categoriesFor('Lạm phát và sức mua hộ gia đình')).toContain('INFLATION')
+  })
+
+  it('skips a malformed link and still parses valid RSS and Atom siblings', () => {
+    const base = 'https://publisher.example/feed'
+    expect(parseFeed('<rss><channel><item><title>Sai</title><link>https://[</link></item><item><title>Tin RSS</title><link>/news</link></item></channel></rss>', 'RSS', base))
+      .toMatchObject([{ title: 'Tin RSS', url: 'https://publisher.example/news' }])
+    expect(parseFeed('<feed><entry><title>Sai</title><link href="https://["/></entry><entry><title>Tin Atom</title><link href="/news"/></entry></feed>', 'ATOM', base))
+      .toMatchObject([{ title: 'Tin Atom', url: 'https://publisher.example/news' }])
+  })
+
+  it('uses Atom article links and publication dates before feed metadata, falling back to a valid update date', () => {
+    const atom = `<feed>
+      <entry><title>Article</title><link rel="self" href="/self"/><link href="/default"/><link href="/article?a=1&amp;b=2" rel="alternate"/>
+        <updated>2026-11-24T09:00:00Z</updated><published>2026-11-20T09:00:00Z</published></entry>
+      <entry><title>Fallback</title><link rel="enclosure" href="/enclosure"/><link href="/fallback"/>
+        <published>invalid</published><updated>2026-11-24T09:00:00Z</updated></entry>
+      <entry><title>Related only</title><link href="/related" rel="related"/></entry>
+    </feed>`
+    expect(parseFeed(atom, 'ATOM', 'https://publisher.example/feed')).toMatchObject([
+      { url: 'https://publisher.example/article?a=1&b=2', publishedAt: new Date('2026-11-20T09:00:00Z') },
+      { url: 'https://publisher.example/fallback', publishedAt: new Date('2026-11-24T09:00:00Z') },
+    ])
   })
 
   it('reads HTTPS RSS media URLs including publisher CDN hosts and CDATA description img tags', () => {
@@ -596,6 +751,26 @@ describe('Radar V2 parsing and date rules', () => {
     const result = await service.dailyBrief({ kind: 'guest', guestSessionId: 'g-2' }, {})
     expect(result.status).toBe('SOURCE_FALLBACK')
     expect(result.items[0]).toMatchObject({ summary: `Tin nguồn ${id}`, generatedByAi: false, citations: [{ sourceName: 'Publisher' }] })
+  })
+
+  it('rejects invented numeric claims in a brief summary or interpretation', async () => {
+    const id = '00000000-0000-4000-8000-000000000113'
+    const id2 = '00000000-0000-4000-8000-000000000114'
+    const id3 = '00000000-0000-4000-8000-000000000115'
+    const title = 'Lãi suất tiền gửi đạt 5,2%'
+    const { service } = dailyBriefHarness({
+      articles: [id, id2, id3].map(reference => ({ ...briefArticle(reference), title })),
+      aiResult: { items: [
+        { referenceId: id, sourceTitle: title, summary: 'Lãi suất lên 7,5%.', interpretation: null },
+        { referenceId: id2, sourceTitle: title, summary: 'Lãi suất đạt 5,2%.', interpretation: 'Có thể tăng thêm 12 bps.' },
+        { referenceId: id3, sourceTitle: title, summary: 'Lãi suất đạt 5,2%.', interpretation: null },
+      ] },
+    })
+    const result = await service.dailyBrief({ kind: 'guest', guestSessionId: 'g-2' }, {})
+    expect(result.items).toEqual(expect.arrayContaining([
+      ...[id, id2].map(reference => expect.objectContaining({ id: reference, summary: title, interpretation: null, generatedByAi: false })),
+      expect.objectContaining({ id: id3, summary: 'Lãi suất đạt 5,2%.', generatedByAi: true }),
+    ]))
   })
 
   it('prioritizes a newly published verified warning over a general article', async () => {

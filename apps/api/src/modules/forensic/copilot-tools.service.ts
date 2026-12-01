@@ -422,7 +422,8 @@ export class CopilotToolsService {
     })
     const fallbackHref = '/survey?mode=refinance'
     const cta = { label: 'Mở mô phỏng đổi khoản vay', href: fallbackHref }
-    if (!checked.success) return { intent: 'NEEDS_DETAILS', message: 'Bạn còn nợ bao nhiêu tiền gốc, trong bao nhiêu tháng và đang trả lãi bao nhiêu phần trăm mỗi năm?', cta }
+    if (!checked.success) return { intent: 'NEEDS_DETAILS',
+      message: 'Bạn còn nợ bao nhiêu tiền gốc, trong bao nhiêu tháng, đang trả lãi bao nhiêu phần trăm mỗi năm và phí tất toán là bao nhiêu? Xác nhận 0% nếu được miễn phí.', cta }
     const result = await this.step(trace, 'REFINANCE_SIM', async () => {
       const data = await this.survey.refinance(checked.data, input.session)
       if (data.meta.catalogStatus === 'CATALOG_UNAVAILABLE') throw new Error('Catalog unavailable')

@@ -10,8 +10,10 @@ export function DeskDialog({ title, close, children }: {title: string; close: ()
     element?.showModal()
     return () => element?.close()
   }, [])
-  return <dialog ref={dialog} className="desk-dialog" aria-labelledby="desk-dialog-title" onCancel={close}>
-    <header><h2 id="desk-dialog-title">{title}</h2><button onClick={close} aria-label="Đóng"><X size={20}/></button></header>
+  return <dialog ref={dialog} className="desk-dialog" aria-labelledby="desk-dialog-title" onClose={event => {
+    if (!event.currentTarget.open) close()
+  }}>
+    <header><h2 id="desk-dialog-title">{title}</h2><button type="button" onClick={() => dialog.current?.close()} aria-label="Đóng"><X size={20}/></button></header>
     {children}
   </dialog>
 }

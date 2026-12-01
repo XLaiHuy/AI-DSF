@@ -9,7 +9,7 @@ import {
   type SurveyRefinanceContract, type SurveyRefinanceHandoff, type SurveyRefinanceRequest, type SurveyRefinanceResponse,
 } from '@fincopilot/shared-types'
 import { amortizeLoan, assessDti, compoundDca, effectiveLoanApr, effectiveLoanEarFromApr, openFundScenarioBands, planTwoStageLifeGoal, simulateEarlySettlement, simulateRefinanceBreakEven,
-  verifyInvestmentCalculation, verifyLoanCalculation, type VerificationReceipt, type ScheduleRow } from '@fincopilot/financial-math'
+  verifyInvestmentCalculation, verifyLoanCalculation, vietnamCalendarDate, type VerificationReceipt, type ScheduleRow } from '@fincopilot/financial-math'
 import { z } from 'zod'
 import { maskPii } from '../../common/pii-masker'
 import { PrismaService } from '../../common/prisma.service'
@@ -19,7 +19,7 @@ import { AiGatewayService } from '../ai-gateway/ai-gateway.service'
 import { normalizeVietnamese } from '../forensic/data/trusted-institutions'
 import { manualContractHandoff, storedContractSchema } from '../forensic/contract-xray.engine'
 import { activeCatalogRates, catalogEarlySettlementFeeTiers, classifyProductFreshness, compareCatalogQuality, redemptionFeeTiers, syncProductCatalog } from './product-catalog'
-import { PortfolioService } from '../profile-auth/portfolio.service'
+import { PortfolioService, reconcilePortfolioDebt } from '../profile-auth/portfolio.service'
 import { isGroundedSurveyExplanation } from './survey-grounding'
 
 const D = Prisma.Decimal
@@ -373,7 +373,7 @@ export class SurveyCalcService {
     const shock = new D(input.rateShockDeltaPct ?? 0).toDecimalPlaces(3)
     if (shock.abs().gt(200)) invalid('Mức điều chỉnh lãi suất nằm ngoài phạm vi mô phỏng.')
     const principal = new D(input.principalVnd).toDecimalPlaces(0)
-    const disbursementDate = input.disbursementDate ?? new Date().toISOString().slice(0, 10)
+    const disbursementDate = input.disbursementDate ?? vietnamCalendarDate()
     const gracePeriodMonths = input.gracePeriodMonths ?? 0
     const firstPaymentDate = input.firstPaymentDate
     if (!principal.gt(0)) invalid('Số tiền vay phải từ 1 đồng.')
@@ -490,11 +490,13 @@ export class SurveyCalcService {
     const noMatchInfo = !offers.length && catalogStatus === 'NO_MATCH'
       ? await this.noMatchDiagnostics(input, principal, { in: [...loanMethods] }, options)
       : {}
-    const priorityField = {
-      LOWEST_APR: 'effectiveAprPct', LOWEST_MONTHLY_PAYMENT: 'monthlyPaymentFirstVnd', LOWEST_TOTAL_COST: 'totalInterestAndFeesVnd',
-    } as const
-    const field = priorityField[input.priority]
-    offers.sort((a, b) => compareCatalogQuality(a, b) || new D(a[field]).cmp(b[field]) || (b.fitScore ?? 0) - (a.fitScore ?? 0))
+    const cost = (offer: (typeof offers)[number]) => {
+      if (input.priority === 'LOWEST_APR') {
+        return offer.interestBasis === 'ACTUAL_365' ? offer.effectiveAprPct : effectiveLoanEarFromApr(offer.effectiveAprPct)
+      }
+      return input.priority === 'LOWEST_MONTHLY_PAYMENT' ? offer.monthlyPaymentFirstVnd : offer.totalInterestAndFeesVnd
+    }
+    offers.sort((a, b) => compareCatalogQuality(a, b) || new D(cost(a)).cmp(cost(b)) || (b.fitScore ?? 0) - (a.fitScore ?? 0))
     let aiExplanation: SurveyLoanResponse['aiExplanation'] = offers.length ? fallbackExplanation : null
     let degradedMode = false
     if (offers.length && !options.deterministic) {
@@ -542,12 +544,12 @@ export class SurveyCalcService {
       this.prisma.financialProfile.findUnique({ where: owner(session) }),
       session.kind === 'user' && this.portfolio ? this.portfolio.getLoans(session.userId) : [],
     ])
-    const existingOther = loans.length ? profile?.otherMonthlyDebtVnd : profile?.existingDebtPaymentVnd ?? profile?.otherMonthlyDebtVnd
+    const existingOther = reconcilePortfolioDebt(loans, profile).otherMonthlyDebtVnd
     return planTwoStageLifeGoal({ ...input, borrow: {
       ...input.borrow,
       monthlyIncomeVnd: input.borrow.monthlyIncomeVnd ?? profile?.monthlyIncomeVnd?.toFixed(),
       monthlyExpenseVnd: input.borrow.monthlyExpenseVnd ?? profile?.monthlyExpenseVnd?.toFixed(),
-      otherMonthlyDebtVnd: input.borrow.otherMonthlyDebtVnd ?? existingOther?.toFixed(),
+      otherMonthlyDebtVnd: input.borrow.otherMonthlyDebtVnd ?? existingOther,
       existingLoans: loans,
     } })
   }
@@ -708,9 +710,12 @@ export class SurveyCalcService {
     if (source?.earlySettlementFeeTiers && overrides.earlySettlementFeePct == null) {
       invalid('Chọn mức phí trả trước hạn đang áp dụng theo biểu phí của hợp đồng.')
     }
+    if (source && (source.earlySettlementFeePct == null || source.missingFields?.includes('earlySettlementFeePct'))
+      && !overrides.earlySettlementFeePct?.trim()) {
+      invalid('Hợp đồng chưa nêu phí tất toán trước hạn. Nhập mức phí trước khi tính phương án đổi khoản vay (0 nếu miễn phí).')
+    }
     const terms = SurveyRefinanceTermsSchema.safeParse({
       ...Object.fromEntries(Object.keys(SurveyRefinanceTermsSchema.shape).map((key) => [key, source?.[key as keyof typeof overrides]])),
-      ...(source && { earlySettlementFeePct: source.earlySettlementFeePct ?? '0' }),
       ...(source?.requiresCurrentTerms && { currentLaterRate: undefined }),
       ...overrides,
     })

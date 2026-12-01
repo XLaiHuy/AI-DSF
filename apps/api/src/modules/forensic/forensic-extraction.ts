@@ -49,10 +49,12 @@ export async function extractAuditEvidence(
   uploadMaxMb: number,
   pdfMaxPages: number,
   observe?: (observation: ForensicExtractionObservation) => void,
+  signal?: AbortSignal,
 ) {
   const derivedImages: Buffer[] = []
   let visionImages: Buffer[] = []
   try {
+    signal?.throwIfAborted()
     const kinds = validateFiles(files, uploadMaxMb)
     const images = files.filter((_, index) => kinds[index] !== 'PDF').map(({ buffer }) => buffer)
     const pdfs = files.filter((_, index) => kinds[index] === 'PDF')
@@ -62,15 +64,17 @@ export async function extractAuditEvidence(
     const [qrExtraction, pdfExtraction] = await Promise.allSettled([
       Promise.all(images.map((image) => decodeAnyQrs(image).catch(() => []))),
       (async () => {
-        const result = await extractPdf(pdfs.map(file => file.buffer), pdfMaxPages, maxRasterizedPages - images.length, Boolean(observe))
+        const result = await extractPdf(pdfs.map(file => file.buffer), pdfMaxPages, maxRasterizedPages - images.length, Boolean(observe), signal)
         derivedImages.push(...result.images)
         return result
       })(),
     ])
+    signal?.throwIfAborted()
     if (qrExtraction.status === 'rejected') throw qrExtraction.reason
     if (pdfExtraction.status === 'rejected') throw pdfExtraction.reason
     const pdfText = pdfExtraction.value
     const pdfQrs = await Promise.all(derivedImages.map((image) => decodeAnyQrs(image).catch(() => [])))
+    signal?.throwIfAborted()
     const decodedQrs = [...qrExtraction.value.flat(), ...pdfQrs.flat()]
     const pastedWallets = findCryptoWallets(fields.rawText ?? '')
     const qrs = [...new Map([manualQr, pastedQr?.qrScheme !== 'UNKNOWN' ? pastedQr : null, ...decodedQrs, ...pastedWallets]
@@ -92,6 +96,7 @@ export async function extractAuditEvidence(
     const flatLoan = findLoanTerms(rawText)
     const textLoan = inspectConditionalLoan(rawText)
     visionImages = await prepareVisionImages(allImages)
+    signal?.throwIfAborted()
     const visionNeeded = allImages.length > 0 || (rawText.length > 120 && !flatLoan && !textLoan.spec && qrs.length === 0)
     const visionTask = 'FORENSIC_VISION_EXTRACT'
     const intentText = maskForensicText(stripZeroWidthAndBidi([rawText, ...qrPurposes].join('\n'))).slice(0, 12_000)
@@ -100,18 +105,20 @@ export async function extractAuditEvidence(
         ? ai.generateWithProvider(visionTask, AI_TASK_SCHEMAS[visionTask], {
           text: observe && visionImages.length ? 'Trích dữ kiện từ các ảnh được cung cấp.' : aiText || 'Trích dữ kiện từ các ảnh được cung cấp.',
           images: visionImages,
-        })
+        }, signal)
         : null,
-      !intentText.trim() ? null : ai.classifyForensicIntent(intentText),
+      !intentText.trim() ? null : ai.classifyForensicIntent(intentText, signal),
     ])
+    signal?.throwIfAborted()
     if (intentResult.status === 'rejected') throw intentResult.reason
     const vision = visionResult.status === 'fulfilled' ? visionResult.value : null
     const documentTranscript = vision?.output.documentTranscript ?? ''
     const safeTranscript = isolate(documentTranscript)
     const transcriptIntent = maskForensicText(safeTranscript || (observe ? 'Hồ sơ chỉ có tệp đính kèm.' : '')).slice(0, 12_000)
     const intentSignals = !intentText.trim()
-      ? (transcriptIntent.trim() ? await ai.classifyForensicIntent(transcriptIntent) : null)
+      ? (transcriptIntent.trim() ? await ai.classifyForensicIntent(transcriptIntent, signal) : null)
       : intentResult.value
+    signal?.throwIfAborted()
     observe?.({
       vision: vision?.output ?? null, visionProvider: vision?.provider ?? null, visionNeeded,
       imageCount: visionImages.length, pdfRasterCount: derivedImages.length, decodedQrCount: decodedQrs.length,

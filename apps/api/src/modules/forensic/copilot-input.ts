@@ -224,6 +224,6 @@ export function copilotRefinanceRates(raw: string) {
   const current = nonFees.filter(item => item.current)
   return {
     rate: single(current.length ? current : nonFees)?.rate,
-    exitFee: single(rates.filter(item => item.isFee))?.rate ?? '0',
+    exitFee: single(rates.filter(item => item.isFee))?.rate,
   }
 }

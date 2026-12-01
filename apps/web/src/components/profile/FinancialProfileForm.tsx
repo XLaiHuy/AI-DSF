@@ -157,7 +157,8 @@ export function FinancialProfileForm({
     try {
       await queryClient.cancelQueries({ queryKey: profileQuery.queryKey })
       const { existingDebtPaymentVnd, ...values } = parsed.data
-      const debts = tracksLoans ? { otherMonthlyDebtVnd: existingDebtPaymentVnd } : { existingDebtPaymentVnd }
+      const debtChanged = amounts.existingDebtPaymentVnd !== initialAmounts(initial).existingDebtPaymentVnd
+      const debts = !debtChanged ? {} : tracksLoans ? { otherMonthlyDebtVnd: existingDebtPaymentVnd } : { existingDebtPaymentVnd }
       const result = await apiClient.put('/profile', { ...values, ...debts, riskAppetite: risk, primaryGoal: goal }, { schema: profileResponseSchema })
       setAmounts(initialAmounts(result.profile))
       setHealth(result.health ?? null)

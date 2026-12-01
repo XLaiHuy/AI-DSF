@@ -1,11 +1,52 @@
 import { expect, test, type Page } from '@playwright/test'
 import { mkdir } from 'node:fs/promises'
+import { randomUUID } from 'node:crypto'
+import { liveApiCookie } from './live-api'
 
 const articleId = '11111111-1111-4111-8111-111111111111'
 const source = { sourceId: '33333333-3333-4333-8333-333333333333', sourceKey: 'nhnn', sourceName: 'NHNN', url: 'https://example.test/rate-news', firstSeenAt: '2026-11-20T08:30:00.000Z', lastSeenAt: '2026-11-20T09:00:00.000Z' }
 const sourceStatus = ['CafeF', 'VnEconomy', 'Vietstock', 'NHNN', 'NCSC'].map((name, index) => ({ sourceKey: name.toLocaleLowerCase('en'), name, lastFetchStatus: index === 2 ? 'ERROR' : 'SUCCESS', lastAttemptAt: '2026-11-20T09:00:00.000Z', lastSuccessAt: '2026-11-20T08:00:00.000Z' }))
 const emptyMarket = { alert: null, articles: [], trending: [], scamFinanceRail: [], marketRates: [] }
 const personalStories = (page: Page) => page.locator('.radar-personal-feed :is(.desk-feature, .radar-recommendation-row)')
+
+test('article impact labels match the request for guests and signed-in readers', async ({ page }) => {
+  let signedIn = false
+  let hasGoal = true
+  const modes: string[] = []
+  const id = '9e28e6b1-f432-45c1-897b-91d963d41d82'
+  await page.route('**/api/v1/auth/session', route => route.fulfill({ json: {
+    kind: signedIn ? 'user' : 'guest',
+    user: signedIn ? { id, email: 'radar@example.test', displayName: 'Độc giả', authProvider: 'EMAIL', role: 'USER' } : null,
+    oauthProviders: { google: false },
+  } }))
+  await page.route('**/api/v1/profile', route => route.fulfill({ json: { profile: hasGoal ? {
+    id, userId: id, primaryGoal: 'BORROW_SAFE', riskAppetite: 'BALANCED', monthlyIncomeVnd: '12000000',
+    monthlyExpenseVnd: '5000000', existingDebtPaymentVnd: '0', liquidSavingsVnd: '5000000',
+  } : null } }))
+  await page.route('**/api/v1/profile/loans', route => route.fulfill({ json: {
+    loans: [], loanMonthlyDebtVnd: '0', otherMonthlyDebtVnd: '0', totalMonthlyDebtVnd: '0',
+  } }))
+  await page.route(`**/api/v1/radar/articles/${articleId}`, route => route.fulfill({ json: { ...makeArticle(0), analysis: null } }))
+  await page.route(`**/api/v1/radar/articles/${articleId}/analyze`, route => {
+    const { mode } = route.request().postDataJSON()
+    modes.push(mode)
+    return route.fulfill({ json: { mode, facts: [], assessment: 'Đối chiếu tin theo nguồn công bố.', suggestedRateDelta: null } })
+  })
+  await page.goto('/radar/' + articleId)
+  await page.getByRole('button', { name: 'Phân tích tác động tổng quát', exact: true }).click()
+  await expect(page.getByRole('link', { name: /Thêm khoản vay hoặc mục tiêu trong hồ sơ/ })).toBeVisible()
+  await expect.poll(() => modes).toEqual(['GENERAL'])
+  signedIn = true
+  await page.reload()
+  await page.getByRole('button', { name: 'Phân tích tác động với tôi', exact: true }).click()
+  await page.getByRole('button', { name: 'Xem bản tổng quát', exact: true }).click()
+  await expect.poll(() => modes).toEqual(['GENERAL', 'PERSONALIZED', 'GENERAL'])
+  hasGoal = false
+  await page.reload()
+  await page.getByRole('button', { name: 'Phân tích tác động tổng quát', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Phân tích tác động với tôi' })).toHaveCount(0)
+  await expect.poll(() => modes).toEqual(['GENERAL', 'PERSONALIZED', 'GENERAL', 'GENERAL'])
+})
 test.beforeEach(async ({ page }) => { await page.route('**/api/v1/home/market', (route) => route.fulfill({ json: emptyMarket })) })
 const makeArticle = (index: number) => ({
   id: index === 0 ? articleId : `11111111-1111-4111-8111-${String(index + 1).padStart(12, '0')}`,
@@ -25,6 +66,114 @@ async function fixturePage(page: Page, count: number) {
   await page.route('**/api/v1/radar/articles', (route) => route.fulfill({ json: { ...response(route.request().url()), sources: sourceStatus } }))
   await page.route('**/api/v1/radar/alerts**', (route) => route.fulfill({ json: { items: [] } }))
 }
+
+test('UI-05 returns from reading history to the main feed after visiting Survey', async ({ page }) => {
+  await fixturePage(page, 1)
+  await page.goto('/?feed=history')
+  await expect(page.getByRole('region', { name: 'Lịch sử đọc' })).toBeVisible()
+  await page.getByRole('link', { name: 'Khảo sát & Tính toán', exact: true }).click()
+  await page.getByRole('link', { name: 'Bảng tin & Thị trường', exact: true }).click()
+  await expect(page.locator('.desk-feature')).toHaveCount(1)
+  await expect(page.getByRole('region', { name: 'Lịch sử đọc' })).toHaveCount(0)
+})
+
+for (const items of [null, [null]]) {
+  test('UI-08 retries gracefully after invalid items ' + JSON.stringify(items), async ({ page }) => {
+    await fixturePage(page, 1)
+    let failing = true
+    await page.route('**/api/v1/radar/articles?**', route => failing
+      ? route.fulfill({ json: { items, page: { hasMore: false, nextCursor: null }, sources: [] } })
+      : route.fallback())
+    await page.goto('/radar')
+    const error = page.locator('.radar-error-state')
+    await expect(error).toContainText('Không tải được Bảng tin & Thị trường.')
+    failing = false
+    await error.getByRole('button', { name: 'Thử lại' }).click()
+    await expect(page.locator('.desk-feature')).toHaveCount(1)
+  })
+}
+
+test('UI-03 returns focus to Radar customization after Escape and the close button', async ({ page }) => {
+  await fixturePage(page, 1)
+  await page.goto('/radar')
+  const trigger = page.getByRole('button', { name: 'Tùy chỉnh', exact: true }).first()
+  const dialog = page.getByRole('dialog', { name: 'Tùy chỉnh gợi ý' })
+  await trigger.evaluate((element: HTMLButtonElement) => element.click())
+  await expect(dialog).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(dialog).toBeHidden()
+  await expect(trigger).toBeFocused()
+  await trigger.press('Enter')
+  await dialog.getByRole('button', { name: 'Đóng', exact: true }).click()
+  await expect(dialog).toBeHidden()
+  await expect(trigger).toBeFocused()
+})
+
+test('UI-07 shows a single main landmark on article detail, Forensic, Profile and Admin', async ({ page }) => {
+  await fixturePage(page, 1)
+  await page.route(`**/api/v1/radar/articles/${articleId}`, route => route.fulfill({ json: { ...makeArticle(0), analysis: null } }))
+  for (const path of ['/radar/' + articleId, '/forensic', '/profile', '/admin']) {
+    await page.goto(path)
+    await expect(page.getByRole('main'), path).toHaveCount(1)
+    await expect(page.locator('main main'), path).toHaveCount(0)
+  }
+})
+
+test('RAD-09 revokes signed-in Spotlight personalization in the same tab and other tabs', async ({ page, context }) => {
+  const viewer = '0c0c0c0c-0000-4000-8000-000000000001'
+  const requests: string[] = []
+  await context.route('**/api/v1/auth/session', route => route.fulfill({ json: {
+    kind: 'user', user: { id: viewer, email: 'radar@example.test', displayName: 'Độc giả', authProvider: 'EMAIL', role: 'USER' },
+    oauthProviders: { google: false },
+  } }))
+  await context.route('**/api/v1/radar/spotlight**', route => {
+    const query = new URL(route.request().url()).searchParams
+    const personalized = query.get('personalize') === '1' && query.get('viewer') === viewer && query.get('includeProfileGoal') === '1'
+    requests.push(personalized ? 'PERSONALIZED' : 'HOT_TREND')
+    return route.fulfill({ json: {
+      mode: personalized ? 'PERSONALIZED' : 'HOT_TREND',
+      generatedAt: '2026-11-20T09:00:00.000Z', lead: 'Tóm lược thị trường', synthesis: [],
+      personalSummary: personalized ? 'Mục tiêu vay an toàn' : null, items: [],
+    } })
+  })
+  const other = await context.newPage()
+  await fixturePage(page, 1)
+  await fixturePage(other, 1)
+  await page.goto('/radar')
+  await expect.poll(() => requests.at(-1)).toBe('HOT_TREND')
+  await page.getByRole('button', { name: 'Tùy chỉnh', exact: true }).click()
+  await page.getByRole('checkbox', { name: 'Mục tiêu trong hồ sơ tài chính' }).check()
+  await page.getByRole('button', { name: 'Bật gợi ý cá nhân' }).click()
+  await page.keyboard.press('Escape')
+  const privateSummary = 'Mục tiêu vay an toàn'
+  await expect(page.getByText(privateSummary)).toBeVisible()
+  await other.goto('/radar')
+  await expect(other.getByText(privateSummary)).toBeVisible()
+  await page.getByRole('button', { name: 'Tùy chỉnh', exact: true }).click()
+  await page.getByRole('button', { name: 'Tắt gợi ý cá nhân' }).click()
+  await page.keyboard.press('Escape')
+  await expect(page.getByText(privateSummary)).toHaveCount(0)
+  await expect(other.getByText(privateSummary)).toHaveCount(0)
+})
+
+test('RAD-09 real Spotlight API defaults to public even with an authenticated profile', async ({ context, baseURL }) => {
+  await context.addCookies([liveApiCookie(baseURL)])
+  const api = context.request
+  const register = await api.post('/api/v1/auth/register', { data: {
+    email: 'spotlight-' + randomUUID() + '@example.test', password: 'RadarFixture@2026', displayName: 'Độc giả',
+  } })
+  expect(register.ok()).toBe(true)
+  const session = await register.json()
+  expect(session).toMatchObject({ kind: 'user' })
+  expect((await api.put('/api/v1/profile', { data: { primaryGoal: 'BORROW_SAFE' } })).ok()).toBe(true)
+  const publicResponse = await api.get('/api/v1/radar/spotlight')
+  expect(publicResponse.ok()).toBe(true)
+  expect(await publicResponse.json()).toMatchObject({ mode: 'HOT_TREND', personalSummary: null })
+  const consent = new URLSearchParams({ personalize: '1', viewer: session.user.id, includeProfileGoal: '1' })
+  const privateResponse = await api.get('/api/v1/radar/spotlight?' + consent)
+  expect(privateResponse.ok()).toBe(true)
+  expect(await privateResponse.json()).toMatchObject({ mode: 'PERSONALIZED', personalSummary: 'Mục tiêu vay an toàn' })
+})
 
 for (const count of [0, 1, 5, 20, 100]) {
   test(`Radar xử lý ${count} bài mà không tràn ngang`, async ({ page }) => {

@@ -22,6 +22,9 @@ import { useSurveyResultScroll } from './useSurveyResultScroll'
 const RefinanceBreakEvenChart = dynamic(() => import('@/components/charts/RefinanceBreakEvenChart').then((module) => module.RefinanceBreakEvenChart), { ssr: false })
 const categories = { UNSECURED_LOAN: 'Vay tín chấp', SECURED_LOAN: 'Vay có tài sản bảo đảm' } as const
 const percent = (value: string) => value.replace(/(\.\d*?[1-9])0+$/u, '$1').replace(/\.0+$/u, '').replace('.', ',') + '%/năm'
+const feeRequired = 'Hợp đồng chưa nêu phí tất toán trước hạn. Vui lòng nhập mức phí (ví dụ 0 nếu miễn phí, hoặc 2–3%) trước khi tính phương án đổi khoản vay.'
+const hasUnknownExitFee = (contract: SurveyRefinanceHandoff) =>
+  contract.earlySettlementFeePct == null || contract.missingFields?.includes('earlySettlementFeePct')
 
 export function RefinanceWorkspace({ sourceAuditId, restored, review }: {
   sourceAuditId?: string; restored?: SurveyRefinanceResponse; review?: boolean
@@ -30,13 +33,14 @@ export function RefinanceWorkspace({ sourceAuditId, restored, review }: {
   const [, setResults] = useWorkspaceField('survey', 'resultsByTab')
   const [loading, setLoading] = useState(Boolean(sourceAuditId && !restored))
   const [error, setError] = useState('')
+  const [exitFeeError, setExitFeeError] = useState(false)
   const [selected, setSelected] = useState('')
   const [loaded, setLoaded] = useState<SurveyRefinanceHandoff>()
   const { resultsRef, submittedResult } = useSurveyResultScroll(restored)
   const request = useRef<AbortController | null>(null)
   const queryClient = useQueryClient()
   const source = restored?.currentContract ?? (loaded?.sourceAuditId === sourceAuditId ? loaded : undefined)
-  const reviewRequired = review || Boolean(loaded?.earlySettlementFeeTiers || loaded?.requiresCurrentTerms)
+  const reviewRequired = review || Boolean(loaded && (loaded.earlySettlementFeeTiers || loaded.requiresCurrentTerms || hasUnknownExitFee(loaded)))
   const offer = restored?.offers.find((item) => item.productId === selected) ?? restored?.offers[0]
   const edit = <K extends keyof typeof form>(key: K) => (value: typeof form[K]) => setForm((previous) => ({ ...previous, [key]: value }))
 
@@ -74,14 +78,14 @@ export function RefinanceWorkspace({ sourceAuditId, restored, review }: {
           schema: SurveyRefinanceHandoffSchema, signal: controller.signal,
         }).then(contract => {
           if (controller.signal.aborted) return
-          if (!review && !contract.earlySettlementFeeTiers && !contract.requiresCurrentTerms) return calculate({ sourceAuditId }, controller)
+          if (!review && !contract.earlySettlementFeeTiers && !contract.requiresCurrentTerms && !hasUnknownExitFee(contract)) return calculate({ sourceAuditId }, controller)
           setLoaded(contract)
           const missing = new Set(contract.missingFields)
           setForm({ ...refinanceDraft(contract),
             principal: contract.requiresCurrentTerms || missing.has('remainingPrincipalVnd') ? '' : contract.remainingPrincipalVnd ?? '',
             months: contract.requiresCurrentTerms || missing.has('remainingTermMonths') ? '' : contract.remainingTermMonths?.toString() ?? '',
             rate: contract.requiresCurrentTerms || missing.has('annualRatePct') ? '' : contract.currentAnnualRatePct ?? '',
-            exitFee: contract.requiresCurrentTerms ? '' : contract.earlySettlementFeePct ?? '',
+            exitFee: contract.requiresCurrentTerms || hasUnknownExitFee(contract) ? '' : contract.earlySettlementFeePct ?? '',
             ...(contract.requiresCurrentTerms && { promoMonths: '', postPromoRate: '' }),
           })
         }).catch(failure => {
@@ -99,15 +103,16 @@ export function RefinanceWorkspace({ sourceAuditId, restored, review }: {
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (request.current) return
-    if (reviewRequired && !decimal(form.exitFee)) {
-      setError('Nhập mức phí trả trước hạn đang áp dụng. Nhập 0 nếu hợp đồng xác nhận miễn phí.')
+    const exitFee = decimal(form.exitFee)
+    if (!exitFee) {
+      setExitFeeError(true)
       return
     }
     const checked = SurveyRefinanceTermsSchema.safeParse({
       remainingPrincipalVnd: stripSpacedAmount(form.principal), remainingTermMonths: Number(form.months),
       currentAnnualRatePct: decimal(form.rate), currentCalcMethod: form.method,
       currentFlatInterestBaseVnd: form.method === 'FLAT_RATE' ? stripSpacedAmount(form.flatBase) || undefined : undefined,
-      currentMonthlyFeeVnd: stripSpacedAmount(form.monthlyFee) || '0', earlySettlementFeePct: decimal(form.exitFee) || '0',
+      currentMonthlyFeeVnd: stripSpacedAmount(form.monthlyFee) || '0', earlySettlementFeePct: exitFee,
       minPrepaymentFeeVnd: stripSpacedAmount(form.minExitFee) || undefined,
       currentLaterRate: form.promoMonths || form.postPromoRate
         ? { afterMonths: Number(form.promoMonths), annualRatePct: decimal(form.postPromoRate) } : undefined,
@@ -161,7 +166,14 @@ export function RefinanceWorkspace({ sourceAuditId, restored, review }: {
               <p className="text-xs text-muted-foreground">Lãi phẳng tính trên khoản vay ban đầu. Nếu bỏ trống, phép tính dùng phần gốc còn nợ.</p>
             </div>}
             <MoneyField id="refinance-monthly-fee" label="Phí mỗi tháng (VNĐ)" value={form.monthlyFee} onChange={edit('monthlyFee')} />
-            <Field id="refinance-exit" label="Phí tất toán (% dư nợ)" value={form.exitFee} onChange={edit('exitFee')} />
+            <div>
+              <Field id="refinance-exit" label="Phí tất toán (% dư nợ)" value={form.exitFee}
+                onChange={(value) => { edit('exitFee')(value); setExitFeeError(false) }}
+                hint={!form.exitFee && loaded && hasUnknownExitFee(loaded) ? feeRequired : undefined} />
+              {exitFeeError && <p role="alert" className="mt-1 text-sm text-verdict-danger">
+                Nhập phí tất toán trước hạn. Nhập 0 nếu bạn đã xác nhận được miễn phí.
+              </p>}
+            </div>
             <label className="min-w-0 space-y-1.5 text-sm font-medium">Loại khoản vay mới
               <select className={fieldStyle} value={form.category} onChange={({ target }) => edit('category')(LoanCategory.parse(target.value))}>
                 {Object.entries(categories).map(([category, label]) => <option key={category} value={category}>{label}</option>)}

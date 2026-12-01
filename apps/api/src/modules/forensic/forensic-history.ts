@@ -31,7 +31,9 @@ export async function attachAuditToConversation(
   data: Prisma.ForensicAuditUncheckedCreateInput,
   title: string,
   createdAt: Date,
+  signal?: AbortSignal,
 ) {
+  signal?.throwIfAborted()
   const ownership = historyOwner(session)
   await tx.copilotThread.upsert({
     where: { id: conversationId },
@@ -48,6 +50,7 @@ export async function attachAuditToConversation(
     include: { linkedAudit: { select: { createdAt: true } } },
   })
   if (!thread) throw new NotFoundException()
+  signal?.throwIfAborted()
   await tx.forensicAudit.create({ data })
   if (thread.linkedAuditId && thread.linkedAudit && !await tx.copilotMessage.findFirst({
     where: { threadId: thread.id, auditId: thread.linkedAuditId, intent: auditResultIntent }, select: { id: true },

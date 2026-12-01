@@ -45,7 +45,7 @@ export function abstentionVerdict(verdict: Pick<ForensicAuditResponse, 'verdictL
 }
 
 export function buildForensicRiskAssessment(audit: AssessmentEvidence, options?: {
-  sourceAlertVerified?: boolean; threatCategory?: string | null
+  sourceAlertVerified?: boolean; sourceIndicatorIds?: readonly string[]; threatCategory?: string | null
 }): ForensicRiskAssessment {
   const evidenceChain: ForensicEvidenceChainItem[] = []
   const add = (grade: EvidenceGrade, sourceType: string, quoteOrDecoded: string, ruleOrLawRef: string, financialImpact: string | null = null) => {
@@ -72,7 +72,10 @@ export function buildForensicRiskAssessment(audit: AssessmentEvidence, options?:
       : 'Danh mục ghi nhận giới hạn hoạt động hoặc cảnh báo đối với tổ chức.',
     audit.entityLicense.issuer === 'NHNN' ? 'Ngân hàng Nhà nước' : 'Ủy ban Chứng khoán Nhà nước')
   }
-  if (options?.sourceAlertVerified) add('A', 'Cảnh báo FinCopilot', 'Vụ việc được gửi từ một cảnh báo đã xác minh.', 'Hồ sơ cảnh báo đã công bố')
+  if (options?.sourceAlertVerified && audit.findings.some(finding =>
+    finding.matchedIndicatorId && options.sourceIndicatorIds?.includes(finding.matchedIndicatorId))) {
+    add('A', 'Cảnh báo FinCopilot', 'Vụ việc được gửi từ một cảnh báo đã xác minh.', 'Hồ sơ cảnh báo đã công bố')
+  }
   const math = audit.mathBreakdown
   if (math && (math.effectiveAprPct !== null || math.effectiveEarPct !== null)) {
     const annual = math.effectiveAprPct === null ? null : new Decimal(math.effectiveAprPct)

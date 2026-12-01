@@ -45,20 +45,23 @@ export class AdminController {
     const streams = [
       { name: 'Tin thị trường', run: async () => {
         const job = await this.service.fetch()
-        return 'Đã xếp hàng · ' + job.jobId
+        return { status: 'QUEUED' as const, summary: 'Đã xếp hàng · ' + job.jobId }
       } },
       { name: 'Cảnh báo lừa đảo', run: async () => {
         const result = await this.intake.hotCrawlNow()
-        return result.newArticles + ' tin mới · ' + result.newProposals + ' đề xuất'
+        const summary = result.newArticles + ' tin mới · ' + result.newProposals + ' đề xuất'
+        return { status: result.status, summary: result.sourcesFailed
+          ? summary + ' · ' + result.sourcesFailed + '/' + result.sourcesScanned + ' nguồn lỗi' : summary }
       } },
       { name: 'Lãi suất & sản phẩm', run: async () => {
         const result = await this.service.syncProducts()
-        return result.productsUpserted + ' sản phẩm cập nhật · ' + result.sourcesReachable + '/' + result.sourcesChecked + ' nguồn truy cập được'
+        return { status: 'SUCCESS' as const,
+          summary: result.productsUpserted + ' sản phẩm cập nhật · ' + result.sourcesReachable + '/' + result.sourcesChecked + ' nguồn truy cập được' }
       } },
     ]
     const results = await Promise.allSettled(streams.map(async stream => stream.run()))
-    return results.map((item, index) => ({ name: streams[index].name, summary: item.status === 'fulfilled' ? item.value : null, status: item.status === 'rejected' ? 'ERROR' :
-      index === 0 ? 'QUEUED' : 'SUCCESS' }))
+    return results.map((item, index) => ({ name: streams[index].name,
+      ...(item.status === 'fulfilled' ? item.value : { status: 'ERROR' as const, summary: null }) }))
   }
 
   @Get('alerts')

@@ -43,7 +43,7 @@ describe('offline benchmark regression', () => {
     const buffer = item.fixtureKey ? await createFixture(item.fixtureKey) : undefined
     expect(await service.screenAudit(item.fields, buffer ? [{ buffer }] : [])).toBeNull()
     const onReport = vi.fn<(observation: ForensicBenchmarkObservation) => void>()
-    const audit = await service.audit(session, item.fields, buffer ? [{ buffer }] : [], undefined, {
+    const audit = await service.audit(session, item.fields, buffer ? [{ buffer }] : [], undefined, undefined, {
       onExtraction: () => undefined, onReport,
     })
     expect(onReport).toHaveBeenCalledOnce()

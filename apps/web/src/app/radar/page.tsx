@@ -5,7 +5,8 @@ import { ArrowDown, ArrowUpRight, ExternalLink, RefreshCw, Search, Bell, Calenda
 import Image from 'next/image'
 import Link from 'next/link'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
-import { startTransition, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useTransition } from 'react'
+import { startTransition, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, useTransition } from 'react'
+import { z } from 'zod'
 import { RadarDailyBriefResponseSchema, handoffRoutes } from '@fincopilot/shared-types'
 import { Button } from '@/components/ui'
 import { MarketRateBenchmarkChart } from '@/components/charts/MarketRateBenchmarkChart'
@@ -15,23 +16,41 @@ import { DeskDialog } from '@/components/radar/DeskDialog'
 import { ThreatTrendBoard } from '@/components/radar/ThreatTrendBoard'
 import { EditorialImage } from '@/components/radar/EditorialImage'
 import { getReadingHistory, getSavedArticles, readingStoreEvent, toggleSavedArticle, type ReadingEntry } from '@/components/radar/ReadingStore'
+import { emptyRadarInterests, radarInterestsSnapshot, readRadarInterests, saveRadarInterests, subscribeToRadarInterests } from '@/components/radar/spotlight-consent'
 import { RecentActivity, ProfileStatus } from '@/components/home/OverviewWidgets'
 import { FinCopilotSpotlight } from '@/components/home/FinCopilotSpotlight'
 import { ApiError, apiClient } from '@/lib/api-client'
 import { marketOverviewQuery, sessionQuery } from '@/lib/workspace-data'
 
-type Source = { sourceKey: string; name: string; lastFetchStatus: string | null; lastAttemptAt: string | null; lastSuccessAt: string | null }
 type ArticleSource = { sourceName: string; url: string; firstSeenAt?: string | null; lastSeenAt?: string | null }
 type Article = { id: string; title: string; canonicalUrl?: string; publishedAt: string | null; image?: { url: string; proxyUrl?: string | null; alt: string; credit: string | null; sourceUrl: string | null } | null; categories: string[]; sources: ArticleSource[]; sourceName?: string | null; readMinutes?: number; trendReason?: string }
-type ArticlePage = { items: Article[]; page: { hasMore: boolean; nextCursor: string | null }; sources: Source[] }
 type AlertItem = { id: string; threatCategory: string; tacticSummary: string; preventionGuidance?: string | null; verificationStatus: string; publishedAt: string | null; evidence: { articleId?: string; sourceName: string; title?: string; url?: string }[] }
 type Highlight = Article & { editorialPriority?: 'HIGH' | 'STANDARD'; priorityReasons?: string[] | null }
 type RecommendationSignal = { categoryCode: string; source: 'PROFILE_GOAL' | 'SURVEY_TOPIC' | 'FORENSIC_HISTORY'; reason: string }
 
+const articlePage = z.object({
+  items: z.array(z.object({
+    id: z.string(), title: z.string(), canonicalUrl: z.string().optional(), publishedAt: z.string().nullable(),
+    image: z.object({ url: z.string(), proxyUrl: z.string().nullish(), alt: z.string(),
+      credit: z.string().nullable(), sourceUrl: z.string().nullable() }).nullish(),
+    categories: z.array(z.string()),
+    sourceName: z.string().nullish(), readMinutes: z.number().optional(), trendReason: z.string().optional(),
+    sources: z.array(z.object({ sourceName: z.string(), url: z.string(),
+      firstSeenAt: z.string().nullish(), lastSeenAt: z.string().nullish() })),
+  })),
+  page: z.object({ hasMore: z.boolean(), nextCursor: z.string().nullable() }),
+})
+
+const readArticlePage = (path: string) => apiClient.get(path, { schema: articlePage })
+
 const categoryLabels: Record<string, string> = {
   INTEREST_RATE: 'Lãi suất', BANKING: 'Ngân hàng', MARKET: 'Thị trường', POLICY: 'Chính sách', INFLATION: 'Lạm phát', FINANCIAL_FRAUD: 'Lừa đảo tài chính',
 }
-const threatCategoryLabels: Record<string, string> = { PHISHING: 'Lừa đảo qua đường dẫn hoặc tin nhắn', IMPERSONATION: 'Mạo danh', FAKE_LOAN: 'Vay giả mạo', INVESTMENT_SCAM: 'Đầu tư giả mạo' }
+const threatCategoryLabels: Record<string, string> = {
+  PHISHING: 'Lừa đảo qua đường dẫn hoặc tin nhắn', IMPERSONATION: 'Mạo danh', FAKE_LOAN: 'Vay giả mạo',
+  INVESTMENT_SCAM: 'Đầu tư giả mạo', LOAN_SHARK: 'Tín dụng đen', MALWARE: 'Phần mềm độc hại',
+  CRYPTO_SCAM: 'Lừa đảo tiền mã hóa', RECOVERY_SCAM: 'Lừa đảo thu hồi tiền',
+}
 const threatCategoryLabel = (value: string) => threatCategoryLabels[value] ?? value.replaceAll('_', ' ').toLocaleLowerCase('vi-VN')
 const threatIllustration = (alert: AlertItem) => {
   const summary = alert.tacticSummary.toLocaleLowerCase('vi-VN')
@@ -175,6 +194,16 @@ function RadarWorkspace() {
   const [tab, setTab] = useWorkspaceField('radar', 'tab')
   const { register } = useRadarDesk()
   const [panel, setPanel] = useState<DeskPanel | null>(null)
+  const panelTrigger = useRef<HTMLElement | null>(null)
+  const openPanel = useCallback((view: DeskPanel, trigger: HTMLElement) => {
+    panelTrigger.current = trigger
+    setPanel(view)
+  }, [])
+  const closePanel = () => {
+    setPanel(null)
+    panelTrigger.current?.focus({ preventScroll: true })
+    panelTrigger.current = null
+  }
   const [quickCheck, setQuickCheck] = useState('')
   const [savedEntries, setSavedEntries] = useState<ReadingEntry[]>([])
   const [historyEntries, setHistoryEntries] = useState<ReadingEntry[]>([])
@@ -217,9 +246,9 @@ function RadarWorkspace() {
   }, [changeTab, replaceQuery])
 
   useLayoutEffect(() => {
-    register({ openPanel: setPanel, selectView, isAlertsTab: tab === 'alerts' })
+    register({ openPanel, selectView, isAlertsTab: tab === 'alerts' })
     return () => register(undefined)
-  }, [register, selectView, tab])
+  }, [openPanel, register, selectView, tab])
 
   function chooseTopic(code: string) {
     const next = category === code ? '' : code
@@ -249,9 +278,9 @@ function RadarWorkspace() {
   const urlCategory = searchParams.get('category')
   useLayoutEffect(() => {
     if (urlTab) changeTab(urlTab)
-    else if (urlCategory !== null) changeTab('articles')
+    else setTab(current => urlCategory !== null || current === 'history' || current === 'saved' ? 'articles' : current)
     if (urlCategory !== null) setCategory(urlCategory)
-  }, [urlTab, urlCategory, changeTab, setCategory])
+  }, [pathname, urlTab, urlCategory, changeTab, setCategory, setTab])
   useEffect(() => {
     const refresh = () => { setSavedEntries(getSavedArticles()); setHistoryEntries(getReadingHistory()) }
     refresh()
@@ -262,11 +291,19 @@ function RadarWorkspace() {
   function saveArticle(article: Article) {
     toggleSavedArticle({ id: article.id, title: article.title, publishedAt: article.publishedAt, sourceName: article.sources[0]?.sourceName ?? article.sourceName ?? null })
   }
-  const [interests, setInterests] = useState<string[]>([])
-  const [personalizationEnabled, setPersonalizationEnabled] = useState(false)
-  const [includeProfileGoal, setIncludeProfileGoal] = useState(false)
-  const [includeSurveyTopics, setIncludeSurveyTopics] = useState(false)
-  const [includeForensicHistory, setIncludeForensicHistory] = useState(false)
+  const session = useQuery(sessionQuery)
+  const viewerId = session.data?.kind === 'user' ? session.data.user.id : undefined
+  const storedInterests = useSyncExternalStore(subscribeToRadarInterests, radarInterestsSnapshot, emptyRadarInterests)
+  const preferences = useMemo(() => readRadarInterests(storedInterests, viewerId), [storedInterests, viewerId])
+  const interests = useMemo(() => Array.isArray(preferences.topics)
+    ? preferences.topics.filter(topic => typeof topic === 'string' && Object.hasOwn(categoryLabels, topic)) : [], [preferences.topics])
+  const personalizationEnabled = preferences.enabled === true
+  const includeProfileGoal = preferences.includeProfileGoal === true
+  const includeSurveyTopics = preferences.includeSurveyTopics === true
+  const includeForensicHistory = preferences.includeForensicHistory === true
+  const includeLoans = preferences.includeLoans === true
+  const includeMemory = preferences.includeMemory === true
+  const persistInterests = (changes: Parameters<typeof saveRadarInterests>[1]) => saveRadarInterests(viewerId, changes)
   const [dailyBriefDay, setDailyBriefDay] = useState(vietnamCalendarDay)
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout>
@@ -279,43 +316,23 @@ function RadarWorkspace() {
     scheduleNextRefresh()
     return () => clearTimeout(timer)
   }, [])
-  useEffect(() => {
-    try {
-      const saved = JSON.parse(localStorage.getItem('fincopilot.radar.interests') ?? 'null') as { enabled?: boolean; topics?: string[]; includeProfileGoal?: boolean; includeSurveyTopics?: boolean; includeForensicHistory?: boolean } | null
-      setInterests(saved?.topics?.filter((topic) => topic in categoryLabels) ?? [])
-      setPersonalizationEnabled(saved?.enabled === true)
-      setIncludeProfileGoal(saved?.includeProfileGoal === true)
-      setIncludeSurveyTopics(saved?.includeSurveyTopics === true)
-      setIncludeForensicHistory(saved?.includeForensicHistory === true)
-    } catch { /* Ignore malformed local preferences. */ }
-  }, [])
-  function saveInterests(enabled: boolean, topics: string[]) {
-    setPersonalizationEnabled(enabled)
-    setInterests(topics)
-    localStorage.setItem('fincopilot.radar.interests', JSON.stringify({ enabled, topics, includeProfileGoal, includeSurveyTopics, includeForensicHistory }))
-  }
-  function saveConsent(profile: boolean, survey: boolean, forensic: boolean) {
-    setIncludeProfileGoal(profile); setIncludeSurveyTopics(survey); setIncludeForensicHistory(forensic)
-    localStorage.setItem('fincopilot.radar.interests', JSON.stringify({ enabled: personalizationEnabled, topics: interests, includeProfileGoal: profile, includeSurveyTopics: survey, includeForensicHistory: forensic }))
-  }
   const articlesQuery = useInfiniteQuery({
     queryKey: ['radar-articles', category, search, period, year, dateFrom, dateTo],
     initialPageParam: null as string | null,
     staleTime: 3 * 60_000,
+    retry: (failures, error) => !(error instanceof z.ZodError) && failures < 3,
     queryFn: ({ pageParam }) => {
       const params = new URLSearchParams({ limit: '10', ...(category ? { category } : {}), ...(search ? { search } : {}), ...(period !== 'all' && period !== 'year' && period !== 'custom' ? { period } : {}), ...(period === 'year' ? { year } : {}), ...(period === 'custom' && dateFrom ? { from: dateFrom } : {}), ...(period === 'custom' && dateTo ? { to: dateTo } : {}) })
       if (pageParam) params.set('cursor', pageParam)
-      return apiClient.get<ArticlePage>(`/radar/articles?${params}`)
+      return readArticlePage(`/radar/articles?${params}`)
     },
     getNextPageParam: (lastPage) => lastPage.page.hasMore ? lastPage.page.nextCursor ?? undefined : undefined,
   })
   const market = useQuery(marketOverviewQuery)
-  const session = useQuery(sessionQuery)
   const briefTab = urlTab ?? tab
   const briefVisible = briefTab === 'articles' || briefTab === 'personal'
-  const viewerId = session.data?.kind === 'user' ? session.data.user.id : undefined
   const alertsQuery = useQuery({ queryKey: ['radar-alerts'], enabled: tab === 'alerts', staleTime: 3 * 60_000, queryFn: () => apiClient.get<{ items: AlertItem[] }>('/radar/alerts') })
-  const fraudArticlesQuery = useQuery({ queryKey: ['radar-fraud-articles'], enabled: tab === 'alerts', staleTime: 3 * 60_000, queryFn: () => apiClient.get<ArticlePage>('/radar/articles?category=FINANCIAL_FRAUD&limit=5') })
+  const fraudArticlesQuery = useQuery({ queryKey: ['radar-fraud-articles'], enabled: tab === 'alerts', staleTime: 3 * 60_000, queryFn: () => readArticlePage('/radar/articles?category=FINANCIAL_FRAUD&limit=5') })
   const highlightsQuery = useQuery({ queryKey: ['radar-highlights'], enabled: tab === 'personal' || (!market.isPending && !market.data?.scamFinanceRail?.length), staleTime: 3 * 60_000, queryFn: () => apiClient.get<{ items: Highlight[]; ranking: string }>('/radar/articles/highlights') })
   const dailyBriefQuery = useQuery({
     queryKey: ['radar-daily-brief', viewerId ?? 'guest', dailyBriefDay, personalizationEnabled, interests, includeProfileGoal, includeSurveyTopics, includeForensicHistory],
@@ -340,7 +357,9 @@ function RadarWorkspace() {
     const full = articles.find((article) => article.id === item.id)
     return { ...full, id: item.id, title: item.title, publishedAt: item.publishedAt, categories: item.categories,
       sources: full?.sources ?? [], sourceName: item.sourceName, readMinutes: item.readMinutes, trendReason: item.trendReason,
-      image: item.imageUrl ? { url: item.imageUrl, proxyUrl: item.proxyUrl, alt: item.title, credit: item.sourceName, sourceUrl: full?.image?.sourceUrl ?? null } : null }
+      image: item.imageUrl ? { url: item.imageUrl, proxyUrl: item.proxyUrl, alt: item.title,
+        credit: full?.image?.url === item.imageUrl ? full.image.credit : null,
+        sourceUrl: full?.image?.url === item.imageUrl ? full.image.sourceUrl : null } : null }
   }) : articles.slice(0, 2)
   const featuredIds = new Set(featured.map((article) => article.id))
   const otherArticles = articles.filter((article) => !featuredIds.has(article.id))
@@ -420,19 +439,25 @@ function RadarWorkspace() {
         <div className="radar-preference-heading"><h3 id="radar-topics-title">Chọn chủ đề</h3><span aria-live="polite">{interests.length} chủ đề đã chọn</span></div>
         <div className="radar-v2-interest-list" role="group" aria-label="Chọn chủ đề quan tâm">{Object.entries(categoryLabels).map(([code, label]) => {
           const next = interests.includes(code) ? interests.filter((topic) => topic !== code) : [...interests, code]
-          return <button type="button" key={code} aria-pressed={interests.includes(code)} onClick={() => saveInterests(personalizationEnabled, next)}>{label}</button>
+          return <button type="button" key={code} aria-pressed={interests.includes(code)} onClick={() => persistInterests({ topics: next })}>{label}</button>
         })}</div>
         <div className="radar-preference-action"><p>Chủ đề được lưu trên thiết bị này ngay khi bạn chọn.</p>
-          <button className="radar-personal-action" type="button" aria-pressed={personalizationEnabled} onClick={() => saveInterests(!personalizationEnabled, interests)}>{personalizationEnabled ? 'Tắt gợi ý cá nhân' : 'Bật gợi ý cá nhân'}</button>
+          <button className="radar-personal-action" type="button" aria-pressed={personalizationEnabled} onClick={() => persistInterests({ enabled: !personalizationEnabled })}>{personalizationEnabled ? 'Tắt gợi ý cá nhân' : 'Bật gợi ý cá nhân'}</button>
         </div>
       </section>
       <section className="radar-preference-privacy" aria-labelledby="radar-privacy-title">
         <div className="radar-preference-heading"><h3 id="radar-privacy-title">Quyền dùng dữ liệu</h3><span>Tùy chọn</span></div>
         <p className="radar-privacy-intro">Các dữ liệu dưới đây chỉ được dùng khi bạn bật gợi ý cá nhân và cho phép từng mục riêng.</p>
         <fieldset className="radar-consent-options"><legend className="sr-only">Cho phép dùng thêm tín hiệu</legend>
-          <label className="radar-consent-row"><span className="radar-consent-copy"><strong>Mục tiêu trong hồ sơ tài chính</strong><span id="radar-consent-profile-desc">Dùng mục tiêu bạn đã lưu để ưu tiên tin liên quan.</span></span><span className="radar-consent-toggle"><span aria-hidden="true">{includeProfileGoal ? 'Bật' : 'Tắt'}</span><input type="checkbox" aria-label="Mục tiêu trong hồ sơ tài chính" aria-describedby="radar-consent-profile-desc" checked={includeProfileGoal} onChange={(event) => saveConsent(event.target.checked, includeSurveyTopics, includeForensicHistory)} /></span></label>
-          <label className="radar-consent-row"><span className="radar-consent-copy"><strong>Loại Khảo sát đã dùng gần đây</strong><span id="radar-consent-survey-desc">Dùng loại khảo sát gần đây để chọn tin phù hợp hơn.</span></span><span className="radar-consent-toggle"><span aria-hidden="true">{includeSurveyTopics ? 'Bật' : 'Tắt'}</span><input type="checkbox" aria-label="Loại Khảo sát đã dùng gần đây" aria-describedby="radar-consent-survey-desc" checked={includeSurveyTopics} onChange={(event) => saveConsent(includeProfileGoal, event.target.checked, includeForensicHistory)} /></span></label>
-          <label className="radar-consent-row"><span className="radar-consent-copy"><strong>Kết quả Giám định rủi ro cao trong 30 ngày</strong><span id="radar-consent-forensic-desc">Chỉ dùng dấu hiệu có rủi ro cao; không đọc tài liệu, QR hay thông tin tổ chức.</span></span><span className="radar-consent-toggle"><span aria-hidden="true">{includeForensicHistory ? 'Bật' : 'Tắt'}</span><input type="checkbox" aria-label="Kết quả Giám định rủi ro cao trong 30 ngày" aria-describedby="radar-consent-forensic-desc" checked={includeForensicHistory} onChange={(event) => saveConsent(includeProfileGoal, includeSurveyTopics, event.target.checked)} /></span></label>
+          <label className="radar-consent-row"><span className="radar-consent-copy"><strong>Mục tiêu trong hồ sơ tài chính</strong><span id="radar-consent-profile-desc">Dùng mục tiêu bạn đã lưu để ưu tiên tin liên quan.</span></span><span className="radar-consent-toggle"><span aria-hidden="true">{includeProfileGoal ? 'Bật' : 'Tắt'}</span><input type="checkbox" aria-label="Mục tiêu trong hồ sơ tài chính" aria-describedby="radar-consent-profile-desc" checked={includeProfileGoal} onChange={(event) => persistInterests({ includeProfileGoal: event.target.checked })} /></span></label>
+          <label className="radar-consent-row"><span className="radar-consent-copy"><strong>Loại Khảo sát đã dùng gần đây</strong><span id="radar-consent-survey-desc">Dùng loại khảo sát gần đây để chọn tin phù hợp hơn.</span></span><span className="radar-consent-toggle"><span aria-hidden="true">{includeSurveyTopics ? 'Bật' : 'Tắt'}</span><input type="checkbox" aria-label="Loại Khảo sát đã dùng gần đây" aria-describedby="radar-consent-survey-desc" checked={includeSurveyTopics} onChange={(event) => persistInterests({ includeSurveyTopics: event.target.checked })} /></span></label>
+          <label className="radar-consent-row"><span className="radar-consent-copy"><strong>Kết quả Giám định rủi ro cao trong 30 ngày</strong><span id="radar-consent-forensic-desc">Chỉ dùng dấu hiệu có rủi ro cao; không đọc tài liệu, QR hay thông tin tổ chức.</span></span><span className="radar-consent-toggle"><span aria-hidden="true">{includeForensicHistory ? 'Bật' : 'Tắt'}</span><input type="checkbox" aria-label="Kết quả Giám định rủi ro cao trong 30 ngày" aria-describedby="radar-consent-forensic-desc" checked={includeForensicHistory} onChange={(event) => persistInterests({ includeForensicHistory: event.target.checked })} /></span></label>
+          <label className="radar-consent-row"><span className="radar-consent-copy"><strong>Các khoản vay đang theo dõi</strong><span id="radar-consent-loans-desc">Dùng tổ chức cho vay và số tiền trả nợ hằng tháng để tổng hợp tin liên quan.</span></span><span className="radar-consent-toggle"><span aria-hidden="true">{includeLoans ? 'Bật' : 'Tắt'}</span><input type="checkbox" aria-label="Các khoản vay đang theo dõi" aria-describedby="radar-consent-loans-desc" checked={includeLoans} onChange={(event) => {
+            persistInterests({ includeLoans: event.target.checked })
+          }} /></span></label>
+          <label className="radar-consent-row"><span className="radar-consent-copy"><strong>Ghi nhớ tài chính</strong><span id="radar-consent-memory-desc">Dùng các ghi nhớ đã lưu để chọn ngân hàng và chủ đề liên quan.</span></span><span className="radar-consent-toggle"><span aria-hidden="true">{includeMemory ? 'Bật' : 'Tắt'}</span><input type="checkbox" aria-label="Ghi nhớ tài chính" aria-describedby="radar-consent-memory-desc" checked={includeMemory} onChange={(event) => {
+            persistInterests({ includeMemory: event.target.checked })
+          }} /></span></label>
         </fieldset>
         <p className="radar-consent-summary">Chỉ dùng từng tín hiệu khi bạn bật quyền tương ứng. Bạn có thể tắt từng quyền bất cứ lúc nào.</p>
         <details className="radar-consent-details">
@@ -537,7 +562,7 @@ function RadarWorkspace() {
       <header className="radar-personal-feed-head">
         <div><h2 id="radar-personal-feed-title">{hasPersonalStories ? 'Tin theo lựa chọn của bạn' : 'Tin thị trường'}</h2>
           <p>{hasPersonalStories ? 'Dựa trên chủ đề và dữ liệu bạn đã cho phép.' : 'Bản tin công khai cho mọi người.'}</p></div>
-        <button type="button" onClick={() => setPanel('preferences')}>Tùy chỉnh <ArrowUpRight size={15} aria-hidden="true" /></button>
+        <button type="button" onClick={event => openPanel('preferences', event.currentTarget)}>Tùy chỉnh <ArrowUpRight size={15} aria-hidden="true" /></button>
       </header>
       {personalizationEnabled && signalsQuery.isError && (includeProfileGoal || includeSurveyTopics || includeForensicHistory) && <p role="status" className="radar-recommendation-status">Không tải được tín hiệu được phép; vẫn dùng chủ đề đã chọn.</p>}
       {articlesQuery.isPending && publicStories.length === 0 && <p role="status" className="radar-state-message">Đang tải tin thị trường…</p>}
@@ -585,11 +610,11 @@ function RadarWorkspace() {
         </article>)}
         {tab === 'personal' && !market.isPending && !market.isError && railItems.length === 0 && railFallback.length === 0 && <p className="desk-rail-empty">Chưa có tin khác ngoài bản tin đang đọc.</p>}
         <section className="desk-personal-card"><h2>Gợi ý bản tin</h2><p>Chọn chủ đề bạn muốn theo dõi.</p>
-          {tab !== 'personal' && <button onClick={() => setPanel('preferences')}>Tùy chỉnh <ArrowUpRight size={15} aria-hidden="true" /></button>}</section>
-        <section className="desk-section desk-activity-entry"><h2>Hoạt động gần đây</h2><button className="desk-underline" onClick={() => setPanel('history')}>Xem hoạt động <ArrowUpRight size={14} aria-hidden="true" /></button></section></>}
+          {tab !== 'personal' && <button type="button" onClick={event => openPanel('preferences', event.currentTarget)}>Tùy chỉnh <ArrowUpRight size={15} aria-hidden="true" /></button>}</section>
+        <section className="desk-section desk-activity-entry"><h2>Hoạt động gần đây</h2><button type="button" className="desk-underline" onClick={event => openPanel('history', event.currentTarget)}>Xem hoạt động <ArrowUpRight size={14} aria-hidden="true" /></button></section></>}
       </aside>
     </div></main>
-    {panel && <DeskDialog title={panelTitles[panel]} close={()=>setPanel(null)}>
+    {panel && <DeskDialog title={panelTitles[panel]} close={closePanel}>
       {panel==='preferences' && preferenceControls}
       {panel==='history' && <RecentActivity/>}{panel==='profile' && <ProfileStatus/>}
       {panel==='topics' && <><div className="desk-cloud">{showTopics(Object.entries(categoryLabels))}</div><div className="radar-date-controls">
@@ -599,7 +624,10 @@ function RadarWorkspace() {
             {period === 'year' && <label><span className="sr-only">Năm công bố</span><select aria-label="Năm công bố" value={year} onChange={(event) => setYear(event.target.value)}>{Array.from({ length: 11 }, (_, index) => String(new Date().getFullYear() - index)).map((item) => <option key={item} value={item}>{item}</option>)}</select></label>}
             {period === 'custom' && <><label><span className="sr-only">Từ ngày</span><input type="date" aria-label="Từ ngày" value={dateFrom} onChange={(event) => setDateFrom(event.target.value)} /></label><label><span className="sr-only">Đến ngày</span><input type="date" aria-label="Đến ngày" value={dateTo} onChange={(event) => setDateTo(event.target.value)} /></label></>}
           </div>
-        <button className="desk-small-button" onClick={()=>{setPanel(null);selectView('articles')}}>Xem kết quả</button></>}
+        <button className="desk-small-button" onClick={event => {
+          selectView('articles')
+          event.currentTarget.closest('dialog')?.close()
+        }}>Xem kết quả</button></>}
     </DeskDialog>}
   </>
 }

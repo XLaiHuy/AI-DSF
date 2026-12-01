@@ -12,6 +12,10 @@ if (process.env.NODE_ENV === 'production') {
   if (/localhost|127\.0\.0\.1/u.test(process.env.DATABASE_URL ?? '')) problems.push('DATABASE_URL still points to localhost')
   if (/localhost|127\.0\.0\.1/u.test(process.env.REDIS_URL ?? '')) problems.push('REDIS_URL still points to localhost')
   if (process.env.ADMIN_SEED_PASSWORD === 'Admin@FinCopilot2026!') problems.push('Replace the default ADMIN_SEED_PASSWORD before production')
+  if (process.env.SEED_DEMO_JUDGE === 'true' &&
+    (!process.env.DEMO_JUDGE_PASSWORD?.trim() || process.env.DEMO_JUDGE_PASSWORD === 'Demo@FinCopilot2026!')) {
+    problems.push('Set a custom DEMO_JUDGE_PASSWORD before enabling SEED_DEMO_JUDGE in production')
+  }
 }
 
 if (problems.length) {

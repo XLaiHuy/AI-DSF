@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { InjectQueue, Processor, WorkerHost } from '@nestjs/bullmq'
 import { BadRequestException, Injectable, Logger, NotFoundException, OnModuleInit, Optional } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
-import type { ArticleImpactAnalysis, Prisma } from '@prisma/client'
+import { Prisma, type ArticleImpactAnalysis } from '@prisma/client'
 import type { Job, Queue } from 'bullmq'
 import { z } from 'zod'
 import { PrismaService } from '../../common/prisma.service'
@@ -21,6 +21,8 @@ import { invalidateThreatTrends, readThreatTrends, threatTrendCacheKey } from '.
 
 import { relevantArticleWhere, relevantHeadline } from './legal-feed'
 import { cleanArticleSummary, decodeArticleEntities, extractArticleExcerpt, extractArticleMetaSummary, looksEnglishAnalysis, redactArticlePii } from './radar-article-insight'
+import { isSyndicationFeed } from './feed-source'
+import { numericClaims, radarThreatCategory, sourceBackedRateDelta, sourceConfirmsRateDelta } from './radar-source-grounding'
 
 const categoryKeywords: Record<string, string[]> = {
   INTEREST_RATE: ['lãi suất', 'lãi vay', 'lãi suất huy động', 'rate'],
@@ -216,25 +218,47 @@ function tag(block: string, name: string): string {
   return decodeXml(tagValue(block, name))
 }
 
+function feedLink(raw: string, base: string) {
+  if (!raw.trim()) return null
+  try {
+    const url = new URL(raw, base)
+    return /^https?:$/u.test(url.protocol) && !url.username && !url.password ? url.toString() : null
+  } catch {
+    return null
+  }
+}
+
 export function parseFeed(text: string, sourceType: string, endpoint: string): FeedEntry[] {
-  const entries = [...text.matchAll(/<(?:item|entry)\b[^>]*>([\s\S]*?)<\/(?:item|entry)>/gi)].map(([, block]) => {
-    const rawLink = tag(block, 'link') || /<link\b[^>]*href=["']([^"']+)["']/i.exec(block)?.[1] || ''
-    const date = tag(block, 'pubDate') || tag(block, 'published') || tag(block, 'updated')
-    const parsedDate = date ? new Date(date) : null
-    return {
-      title: tag(block, 'title'), url: rawLink ? new URL(rawLink, endpoint).toString() : '',
-      publishedAt: parsedDate && Number.isFinite(parsedDate.getTime()) ? parsedDate : null,
+  const entries = [...text.matchAll(/<(item|entry)\b[^>]*>([\s\S]*?)<\/\1>/gi)].flatMap(([, type, block]) => {
+    const atom = type.toLowerCase() === 'entry'
+    const links = Array.from(block.matchAll(/<link\b([^>]+)>/gi), ([, attrs]) => ({
+      rel: /(?:^|\s)rel\s*=\s*(["'])(.*?)\1/iu.exec(attrs)?.[2].toLowerCase() ?? '',
+      url: feedLink(decodeArticleEntities(/(?:^|\s)href\s*=\s*(["'])(.*?)\1/iu.exec(attrs)?.[2] ?? ''), endpoint),
+    }))
+    const alternate = links.find(link => link.rel === 'alternate' && link.url)?.url
+    const defaultLink = links.find(link => !link.rel && link.url)?.url
+    const url = atom ? alternate ?? defaultLink : feedLink(tag(block, 'link'), endpoint) ?? alternate ?? defaultLink
+    const title = tag(block, 'title')
+    if (!url || !title) return []
+    const dateTags = atom ? ['published', 'updated'] : ['pubDate', 'published', 'updated']
+    const publishedAt = dateTags.map(name => new Date(tag(block, name))).find(date => Number.isFinite(date.getTime())) ?? null
+    return [{
+      title, url,
+      publishedAt,
       description: cleanArticleSummary(tagValue(block, 'description') || tagValue(block, 'summary') || tagValue(block, 'content')) ?? '',
       imageUrl: articleImageUrl(block, endpoint),
-    }
-  }).filter((entry) => entry.title && entry.url)
+    }]
+  })
   if (entries.length || sourceType.toUpperCase() !== 'WEB') return entries.slice(0, 100)
 
   // Basic public-page fallback for the two official web sources; only article links are retained.
-  const origin = new URL(endpoint).origin
   return [...text.matchAll(/<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi)]
-    .map(([, href, label]) => ({ title: decodeXml(label), url: new URL(href, origin).toString(), publishedAt: null, description: '', imageUrl: null }))
-    .filter((entry) => entry.title.length >= 18 && /^https?:/i.test(entry.url) && !/javascript:|#/.test(entry.url))
+    .flatMap(([, href, label]) => {
+      const url = feedLink(href, endpoint)
+      const title = decodeXml(label)
+      return url && title.length >= 18 && !url.includes('#')
+        ? [{ title, url, publishedAt: null, description: '', imageUrl: null }] : []
+    })
     .slice(0, 40)
 }
 
@@ -485,12 +509,18 @@ export class RadarService extends WorkerHost implements OnModuleInit {
     }))
     const articleItems: BriefCandidate[] = articles.map((article) => {
       const analysis = article.impactAnalyses[0]
-      const facts = Array.isArray(analysis?.extractedFactsJson) ? analysis.extractedFactsJson.filter((item): item is string => typeof item === 'string').slice(0, 3).map((fact) => fact.slice(0, 180)) : []
+      const sourceNumbers = new Set(numericClaims([article.title, article.summaryText].join('\n')))
+      const provenNumbers = z.object({ sourceNumbers: z.array(z.string()) }).safeParse(analysis?.aiAssessmentJson).data
+      for (const claim of provenNumbers?.sourceNumbers ?? []) sourceNumbers.add(claim)
+      const facts = (impactFacts.safeParse(analysis?.extractedFactsJson).data ?? [])
+        .filter(fact => numericClaims(fact).every(claim => sourceNumbers.has(claim)))
+      const sourceFacts = [article.summaryText, ...facts].filter((fact): fact is string => Boolean(fact))
+        .slice(0, 3).map(fact => fact.slice(0, 180))
       return {
         id: article.id, kind: 'ARTICLE', title: article.title, publishedAt: article.publishedAt,
         updatedAt: article.updatedAt, categories: article.categories.map((category) => category.categoryCode), verificationStatus: null,
         sources: article.sources.map((source) => ({ sourceName: source.source.name, sourceTitle: article.title, url: source.sourceUrl, sourcePublishedAt: article.publishedAt })),
-        sourceFacts: facts,
+        sourceFacts,
       }
     })
     const priority = (item: BriefCandidate) => item.kind === 'ALERT'
@@ -542,7 +572,11 @@ export class RadarService extends WorkerHost implements OnModuleInit {
         const candidate = byId.get(item.referenceId)
         if (!candidate || item.sourceTitle !== candidate.title || seen.has(candidate.id) || !candidate.sources.some((source) => validHttpsUrl(source.url))) continue
         seen.add(candidate.id)
-        generated.push({ referenceId: candidate.id, summary: item.summary, interpretation: item.interpretation, generatedByAi: true })
+        const sourceNumbers = new Set(numericClaims([candidate.title, ...candidate.sourceFacts].join('\n')))
+        const grounded = numericClaims([item.summary, item.interpretation].join('\n')).every(claim => sourceNumbers.has(claim))
+        generated.push(grounded
+          ? { referenceId: candidate.id, summary: item.summary, interpretation: item.interpretation, generatedByAi: true }
+          : { referenceId: candidate.id, summary: candidate.title, interpretation: null, generatedByAi: false })
       }
       // Newly published verified warnings are retained and placed first even if the model omits one.
       const recentVerified = candidates.filter((item) => item.kind === 'ALERT' && item.verificationStatus === 'VERIFIED' && item.publishedAt && Date.now() - item.publishedAt.getTime() <= 48 * 60 * 60_000)
@@ -622,7 +656,8 @@ export class RadarService extends WorkerHost implements OnModuleInit {
     return {
       ...this.articleDto(article),
       summaryText,
-      analysis: analysis ? { mode: analysis.analysisMode, facts: analysis.extractedFactsJson, assessment: analysis.aiAssessmentJson, suggestedRateDelta: analysis.suggestedRateDelta?.toString() ?? null } : null,
+      analysis: analysis ? { mode: analysis.analysisMode, facts: analysis.extractedFactsJson, assessment: analysis.aiAssessmentJson,
+        suggestedRateDelta: sourceBackedRateDelta({ ...article, summaryText }, analysis) } : null,
     }
   }
 
@@ -737,14 +772,15 @@ export class RadarService extends WorkerHost implements OnModuleInit {
     const mode = profile ? 'PERSONALIZED' : 'GENERAL'
     const citations = article.sources.map(source => ({ sourceId: source.sourceId, url: source.sourceUrl, sourceName: source.source.name }))
     try {
-      const saved = await this.resolveImpact({ ...article, summaryText: await this.articleSummary(article) }, profile, true)
+      const summarized = { ...article, summaryText: await this.articleSummary(article) }
+      const saved = await this.resolveImpact(summarized, profile, true)
       const assessment = impactAssessment.safeParse(saved.aiAssessmentJson).data
       const assumptions = profile ? ['Diễn giải theo mục tiêu, khẩu vị rủi ro, thu chi/dự phòng và các khoản vay còn lại đã cung cấp.']
         : ['Phân tích tổng quát từ tiêu đề, tóm tắt và nội dung nguồn; không dùng hồ sơ cá nhân.']
       return {
         mode, facts: impactFacts.safeParse(saved.extractedFactsJson).data ?? [],
         assessment: assessment?.text ?? null, actionItems: assessment?.actionItems ?? [],
-        suggestedRateDelta: saved.suggestedRateDelta?.toString() ?? null, assumptions, citations, createdAt: saved.createdAt,
+        suggestedRateDelta: sourceBackedRateDelta(summarized, saved), assumptions, citations, createdAt: saved.createdAt,
       }
     } catch (error) {
       this.logger.warn({ event: 'radar_impact_unavailable', articleId: id, mode, reason: error instanceof Error ? error.message : 'unknown' })
@@ -801,13 +837,19 @@ export class RadarService extends WorkerHost implements OnModuleInit {
     if (looksEnglishAnalysis(output.extractedFacts, output.aiAssessment, output.actionItems) || !output.aiAssessment.trim()) {
       throw new Error('Phân tích tiếng Việt chưa khả dụng.')
     }
-    const facts = output.extractedFacts.slice(0, 5).map(safeImpactText)
+    const sourceText = [safeImpactText(article.title), article.summaryText, bodyExcerpt].filter(Boolean).join('\n')
+    const sourceNumbers = [...new Set(numericClaims(sourceText))]
+    const facts = output.extractedFacts.map(safeImpactText)
+      .filter(fact => numericClaims(fact).every(claim => sourceNumbers.includes(claim))).slice(0, 5)
+    const sourceRateVerified = output.suggestedRateDelta != null && sourceConfirmsRateDelta(sourceText, output.suggestedRateDelta)
+    const suggestedRateDelta = sourceRateVerified ? output.suggestedRateDelta ?? null : null
     const assessment = { text: safeImpactText(output.aiAssessment), topics: output.topics,
-      actionItems: (output.actionItems ?? []).map(safeImpactText), contextStamp }
-    if (!persist) return { extractedFactsJson: facts, aiAssessmentJson: assessment, suggestedRateDelta: output.suggestedRateDelta, createdAt: new Date() }
+      actionItems: (output.actionItems ?? []).map(safeImpactText), contextStamp, sourceNumbers, sourceRateVerified }
+    if (!persist) return { extractedFactsJson: facts, aiAssessmentJson: assessment, suggestedRateDelta, createdAt: new Date() }
 
+    const bodySource = bodyExcerpt ? article.sources.find(source => validHttpsUrl(source.sourceUrl)) : undefined
     const trustedLink = !profile && output.isFraudAlert && output.indicators.length > 0
-      ? article.sources.find(source => source.source.isTrustedForAlerts) : undefined
+      ? article.sources.find(source => source.source.isTrustedForAlerts && (!bodyExcerpt || source === bodySource)) : undefined
     const trusted = trustedLink ? (await this.threatMemory.get()).trusted : undefined
     return this.prisma.$transaction(async tx => {
       // Keep the provider call outside the lock and re-read after acquiring it across workers.
@@ -817,14 +859,14 @@ export class RadarService extends WorkerHost implements OnModuleInit {
       const saved = await tx.articleImpactAnalysis.create({ data: {
         id: randomUUID(), articleId: article.id, profileId: latest.where.profileId, analysisMode: latest.where.analysisMode,
         extractedFactsJson: facts, aiAssessmentJson: assessment,
-        suggestedRateDelta: output.suggestedRateDelta, llmProvider: 'gateway', llmModel: 'configured',
+        suggestedRateDelta, llmProvider: 'gateway', llmModel: 'configured',
       } })
       if (trustedLink && trusted) {
         await attachThreatDraft(tx, this.threatMemory, {
           source: { articleId: article.id, sourceId: trustedLink.sourceId, url: trustedLink.sourceUrl,
             title: article.title, publishedAt: article.publishedAt },
           draft: {
-            threatCategory: 'PHISHING', tacticSummary: (assessment.text.trim() || safeImpactText(article.title)).slice(0, 800),
+            threatCategory: radarThreatCategory(sourceText), tacticSummary: (assessment.text.trim() || safeImpactText(article.title)).slice(0, 800),
             preventionGuidance: 'Không chia sẻ mã OTP, không chuyển phí để mở khóa khoản vay. Hãy xác minh trực tiếp qua kênh chính thức.',
             indicators: output.indicators.slice(0, 40),
           },
@@ -866,7 +908,10 @@ export class RadarService extends WorkerHost implements OnModuleInit {
       const response = await fetch(source.endpointUrl, { signal: AbortSignal.timeout(12_000), headers: { 'user-agent': 'FinCopilotRadar/1.0 (+contact project team)', accept: 'application/rss+xml, application/atom+xml, text/html;q=0.8' } })
       if (!response.ok) throw new Error(`HTTP ${response.status}`)
       const body = (await response.text()).slice(0, 2_000_000)
-      const entries = parseFeed(body, source.sourceType, source.endpointUrl).filter(entry => relevantHeadline(source.sourceKey, entry.title))
+      if (source.sourceType.toUpperCase() !== 'WEB' && !isSyndicationFeed(body)) {
+        throw new Error(`Invalid syndication feed (content type: ${response.headers.get('content-type') ?? 'unknown'})`)
+      }
+      const entries = parseFeed(body, source.sourceType, response.url || source.endpointUrl).filter(entry => relevantHeadline(source.sourceKey, entry.title))
       const ogBudget = { remaining: 5 }
       const analysisBudget = { remaining: 10 }
       for (const entry of entries) await this.upsertEntry(source, entry, ogBudget, analysisBudget)
@@ -894,15 +939,29 @@ export class RadarService extends WorkerHost implements OnModuleInit {
     let normalizedUrl: string
     try { sourceUrl = new URL(entry.url, 'https://invalid.local').toString(); normalizedUrl = normalizeUrl(sourceUrl) } catch { return }
     if (!/^https?:$/.test(new URL(sourceUrl).protocol) || !entry.title) return
-    const summaryText = entry.description || undefined
+    const summaryText = entry.description || null
     const hash = createHash('sha256').update(`${entry.title.trim().toLocaleLowerCase('vi')}|${entry.description.trim().toLocaleLowerCase('vi')}|${entry.publishedAt?.toISOString() ?? ''}`).digest('hex')
     const exact = await this.prisma.articleSource.findFirst({
       where: { sourceId: source.id, normalizedSourceUrl: normalizedUrl },
-      select: { articleId: true, lastSeenAt: true },
+      select: { articleId: true, lastSeenAt: true, sourceUrl: true },
     })
     const canonical = exact
       ? await this.prisma.marketArticle.findUnique({ where: { id: exact.articleId } })
       : await this.prisma.marketArticle.findFirst({ where: { contentHash: hash, feedStatus: 'ACTIVE' }, orderBy: { createdAt: 'asc' } })
+    const changed = Boolean(exact && canonical?.contentHash && canonical.contentHash !== hash)
+    const categories = categoriesFor(`${entry.title} ${entry.description}`)
+    if (changed && canonical) {
+      try {
+        await this.prisma.marketArticle.update({
+          where: { id: canonical.id, contentHash: canonical.contentHash },
+          data: { title: entry.title, summaryText, publishedAt: entry.publishedAt, contentHash: hash, updatedAt: new Date(),
+            categories: { deleteMany: {}, create: categories.map(categoryCode => ({ categoryCode })) } },
+        })
+      } catch (error) {
+        if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') return
+        throw error
+      }
+    }
     let resolvedImageUrl = entry.imageUrl
     if (!resolvedImageUrl && !canonical?.imageUrl && ogBudget.remaining > 0) {
       ogBudget.remaining -= 1
@@ -910,25 +969,30 @@ export class RadarService extends WorkerHost implements OnModuleInit {
     }
     const article = canonical ?? await this.prisma.marketArticle.upsert({
       where: { canonicalUrl: normalizedUrl },
-      create: { id: randomUUID(), canonicalUrl: normalizedUrl, title: entry.title, summaryText, publishedAt: entry.publishedAt, contentHash: hash, feedStatus: 'ACTIVE', imageUrl: resolvedImageUrl },
+      create: { id: randomUUID(), canonicalUrl: normalizedUrl, title: entry.title, summaryText, publishedAt: entry.publishedAt, contentHash: hash, feedStatus: 'ACTIVE' },
       update: { title: entry.title, summaryText: summaryText ?? undefined, publishedAt: entry.publishedAt ?? undefined, contentHash: hash, updatedAt: new Date() },
     })
     const missingImage = resolvedImageUrl && !article.imageUrl ? resolvedImageUrl : undefined
-    const missingSummary = summaryText && !article.summaryText ? summaryText : undefined
-    if (missingImage || missingSummary) await this.prisma.marketArticle.update({
-      where: { id: article.id },
-      data: { imageUrl: missingImage, summaryText: missingSummary },
+    const missingSummary = !changed && summaryText && !article.summaryText ? summaryText : undefined
+    if (missingSummary) await this.prisma.marketArticle.updateMany({
+      where: { id: article.id, summaryText: null }, data: { summaryText: missingSummary },
     })
     const seenAt = new Date()
-    if (exact?.lastSeenAt instanceof Date && seenAt.getTime() - exact.lastSeenAt.getTime() < 6 * 3_600_000) return
-    await this.prisma.articleSource.upsert({
+    const seenRecently = !changed && exact?.lastSeenAt instanceof Date && seenAt.getTime() - exact.lastSeenAt.getTime() < 6 * 3_600_000
+    const sourceRecord = seenRecently ? exact : await this.prisma.articleSource.upsert({
       where: { articleId_sourceId: { articleId: article.id, sourceId: source.id } },
       create: { articleId: article.id, sourceId: source.id, sourceUrl, normalizedSourceUrl: normalizedUrl, firstSeenAt: seenAt, lastSeenAt: seenAt },
       update: { lastSeenAt: seenAt },
+      select: { sourceUrl: true },
     })
-    const categories = categoriesFor(`${entry.title} ${entry.description}`)
-    for (const categoryCode of categories) await this.prisma.articleCategory.upsert({ where: { articleId_categoryCode: { articleId: article.id, categoryCode } }, create: { articleId: article.id, categoryCode }, update: {} })
-    if (!exact && analysisBudget.remaining > 0) {
+    // One article can have only one link per publisher. Keep the image paired with that exact link.
+    if (missingImage && sourceRecord?.sourceUrl === sourceUrl) await this.prisma.marketArticle.updateMany({
+      where: { id: article.id, imageUrl: null },
+      data: { imageUrl: missingImage, imageSourceId: source.id },
+    })
+    if (seenRecently) return
+    if (!changed) for (const categoryCode of categories) await this.prisma.articleCategory.upsert({ where: { articleId_categoryCode: { articleId: article.id, categoryCode } }, create: { articleId: article.id, categoryCode }, update: {} })
+    if ((!exact || changed) && analysisBudget.remaining > 0) {
       analysisBudget.remaining -= 1
       await this.classifyIngestion(article.id)
     }
@@ -951,9 +1015,9 @@ export class RadarService extends WorkerHost implements OnModuleInit {
     return image
   }
 
-  private articleDto(row: { id: string; title: string; canonicalUrl: string; publishedAt: Date | null; imageUrl: string | null; categories: Array<{ categoryCode: string }>; sources: Array<{ sourceId: string; sourceUrl: string; firstSeenAt: Date; lastSeenAt: Date; source: { id: string; name: string; sourceKey: string } }> }) {
+  private articleDto(row: { id: string; title: string; canonicalUrl: string; publishedAt: Date | null; imageUrl: string | null; imageSourceId?: string | null; categories: Array<{ categoryCode: string }>; sources: Array<{ sourceId: string; sourceUrl: string; firstSeenAt: Date; lastSeenAt: Date; source: { id: string; name: string; sourceKey: string } }> }) {
     const imageUrl = row.imageUrl && validHttpsUrl(row.imageUrl) ? row.imageUrl : null
-    const imageSource = row.sources[0]
+    const imageSource = row.sources.find(source => source.sourceId === row.imageSourceId)
     return { id: row.id, title: row.title, canonicalUrl: row.canonicalUrl, publishedAt: row.publishedAt,
       image: imageUrl ? { url: imageUrl, proxyUrl: `/api/v1/radar/image-proxy?url=${encodeURIComponent(imageUrl)}`, alt: row.title, credit: imageSource?.source.name ?? null, sourceUrl: imageSource?.sourceUrl ?? null } : null,
       categories: row.categories.map((item) => item.categoryCode), sources: row.sources.map((item) => ({ sourceId: item.source.id, sourceKey: item.source.sourceKey, sourceName: item.source.name, url: item.sourceUrl, firstSeenAt: item.firstSeenAt, lastSeenAt: item.lastSeenAt })) }

@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { BadRequestException, ConflictException, Injectable, NotFoundException, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common'
 import { Prisma, type UserFinancialGoal as GoalRow, type UserLoanAccount as LoanRow } from '@prisma/client'
-import { portfolioDebtTotals, simulateDebtPayoffStrategies, simulatePortfolioStress } from '@fincopilot/financial-math'
+import { portfolioDebtTotals, simulateDebtPayoffStrategies, simulatePortfolioStress, type PortfolioLoan } from '@fincopilot/financial-math'
 import {
   UserFinancialGoalSchema, UserLoanAccountInputSchema, UserLoanAccountSchema,
   type SessionContext, type UserFinancialGoalInput, type UserLoanAccountInput,
@@ -12,6 +12,22 @@ import { maskPii } from '../../common/pii-masker'
 import { catalogInstitutions } from '../../common/catalog-institutions'
 import { PrismaService } from '../../common/prisma.service'
 import type { PortfolioOptimization } from './portfolio-optimizer.worker'
+
+type DebtProfile = {
+  otherMonthlyDebtVnd?: Pick<Prisma.Decimal, 'toFixed'> | null
+  existingDebtPaymentVnd?: Pick<Prisma.Decimal, 'toFixed'> | null
+}
+
+export function reconcilePortfolioDebt(loans: readonly PortfolioLoan[], profile: DebtProfile | null) {
+  const other = profile?.otherMonthlyDebtVnd?.toFixed() ?? '0'
+  const declared = profile?.existingDebtPaymentVnd?.toFixed()
+  if (!loans.length) return portfolioDebtTotals(loans, declared ?? other)
+  const tracked = portfolioDebtTotals(loans, other)
+  if (!declared || !new Prisma.Decimal(other).isZero()) return tracked
+  const remainder = Prisma.Decimal.max(0, new Prisma.Decimal(declared).sub(tracked.loanMonthlyDebtVnd))
+  return { ...tracked, otherMonthlyDebtVnd: remainder.toFixed(),
+    totalMonthlyDebtVnd: remainder.add(tracked.loanMonthlyDebtVnd).toFixed() }
+}
 
 export function requirePortfolioUser(session: SessionContext) {
   if (session.kind !== 'user') throw new UnauthorizedException('Đăng nhập để quản lý Sổ vay và mục tiêu.')
@@ -92,16 +108,12 @@ export class PortfolioService {
   async listLoans(session: SessionContext) {
     const userId = requirePortfolioUser(session)
     const [loans, profile] = await Promise.all([this.getLoans(userId), this.prisma.financialProfile.findUnique({ where: { userId } })])
-    return { loans, ...portfolioDebtTotals(loans, this.otherDebt(loans.length, profile)) }
+    return { loans, ...reconcilePortfolioDebt(loans, profile) }
   }
 
-  private otherDebt(count: number, profile: { otherMonthlyDebtVnd?: Prisma.Decimal | null; existingDebtPaymentVnd?: Prisma.Decimal | null } | null) {
-    return (count ? profile?.otherMonthlyDebtVnd : profile?.existingDebtPaymentVnd ?? profile?.otherMonthlyDebtVnd)?.toFixed() ?? '0'
-  }
-
-  async trackedDebt(userId: string, profile: Parameters<PortfolioService['otherDebt']>[1], db: Prisma.TransactionClient = this.prisma) {
+  async trackedDebt(userId: string, profile: DebtProfile | null, db: Prisma.TransactionClient = this.prisma) {
     const loans = await this.getLoans(userId, db)
-    return { trackedLoanCount: loans.length, ...portfolioDebtTotals(loans, this.otherDebt(loans.length, profile)) }
+    return { trackedLoanCount: loans.length, ...reconcilePortfolioDebt(loans, profile) }
   }
 
   async getLoan(session: SessionContext, id: string) {
@@ -219,7 +231,7 @@ export class PortfolioService {
     const [loans, profile] = await Promise.all([this.getLoans(userId), this.prisma.financialProfile.findUnique({ where: { userId } })])
     return simulatePortfolioStress({
       monthlyIncomeVnd: profile?.monthlyIncomeVnd?.toFixed(), monthlyExpenseVnd: profile?.monthlyExpenseVnd?.toFixed(),
-      liquidSavingsVnd: profile?.liquidSavingsVnd?.toFixed(), otherMonthlyDebtVnd: this.otherDebt(loans.length, profile),
+      liquidSavingsVnd: profile?.liquidSavingsVnd?.toFixed(), otherMonthlyDebtVnd: reconcilePortfolioDebt(loans, profile).otherMonthlyDebtVnd,
     }, loans, shocks)
   }
 }

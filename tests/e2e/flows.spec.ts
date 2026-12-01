@@ -6,6 +6,37 @@ import { amortizeLoan, compoundDca, effectiveLoanApr, openFundScenarioBands, sim
 const articleId = '11111111-1111-4111-8111-111111111111'
 const alertId = '22222222-2222-4222-8222-222222222222'
 const viewports = [{ width: 1280, height: 800 }, { width: 390, height: 844 }]
+
+test('FIN-04 keeps the grace-period cash-flow segments consistent with peak DTI', async ({ page }) => {
+  const loan = amortizeLoan('12000000', '12', 12, 'DECLINING_PRINCIPAL', { gracePeriodMonths: 3 })
+  const dti = { bestOfferDtiPct: '17.27', riskBand: 'SAFE', disposableCashflowVnd: '5926667', disclaimer: 'Kết quả ước tính.' } as const
+  await page.route('**/api/v1/survey/loan', async route => {
+    expect(route.request().postDataJSON()).toMatchObject({ principalVnd: '12000000', termMonths: 12, gracePeriodMonths: 3 })
+    const result: SurveyLoanResponse = {
+      sessionId: loanSessionId, aiExplanation: null, dtiAssessment: dti, trustFilterSummary: { totalLicensedFound: 1, blockedEntities: [] },
+      offers: [{ ...source, productId: 'grace', productName: 'Khoản vay có ân hạn', trustScore: 78, fitScore: 62,
+        calcMethod: 'DECLINING_PRINCIPAL', interestBasis: 'MONTHLY_12', nominalRatePct: '12', effectiveAprPct: '12',
+        principalNetVnd: '12000000', upfrontFeeVnd: '0', monthlyFeeVnd: '0', monthlyPaymentFirstVnd: loan.monthlyPaymentVnd,
+        totalInterestAndFeesVnd: loan.totalInterestVnd, totalPayableVnd: loan.totalPayableVnd, dtiPct: '17.27', dtiAssessment: dti,
+        schedule: loan.schedule, stressPaymentFirstVnd: loan.monthlyPaymentVnd, stressSchedule: loan.schedule }],
+    }
+    await route.fulfill({ json: result })
+  })
+  await page.goto('/survey')
+  await page.getByLabel('Số tiền cần vay (VNĐ)').fill('12000000')
+  await page.getByLabel('Kỳ hạn (tháng)', { exact: true }).fill('12')
+  await page.getByLabel('Thu nhập hằng tháng (VNĐ)').fill('20000000')
+  await page.getByLabel('Chi phí sinh hoạt hằng tháng (VNĐ)').fill('10620000')
+  await page.getByLabel('Trả nợ hằng tháng hiện tại (VNĐ)').fill('2000000')
+  await page.getByText('Ngày giải ngân, ân hạn và tùy chỉnh nâng cao', { exact: true }).click()
+  await page.getByLabel('Ân hạn gốc (tháng, nếu có)').fill('3')
+  await page.getByRole('button', { name: 'Tính và xem phương án' }).click()
+  const legend = page.locator('.cashflow-strip-legend')
+  await expect(legend.getByText('Nợ mới (kỳ cao nhất)', { exact: true })).toBeVisible()
+  const amounts = (await legend.locator('dd').allTextContents()).map(amount => BigInt(amount.replace(/[^\d-]/g, '')))
+  expect(amounts).toEqual([10620000n, 2000000n, 1453333n, 5926667n])
+  expect(amounts.reduce((sum, amount) => sum + amount)).toBe(20000000n)
+})
 for (const viewport of viewports) {
   test.describe('Luồng cơ bản ' + viewport.width + 'px', () => {
     test.use({ viewport })
@@ -26,7 +57,7 @@ for (const viewport of viewports) {
       const article = page.getByRole('link', { name: /NHNN điều chỉnh/ }).first()
       await expect(article).toHaveAttribute('href', '/radar/' + articleId)
       await page.goto('/radar/' + articleId)
-      await page.getByRole('button', { name: 'Phân tích tác động với tôi' }).click()
+      await page.getByRole('button', { name: 'Phân tích tác động tổng quát' }).click()
       await expect(page.getByRole('heading', { name: 'Ảnh hưởng gì tới bạn?' })).toBeVisible()
       await page.getByRole('link', { name: /Mô phỏng cú sốc lãi suất/ }).click()
       await expect(page).toHaveURL(/\/survey\?/)
@@ -206,11 +237,11 @@ for (const viewport of [...viewports, { width: 320, height: 844 }]) {
       const result: SurveyLoanResponse = {
         sessionId: loanSessionId, aiExplanation: null, dtiAssessment: dti,
         trustFilterSummary: { totalLicensedFound: 1, blockedEntities: [] },
-        offers: [{ ...source, productId: 'loan-1', productName: 'Khoản vay thử nghiệm', loanUseCase: input.loanUseCase,
+        offers: [{ ...source, productId: 'loan-1', productName: viewport.width === 320 ? 'Khoản vay thử nghiệm ' + 'TênSảnPhẩmRấtDài'.repeat(7) : 'Khoản vay thử nghiệm', loanUseCase: input.loanUseCase,
           trustScore: 78, fitScore: 62, calcMethod: 'DECLINING_PRINCIPAL', interestBasis: 'MONTHLY_12', nominalRatePct: '12', effectiveAprPct: '12',
           principalNetVnd: input.principalVnd, upfrontFeeVnd: '0', monthlyFeeVnd: '0',
           feeSummary: { rateBasedVnd: '0', fixedVnd: '0', insuranceVnd: '0', appraisalVnd: '0', registrationVnd: '0', otherVnd: '0', earlySettlementFeePct: '0' },
-          monthlyPaymentFirstVnd: loan.monthlyPaymentVnd, totalInterestAndFeesVnd: loan.totalInterestVnd,
+          monthlyPaymentFirstVnd: viewport.width === 320 ? '99999999' : loan.monthlyPaymentVnd, totalInterestAndFeesVnd: loan.totalInterestVnd,
           totalPayableVnd: loan.totalPayableVnd, dtiPct: '38.5', dtiAssessment: dti,
           schedule: loan.schedule, stressPaymentFirstVnd: stress.monthlyPaymentVnd, stressSchedule: stress.schedule }],
       }
@@ -280,6 +311,10 @@ for (const viewport of [...viewports, { width: 320, height: 844 }]) {
     await expect(chart('Lãi công bố và chi phí thực tế (EAR)').locator('svg.recharts-surface')).toBeVisible()
     await expect(chart('Tỷ lệ trả nợ (DTI)').locator('svg.recharts-surface')).toBeVisible()
     const offer = page.getByRole('button', { name: /Khoản vay thử nghiệm/ }).first()
+    if (viewport.width === 320) {
+      await expect(offer).toContainText('99.999.999')
+      expect(await offer.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true)
+    }
     await offer.scrollIntoViewIfNeeded()
     await page.screenshot({ path: info.outputPath('loan-offer.png') })
     const progress = page.getByRole('progressbar', { name: 'Tỷ lệ thu nhập dùng trả nợ' })

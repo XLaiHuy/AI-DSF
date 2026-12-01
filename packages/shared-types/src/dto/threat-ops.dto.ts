@@ -68,6 +68,7 @@ export const ThreatAlertReviewSchema = ThreatDraftSchema.extend({
 })
 export const ThreatCrawlStatsSchema = z.object({
   sourcesScanned: z.number(), newArticles: z.number(), newProposals: z.number(), newIocsAttached: z.number(), skippedDuplicates: z.number(),
+  sourcesSucceeded: z.number().optional(), sourcesFailed: z.number().optional(), status: z.enum(['SUCCESS', 'PARTIAL', 'ERROR']).optional(),
 })
 export const ThreatShadowResultSchema = z.object({
   passed: z.boolean(), safeCases: z.number(), hits: z.array(z.object({ text: z.string(), indicators: z.array(z.string()) })),
