@@ -120,7 +120,8 @@ export function RefinanceWorkspace({ sourceAuditId, restored, review }: {
     void calculate(sourceAuditId ? { ...checked.data, sourceAuditId } : checked.data, new AbortController())
   }
 
-  return <section className="min-w-0 space-y-4" aria-label="Đổi khoản vay / Đảo nợ">
+  return <section className="survey-two-column" aria-label="Đổi khoản vay / Đảo nợ">
+    <div className="min-w-0 space-y-4">
     {source?.sourceAuditId && <div className="rounded-xl border bg-accent/60 p-4 text-sm">
       <p className="font-semibold">Đã nạp hợp đồng từ Giám định</p>
       <p className="mt-1 [overflow-wrap:anywhere]">{source.claimedEntityName && <>{source.claimedEntityName} · </>}
@@ -183,6 +184,8 @@ export function RefinanceWorkspace({ sourceAuditId, restored, review }: {
         </form>
       </CardContent>
     </Card>
+    </div>
+    <div className="survey-results-column">
     {loading && <p role="status" className="text-sm text-muted-foreground">Đang tính chi phí giữ và đổi khoản vay.</p>}
     {error && <p role="alert" className="rounded-xl border border-verdict-danger-border bg-verdict-danger-bg p-4 text-sm text-verdict-danger">{error}</p>}
     {restored && <Card>
@@ -201,6 +204,10 @@ export function RefinanceWorkspace({ sourceAuditId, restored, review }: {
         {offer && <RefinanceOffer key={offer.productId} offer={offer} contract={restored.currentContract} />}
       </CardContent>
     </Card>}
+    {!restored && !loading && !error && <Card className="p-4 text-sm text-muted-foreground">
+      Nhập thông tin khoản vay hiện tại để đối chiếu chi phí và thời điểm hòa vốn.
+    </Card>}
+    </div>
   </section>
 }
 

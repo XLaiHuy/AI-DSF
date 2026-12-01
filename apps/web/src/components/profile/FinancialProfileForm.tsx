@@ -39,12 +39,14 @@ function initialAmounts(profile: FinancialProfileDto | null) {
 const selectStyle = 'h-11 w-full rounded-lg border border-input bg-card px-3 text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring'
 
 export function FinancialProfileForm({
-  initial, initialHealth, saved, setSaved,
+  initial, initialHealth, saved, setSaved, editOpen, openEditor,
 }: {
   initial: FinancialProfileDto | null
   initialHealth: FinancialHealth | null
   saved: boolean
   setSaved: (saved: boolean) => void
+  editOpen: boolean
+  openEditor: () => void
 }) {
   const queryClient = useQueryClient()
   const [amounts, setAmounts] = useState(() => initialAmounts(initial))
@@ -107,6 +109,7 @@ export function FinancialProfileForm({
         return
       }
       changeAmounts(next)
+      openEditor()
       setNaturalStatus('Đã điền vào các ô. Kiểm tra lại số tiền trước khi lưu.')
     } catch (cause) {
       setNaturalError(requestError(cause, 'Chưa điền tự động được. Bạn có thể thử lại hoặc nhập thủ công.'))
@@ -168,28 +171,13 @@ export function FinancialProfileForm({
   }
 
   return (
-    <Card className="space-y-5 p-5 sm:p-6">
+    <div className="space-y-4">
+    {editOpen && <Card id="profile-number-editor" className="space-y-4 p-4 sm:p-5">
       <section aria-labelledby="financial-details-heading" className="space-y-5">
         <div className="space-y-1">
           <h2 id="financial-details-heading" className="text-lg font-semibold tracking-tight">Thu nhập và chi phí</h2>
           <p className="text-sm leading-relaxed text-muted-foreground">Thông tin này giúp ước tính sức trả nợ và cá nhân hóa nội dung Radar.</p>
         </div>
-        <form onSubmit={autoFill} aria-labelledby="profile-autofill-heading" className="space-y-2 rounded-lg bg-muted p-4">
-          <div className="space-y-1">
-            <Label id="profile-autofill-heading" htmlFor="profile-natural">Điền nhanh bằng một câu</Label>
-            <p id="profile-natural-help" className="text-xs leading-relaxed text-muted-foreground">
-              Ví dụ «Lương 18 triệu, sinh hoạt 8 triệu, trả góp 2 triệu, có 30 triệu tiết kiệm».
-            </p>
-          </div>
-          <textarea id="profile-natural" value={naturalText} onChange={(event) => setNaturalText(event.target.value)}
-            aria-describedby="profile-natural-help" required disabled={busy} rows={2} maxLength={1000}
-            className="w-full rounded-lg border border-input bg-card px-3 py-2 text-base focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring" />
-          <Button type="submit" variant="outline" className="min-h-11" disabled={busy}>
-            {parsing ? 'Đang đọc…' : 'Tự điền vào hồ sơ'}
-          </Button>
-          <p role="status" className={naturalStatus ? 'text-sm text-primary' : 'sr-only'}>{naturalStatus}</p>
-          <p role="alert" className={naturalError ? 'text-sm text-destructive' : 'sr-only'}>{naturalError}</p>
-        </form>
         <form onSubmit={save} aria-labelledby="financial-details-heading" className="space-y-5">
           <fieldset disabled={busy} className="grid gap-4 sm:grid-cols-2">
             {fields.map(([key, title]) => (
@@ -252,6 +240,25 @@ export function FinancialProfileForm({
       <FinancialHealthPanel health={health} coach={coach} coachRevision={coachRevision} goalLabel={goals[goal]} riskLabel={riskOptions[risk]}
         busy={busy} coaching={coaching} onCoach={() => void requestCoach()} />
       <p role="alert" className={coachError ? 'text-sm text-destructive' : 'sr-only'}>{coachError}</p>
+    </Card>}
+    <Card className="p-4 sm:p-5">
+        <form onSubmit={autoFill} aria-labelledby="profile-autofill-heading" className="space-y-2">
+          <div className="space-y-1">
+            <Label id="profile-autofill-heading" htmlFor="profile-natural">Cập nhật hồ sơ bằng một câu</Label>
+            <p id="profile-natural-help" className="text-xs leading-relaxed text-muted-foreground">
+              Ví dụ «Lương 18 triệu, sinh hoạt 8 triệu, trả góp 2 triệu, có 30 triệu tiết kiệm».
+            </p>
+          </div>
+          <textarea id="profile-natural" value={naturalText} onChange={(event) => setNaturalText(event.target.value)}
+            aria-describedby="profile-natural-help" required disabled={busy} rows={2} maxLength={1000}
+            className="w-full rounded-lg border border-input bg-card px-3 py-2 text-base focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring" />
+          <Button type="submit" variant="outline" className="min-h-11" disabled={busy}>
+            {parsing ? 'Đang đọc…' : 'Tự điền vào hồ sơ'}
+          </Button>
+          <p role="status" className={naturalStatus ? 'text-sm text-primary' : 'sr-only'}>{naturalStatus}</p>
+          <p role="alert" className={naturalError ? 'text-sm text-destructive' : 'sr-only'}>{naturalError}</p>
+        </form>
     </Card>
+    </div>
   )
 }

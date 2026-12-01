@@ -31,6 +31,13 @@ export function MoneyField({ id, label, value, onChange }: { id: string; label: 
   </div>
 }
 
+export function SurveyRange({ label, value, min, max, step, onChange }: {
+  label: string; value: string; min: string; max: string; step: string; onChange: (value: string) => void
+}) {
+  return <input className="survey-range" type="range" aria-label={label} min={min} max={max} step={step}
+    value={value || min} onChange={event => onChange(event.currentTarget.value)} />
+}
+
 export function manualDraft(index: number, offer?: ManualOffer) {
   return {
     id: index,

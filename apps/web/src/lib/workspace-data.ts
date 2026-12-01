@@ -1,6 +1,7 @@
 import {
   AuthSessionResponseSchema, FinancialProfileResponseSchema, ForensicAuditListResponseSchema,
   ForensicAuditResponseSchema, HomeMarketResponseSchema, RadarDailyBriefResponseSchema, ROUTES,
+  UserFinancialGoalsSchema, UserLoanAccountsSchema,
 } from '@fincopilot/shared-types'
 import { queryOptions } from '@tanstack/react-query'
 import { z } from 'zod'
@@ -31,6 +32,18 @@ export const profileQuery = queryOptions({
   queryKey: ['financial-profile'],
   queryFn: ({ signal }) => apiClient.get('/profile', { schema: profileResponseSchema, signal, cache: 'no-store' }),
   retry: false,
+})
+
+export const profileLoansQuery = (userId?: string) => queryOptions({
+  queryKey: ['portfolio', userId, 'loans'],
+  enabled: Boolean(userId),
+  queryFn: ({ signal }) => apiClient.get('/profile/loans', { schema: UserLoanAccountsSchema, signal, cache: 'no-store' }),
+})
+
+export const profileGoalsQuery = (userId?: string) => queryOptions({
+  queryKey: ['portfolio', userId, 'goals'],
+  enabled: Boolean(userId),
+  queryFn: ({ signal }) => apiClient.get('/profile/goals', { schema: UserFinancialGoalsSchema, signal, cache: 'no-store' }),
 })
 
 export const auditListQuery = queryOptions({

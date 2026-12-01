@@ -1,11 +1,11 @@
 'use client'
 
-import { UserFinancialGoalInputSchema, UserFinancialGoalSchema, UserFinancialGoalsSchema, type UserFinancialGoal, type UserFinancialGoalInput } from '@fincopilot/shared-types'
+import { UserFinancialGoalInputSchema, UserFinancialGoalSchema, type UserFinancialGoal, type UserFinancialGoalInput } from '@fincopilot/shared-types'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import { Button, Card } from '@/components/ui'
 import { apiClient } from '@/lib/api-client'
-import { formatVnd, requestError } from '@/lib/workspace-data'
+import { formatVnd, profileGoalsQuery, requestError } from '@/lib/workspace-data'
 import { formMoney, formMonths, formText, portfolioFieldStyle, portfolioLabelStyle, PortfolioItemActions, PortfolioMoneyField } from './PortfolioFields'
 
 const goalTypes = { HOME: 'Mua nhà', AUTO: 'Mua xe', HOME_RENOVATION: 'Sửa nhà', BUSINESS: 'Vốn kinh doanh',
@@ -16,8 +16,9 @@ export function GoalsPortfolioPanel({ userId }: { userId: string }) {
   const [selected, setSelected] = useState<UserFinancialGoal>()
   const [revision, setRevision] = useState(0)
   const [error, setError] = useState('')
-  const queryKey = ['portfolio', userId, 'goals']
-  const query = useQuery({ queryKey, queryFn: () => apiClient.get('/profile/goals', { schema: UserFinancialGoalsSchema }) })
+  const options = profileGoalsQuery(userId)
+  const queryKey = options.queryKey
+  const query = useQuery(options)
   const refresh = () => {
     void cache.invalidateQueries({ queryKey: ['radar-spotlight', userId] })
     return cache.invalidateQueries({ queryKey })

@@ -1,12 +1,12 @@
 'use client'
 
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
-import { ArrowDown, ArrowUpRight, ExternalLink, RefreshCw, Search, Bell, CalendarDays, Zap, Bookmark, ScanLine } from 'lucide-react'
+import { ArrowDown, ArrowUpRight, ExternalLink, RefreshCw, Search, Bell, CalendarDays, Bookmark, ScanLine } from 'lucide-react'
 import Image from 'next/image'
 import Link from 'next/link'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { startTransition, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useTransition } from 'react'
-import { handoffRoutes } from '@fincopilot/shared-types'
+import { RadarDailyBriefResponseSchema, handoffRoutes } from '@fincopilot/shared-types'
 import { Button } from '@/components/ui'
 import { MarketRateBenchmarkChart } from '@/components/charts/MarketRateBenchmarkChart'
 import { useRadarDesk, type DeskPanel, type RadarTab } from '@/components/layout/RadarDeskContext'
@@ -17,7 +17,6 @@ import { EditorialImage } from '@/components/radar/EditorialImage'
 import { getReadingHistory, getSavedArticles, readingStoreEvent, toggleSavedArticle, type ReadingEntry } from '@/components/radar/ReadingStore'
 import { RecentActivity, ProfileStatus } from '@/components/home/OverviewWidgets'
 import { FinCopilotSpotlight } from '@/components/home/FinCopilotSpotlight'
-import { RadarDailyBrief, type DailyBriefResponse } from '@/components/radar/RadarDailyBrief'
 import { ApiError, apiClient } from '@/lib/api-client'
 import { marketOverviewQuery, sessionQuery } from '@/lib/workspace-data'
 
@@ -121,10 +120,10 @@ function StoryBookmark({ title, saved, onSave }: { title: string; saved: boolean
     <Bookmark size={16} fill={saved ? 'currentColor' : 'none'} aria-hidden="true" /><span>{saved ? 'Đã lưu' : 'Lưu tin'}</span>
   </button>
 }
-function FeatureStory({ article, index, saved, onSave }: { article: Article; index: number; saved: boolean; onSave: () => void }) {
+function FeatureStory({ article, saved, onSave, reason }: { article: Article; saved: boolean; onSave: () => void; reason?: string }) {
   return <article className="desk-feature"><DeskPicture article={article} cover />
-    <span className="desk-badge"><b><Zap size={14} aria-hidden="true"/></b>Xu hướng #{index+1}</span>
     <div className="desk-cover-copy"><Byline article={article}/><h2><Link href={`/radar/${article.id}`}>{article.title}</Link></h2>
+      {reason && <p className="desk-cover-reason">{reason}</p>}
       <div className="desk-story-footer"><Published article={article}/>{article.readMinutes && <small>{article.readMinutes} phút đọc</small>}
         <StoryBookmark title={article.title} saved={saved} onSave={onSave} /></div>
     </div>
@@ -140,8 +139,8 @@ function RecommendationStory({ article, reason, lead = false, saved, onSave }: {
       <div className="radar-recommendation-meta"><SourceLinks article={article} compact />
         <span className="radar-recommendation-published">{article.publishedAt ? <>Công bố <time dateTime={article.publishedAt}>{formatDateTime(article.publishedAt, true)}</time></> : 'Chưa rõ thời gian công bố'}</span>
       </div>
-      {article.categories.includes('FINANCIAL_FRAUD') && <p className="radar-recommendation-verification">Bài viết cùng chủ đề · Chưa có trạng thái xác minh cảnh báo</p>}
-      <p className="radar-recommendation-reason"><strong>Vì sao hiển thị</strong> {reason}</p>
+      {article.categories.includes('FINANCIAL_FRAUD') && <p className="radar-recommendation-verification">Tin tham khảo</p>}
+      {reason && <p className="radar-recommendation-reason"><strong>Vì sao hiển thị</strong> {reason}</p>}
       <StoryBookmark title={article.title} saved={saved} onSave={onSave} />
     </div>
   </article>
@@ -311,17 +310,20 @@ function RadarWorkspace() {
   })
   const market = useQuery(marketOverviewQuery)
   const session = useQuery(sessionQuery)
+  const briefVisible = tab === 'articles' || tab === 'personal'
+  const viewerId = session.data?.kind === 'user' ? session.data.user.id : undefined
   const alertsQuery = useQuery({ queryKey: ['radar-alerts'], enabled: tab === 'alerts', staleTime: 3 * 60_000, queryFn: () => apiClient.get<{ items: AlertItem[] }>('/radar/alerts') })
   const fraudArticlesQuery = useQuery({ queryKey: ['radar-fraud-articles'], enabled: tab === 'alerts', staleTime: 3 * 60_000, queryFn: () => apiClient.get<ArticlePage>('/radar/articles?category=FINANCIAL_FRAUD&limit=5') })
   const highlightsQuery = useQuery({ queryKey: ['radar-highlights'], enabled: tab === 'personal' || (!market.isPending && !market.data?.scamFinanceRail?.length), staleTime: 3 * 60_000, queryFn: () => apiClient.get<{ items: Highlight[]; ranking: string }>('/radar/articles/highlights') })
   const dailyBriefQuery = useQuery({
-    queryKey: ['radar-daily-brief', dailyBriefDay, personalizationEnabled, interests, includeProfileGoal, includeSurveyTopics, includeForensicHistory],
-    queryFn: () => apiClient.post<DailyBriefResponse>('/radar/daily-brief', {
+    queryKey: ['radar-daily-brief', viewerId ?? 'guest', dailyBriefDay, personalizationEnabled, interests, includeProfileGoal, includeSurveyTopics, includeForensicHistory],
+    enabled: briefVisible && session.isSuccess,
+    queryFn: ({ signal }) => apiClient.post('/radar/daily-brief', {
       personalizationEnabled, topics: personalizationEnabled ? interests : [],
       includeProfileGoal: personalizationEnabled && includeProfileGoal,
       includeSurveyTopics: personalizationEnabled && includeSurveyTopics,
       includeForensicHistory: personalizationEnabled && includeForensicHistory,
-    }),
+    }, { schema: RadarDailyBriefResponseSchema, signal }),
     staleTime: 10 * 60_000,
     refetchOnWindowFocus: false,
   })
@@ -391,7 +393,7 @@ function RadarWorkspace() {
   }, [articles, coldStart])
   const publicReason = (article: Article) => {
     const highlighted = coldStart.find((item) => item.id === article.id)
-    return highlighted ? highlightReasons(highlighted).join(' · ') || 'Tin công khai trong mục nổi bật của Radar.' : 'Tin thị trường công khai hiện có trên Radar.'
+    return highlighted ? highlightReasons(highlighted).join(' · ') : ''
   }
   const consentedSignalCount = (signalsQuery.data?.signals ?? []).filter((signal) =>
     signal.categoryCode in categoryLabels && ((signal.source === 'PROFILE_GOAL' && includeProfileGoal) || (signal.source === 'SURVEY_TOPIC' && includeSurveyTopics) || (signal.source === 'FORENSIC_HISTORY' && includeForensicHistory))).length
@@ -401,10 +403,9 @@ function RadarWorkspace() {
     !(tab === 'alerts' && item.kind === 'ALERT' && publishedAlerts?.some((alert) => alert.id === item.id)) &&
     (item.kind === 'ALERT' || !railArticleIds.has(item.id)))
   const railFallback = coldStart.filter((article) => !railArticleIds.has(article.id))
-  const isGuest = session.data?.kind === 'guest'
   const hasPersonalStories = personalizationEnabled && recommendations.length > 0
 
-  const panelTitles = {brief: 'Bản tin trong ngày', topics: 'Chủ đề & thời gian', history: 'Hoạt động gần đây', profile: 'Tổng quan hồ sơ', preferences: 'Tùy chỉnh gợi ý'}
+  const panelTitles = {topics: 'Chủ đề & thời gian', history: 'Hoạt động gần đây', profile: 'Tổng quan hồ sơ', preferences: 'Tùy chỉnh gợi ý'}
   const showTopics = (entries: [string,string][]) => entries.map(([code,label]) =>
     <button key={code} type="button" aria-pressed={category===code} onClick={()=>chooseTopic(code)}>{label}</button>)
   const preferenceControls = <section className="radar-v2-personal" aria-labelledby="radar-v2-personal-title">
@@ -441,25 +442,30 @@ function RadarWorkspace() {
   return <>
     <main className="desk-main"><div className="desk-body">
       <section ref={feed} className="desk-feed" aria-label="Tin tức và cảnh báo">
-        <header className="desk-banner desk-quick-check"><span className="desk-icon"><ScanLine size={24} /></span>
+        <div className="desk-news-head">
+          <h2>Bảng tin &amp; Thị trường</h2>
+          <div className="desk-actions">
+            <label className="desk-search"><Search size={18} aria-hidden="true"/><input type="search" aria-label="Tìm tin theo tiêu đề" placeholder="Tìm tin tức" value={search} onChange={e=>{setSearch(e.target.value); if (tab !== 'articles') selectView('articles')}} /></label>
+            <button className="desk-bell" aria-label="Xem cảnh báo lừa đảo" onClick={()=>selectView('alerts')}><Bell size={18} aria-hidden="true" /></button>
+          </div>
+        </div>
+        <header className="desk-quick-check"><span className="desk-icon"><ScanLine size={19} aria-hidden="true" /></span>
           <div className="desk-banner-copy"><h1>Kiểm tra trước khi chuyển tiền</h1><p>Nhập nội dung đáng ngờ để chuyển sang Giám định.</p></div>
           <div className="desk-quick-check-actions">
             <form onSubmit={(event) => { event.preventDefault(); if (quickCheck.trim()) router.push(handoffRoutes.homeQuickForensic({ prefillText: quickCheck.trim() })) }}>
               <input aria-label="Nội dung cần giám định" value={quickCheck} maxLength={2000} onChange={(event) => setQuickCheck(event.target.value)} placeholder="Tên tổ chức, lời mời vay hoặc tin nhắn…" required />
               <button type="submit">Giám định <ArrowUpRight size={14} /></button>
             </form>
-            {pathname === '/' && tab === 'articles' && readRadarTab(searchParams) === 'articles' && <ul className="desk-quick-samples" aria-label="Thử mẫu giám định">
+          </div>
+        </header>
+        {pathname === '/' && tab === 'articles' && readRadarTab(searchParams) === 'articles' && <ul className="desk-quick-samples" aria-label="Thử mẫu giám định">
               <li><Link href="/forensic?sample=loi-102">Thử mẫu: Bẫy lỗi 102 (VietQR)</Link></li>
               <li><Link href="/forensic?sample=lai-phang">Thử mẫu: Hợp đồng lãi phẳng</Link></li>
               <li><Link href="/forensic?sample=usdt-trc20">Thử mẫu: Ví USDT lừa đảo</Link></li>
-            </ul>}
-          </div>
-        </header>
-        {pathname === '/' && tab === 'articles' && readRadarTab(searchParams) === 'articles' &&
-          <FinCopilotSpotlight ready={!session.isPending} userId={session.data?.kind === 'user' ? session.data.user.id : undefined} />}
-        <div className="desk-tools"><div className="desk-actions">
-          <label className="desk-search"><Search size={22} aria-hidden="true"/><input type="search" aria-label="Tìm tin theo tiêu đề" placeholder="Tìm kiếm tin tức" value={search} onChange={e=>{setSearch(e.target.value); if (tab !== 'articles') selectView('articles')}} /></label>
-          <button className="desk-bell" aria-label="Xem cảnh báo lừa đảo" onClick={()=>selectView('alerts')}><Bell size={20}/></button></div>
+        </ul>}
+        {briefVisible && <FinCopilotSpotlight ready={!session.isPending} userId={viewerId} daily={dailyBriefQuery.data}
+          isDailyPending={dailyBriefQuery.isPending && session.isSuccess} isDailyFetching={dailyBriefQuery.isFetching} onRefresh={dailyBriefQuery.refetch} />}
+        <div className="desk-tools">
           <div className="desk-chips" role="group" aria-label="Lọc nhanh theo chủ đề">{showTopics(Object.entries(categoryLabels).slice(0,4))}
             {(category || search || period!=='all') && <button onClick={clearFilters}>Xóa bộ lọc</button>}</div></div>
         <RadarTabs tab={tab} selectView={selectView} />
@@ -469,11 +475,8 @@ function RadarWorkspace() {
           {articlesQuery.isError && <div className="radar-state-message radar-error-state"><p role="alert">{articlesQuery.error instanceof ApiError ? articlesQuery.error.message : 'Không tải được Radar.'} Hãy kiểm tra kết nối rồi thử lại.</p><Button variant="outline" size="sm" onClick={() => void articlesQuery.refetch()}><RefreshCw size={14} aria-hidden="true"/> Thử lại</Button></div>}
           {featured.length > 0 && <>
             <div className="desk-features" aria-label="Tin nổi bật theo thời gian công bố">
-              {featured.map((article, index) => <FeatureStory key={article.id} article={article} index={index} saved={savedEntries.some((item) => item.id === article.id)} onSave={() => saveArticle(article)} />)}
+              {featured.map(article => <FeatureStory key={article.id} article={article} saved={savedEntries.some((item) => item.id === article.id)} onSave={() => saveArticle(article)} />)}
             </div>
-            <section className="desk-market-feed" aria-label="Mặt bằng thị trường và bản tin trong ngày"><MarketRateBenchmarkChart />
-              <div className="desk-brief-inline"><RadarDailyBrief data={dailyBriefQuery.data} isPending={dailyBriefQuery.isPending} isError={dailyBriefQuery.isError} onRetry={()=>void dailyBriefQuery.refetch()}/></div>
-            </section>
             {otherArticles.length > 0 && <div className="desk-rows">{otherArticles.map((article) => <article key={article.id} className="desk-row">
               <DeskThumb article={article} />
               <div className="desk-row-copy"><Byline article={article} /><h3><Link href={`/radar/${article.id}`}>{article.title}</Link></h3>
@@ -495,6 +498,7 @@ function RadarWorkspace() {
             <p>Thử tìm với từ khóa khác hoặc bỏ bộ lọc chủ đề.</p>
             {(category || search || period !== 'all') && <button type="button" onClick={clearFilters}>Xóa bộ lọc</button>}
           </div>}
+          <section className="desk-market-feed" aria-label="Mặt bằng thị trường"><MarketRateBenchmarkChart /></section>
         </div> : tab === 'alerts' ? <div className="radar-alert-feed" aria-label="Cảnh báo lừa đảo">
           <header className="radar-alert-intro"><h1>Cảnh báo lừa đảo</h1><p>Mở nguồn của cảnh báo đã xác minh để so sánh dấu hiệu với trường hợp của bạn.</p></header>
           <ThreatTrendBoard />
@@ -529,28 +533,33 @@ function RadarWorkspace() {
         </section> : null}
 {tab === 'personal' && <section className="radar-personal-feed" aria-labelledby="radar-personal-feed-title">
       <header className="radar-personal-feed-head">
-        <div><p className="radar-context-kicker">{hasPersonalStories ? isGuest ? 'PHIÊN KHÁCH · CHỦ ĐỀ ĐÃ CHỌN' : 'BẢN TIN CỦA BẠN' : 'TIN CÔNG KHAI'}</p><h2 id="radar-personal-feed-title">{hasPersonalStories ? isGuest ? 'Tin theo lựa chọn của bạn' : 'Bản tin theo sở thích của bạn' : 'Tin thị trường công khai'}</h2>
-          <p>{hasPersonalStories ? isGuest ? 'Tin phù hợp với chủ đề và tín hiệu bạn đã cho phép trong phiên này.' : 'Tin phù hợp với chủ đề và tín hiệu bạn đã cho phép.' : 'Tin thị trường công khai để bạn bắt đầu đọc, không dựa trên hồ sơ hay hoạt động cá nhân.'}</p></div>
+        <div><h2 id="radar-personal-feed-title">{hasPersonalStories ? 'Tin theo lựa chọn của bạn' : 'Tin thị trường'}</h2>
+          <p>{hasPersonalStories ? 'Dựa trên chủ đề và dữ liệu bạn đã cho phép.' : 'Bản tin công khai cho mọi người.'}</p></div>
         <button type="button" onClick={() => setPanel('preferences')}>Tùy chỉnh <ArrowUpRight size={15} aria-hidden="true" /></button>
       </header>
       {personalizationEnabled && signalsQuery.isError && (includeProfileGoal || includeSurveyTopics || includeForensicHistory) && <p role="status" className="radar-recommendation-status">Không tải được tín hiệu được phép; vẫn dùng chủ đề đã chọn.</p>}
       {articlesQuery.isPending && publicStories.length === 0 && <p role="status" className="radar-state-message">Đang tải tin thị trường…</p>}
       {articlesQuery.isError && publicStories.length === 0 && <div className="radar-state-message radar-error-state"><p role="alert">Không tải được tin thị trường.</p><Button variant="outline" size="sm" onClick={() => void articlesQuery.refetch()}>Thử lại</Button></div>}
-      {hasPersonalStories ? <>
-        <p className="radar-personal-list-label">TIN PHÙ HỢP VỚI LỰA CHỌN CỦA BẠN</p>
-        <div className="radar-recommendation-list">{recommendations.map(({ article, reason }, index) => <RecommendationStory key={article.id} article={article} reason={reason} lead={index === 0}
+      {!hasPersonalStories && !articlesQuery.isPending && <p className="radar-personal-explanation">{personalizationEnabled
+        ? interests.length || consentedSignalCount ? 'Chưa có tin khớp với lựa chọn của bạn.' : 'Chọn chủ đề để nhận tin phù hợp hơn.'
+        : 'Gợi ý cá nhân đang tắt.'}</p>}
+      {personalStories.length > 0 && <>
+        <div className="desk-features" aria-label="Tin nổi bật">
+          {personalStories.slice(0, 2).map(article => <FeatureStory key={article.id} article={article}
+            reason={hasPersonalStories ? recommendations.find(item => item.article.id === article.id)?.reason : undefined}
+            saved={savedEntries.some(item => item.id === article.id)} onSave={() => saveArticle(article)} />)}
+        </div>
+        <div className="radar-recommendation-list">{personalStories.slice(2).map(article => <RecommendationStory key={article.id} article={article}
+          reason={hasPersonalStories ? recommendations.find(item => item.article.id === article.id)?.reason ?? '' : publicReason(article)}
           saved={savedEntries.some(item => item.id === article.id)} onSave={() => saveArticle(article)} />)}</div>
-      </> : <>
-        {!articlesQuery.isPending && <p className="radar-personal-explanation">{personalizationEnabled ? interests.length || consentedSignalCount ? 'Chưa có bài phù hợp trong các tin đã tải. Dưới đây là tin công khai; Radar không suy đoán thêm sở thích.' : 'Chưa có tín hiệu cá nhân được phép dùng. Dưới đây là tin công khai theo tiêu chí của Radar.' : 'Gợi ý cá nhân đang tắt. Các tin dưới đây là tin công khai, không dựa trên dữ liệu cá nhân của bạn.'}</p>}
-        {publicStories.length > 0 && <><p className="radar-personal-list-label">TIN THỊ TRƯỜNG CÔNG KHAI</p><div className="radar-recommendation-list">{publicStories.map((article, index) => <RecommendationStory key={article.id} article={article} reason={publicReason(article)} lead={index === 0}
-          saved={savedEntries.some(item => item.id === article.id)} onSave={() => saveArticle(article)} />)}</div></>}
-        {!articlesQuery.isPending && !articlesQuery.isError && publicStories.length === 0 && <p role="status" className="radar-recommendation-empty">Hiện chưa có tin công khai để hiển thị. Bạn có thể xem lại sau.</p>}
       </>}
+      {!articlesQuery.isPending && !articlesQuery.isError && !personalStories.length && <p role="status" className="radar-recommendation-empty">Chưa có tin để hiển thị.</p>}
+      <section className="desk-market-feed" aria-label="Mặt bằng thị trường"><MarketRateBenchmarkChart /></section>
     </section>}
 {tab === 'alerts' && fraudArticles.length > 0 && <section className="radar-v2-alerts" aria-labelledby="radar-v2-alerts-title">
       <div className="radar-v2-section-head"><div><p className="radar-context-kicker">TIN CÙNG CHỦ ĐỀ</p><h2 id="radar-v2-alerts-title">Bài viết chưa có trạng thái xác minh cảnh báo</h2></div></div>
       <div className="radar-v2-alert-list">{fraudArticles.slice(0, 2).map((article) => <article className="radar-v2-alert-item radar-v2-alert-item--report" key={`report-${article.id}`}>
-        <span className="radar-verification is-unverified">Bài viết cùng chủ đề · Chưa có trạng thái xác minh cảnh báo</span>
+        <span className="radar-verification is-unverified">Tin tham khảo</span>
         <h3><Link href={`/radar/${article.id}`}>{article.title}</Link></h3>
         <p>{article.publishedAt ? <>Công bố <time dateTime={article.publishedAt}>{formatDateTime(article.publishedAt)}</time></> : 'Chưa rõ thời điểm công bố'} · <SourceLinks article={article} compact /></p>
       </article>)}</div>
@@ -558,7 +567,7 @@ function RadarWorkspace() {
         </div>
       </section>
       <aside className="desk-rail" aria-label={tab === 'alerts' ? 'Cách đọc cảnh báo' : 'Khám phá tin'}>
-        {tab === 'alerts' ? <div className="radar-alert-rail"><p className="radar-alert-eyebrow">ĐỌC CẢNH BÁO</p><h2>Kiểm tra trước khi tin</h2><p>“Đã xác minh” là trạng thái của cảnh báo được công bố; không phải mức độ nghiêm trọng của trường hợp bạn gặp.</p><div className="radar-alert-rail-note"><strong>Nguồn dẫn chứng</strong><span>Mở liên kết gốc trong mỗi cảnh báo để tự xem thông tin có sẵn.</span></div><div className="radar-alert-rail-note"><strong>Cần đối chiếu trường hợp của bạn?</strong><span>Giám định là một bước kiểm tra riêng, chưa được thực hiện chỉ bằng việc đọc cảnh báo.</span></div><Link href="/forensic" className="radar-alert-rail-action">Mở Giám định <ArrowUpRight size={15} aria-hidden="true"/></Link></div> : <><h2>{railItems.length ? 'Cảnh báo & Tài chính' : 'Đọc thêm'}</h2>
+        {tab === 'alerts' ? <div className="radar-alert-rail"><h2>Đọc cảnh báo</h2><p>Mở nguồn dẫn chứng để đối chiếu với tình huống bạn gặp.</p><Link href="/forensic" className="radar-alert-rail-action">Mở Giám định <ArrowUpRight size={15} aria-hidden="true"/></Link></div> : <><h2>Cảnh báo nổi bật</h2>
         {market.isPending && <p role="status">Đang tải tin chọn lọc…</p>}
         {market.isError && <button onClick={()=>void market.refetch()}>Tải lại tin chọn lọc</button>}
         {railItems.map((item) => <article className="desk-pick" key={`${item.kind}-${item.id}`}>
@@ -569,16 +578,17 @@ function RadarWorkspace() {
             <Link href={item.handoffHref}>Kiểm tra <ArrowUpRight size={14} aria-hidden="true"/></Link></div>
         </article>)}
         {!market.isPending && !market.data?.scamFinanceRail?.length && railFallback.map((article)=><article className="desk-pick" key={article.id}>
-          <Byline article={article}/>{article.categories.includes('FINANCIAL_FRAUD') && <p className="desk-rail-badge">Bài viết cùng chủ đề · Chưa xác minh cảnh báo</p>}<div className={`desk-pick-main ${article.image?.url ? '' : 'desk-pick-main--text'}`}><h3><Link href={`/radar/${article.id}`}>{article.title}</Link></h3>{article.image?.url && <div className="desk-thumb"><EditorialImage imageUrl={article.image.url} proxyUrl={article.image.proxyUrl} alt={article.image.alt || article.title} credit={article.image.credit} sourceUrl={article.image.sourceUrl} categories={article.categories} /></div>}</div>
+          <Byline article={article}/>{article.categories.includes('FINANCIAL_FRAUD') && <p className="desk-rail-badge">Tin tham khảo</p>}<div className={`desk-pick-main ${article.image?.url ? '' : 'desk-pick-main--text'}`}><h3><Link href={`/radar/${article.id}`}>{article.title}</Link></h3>{article.image?.url && <div className="desk-thumb"><EditorialImage imageUrl={article.image.url} proxyUrl={article.image.proxyUrl} alt={article.image.alt || article.title} credit={article.image.credit} sourceUrl={article.image.sourceUrl} categories={article.categories} /></div>}</div>
           <div className="desk-pick-foot"><Published article={article}/><details><summary>Vì sao?</summary><p>{highlightReasons(article).join(' · ') || 'Theo thời gian công bố.'}</p></details></div>
         </article>)}
         {tab === 'personal' && !market.isPending && !market.isError && railItems.length === 0 && railFallback.length === 0 && <p className="desk-rail-empty">Chưa có tin khác ngoài bản tin đang đọc.</p>}
-        <section className="desk-section desk-activity-entry"><p className="desk-section-kicker">TIẾP TỤC CÔNG VIỆC</p><h2>Hoạt động gần đây</h2><p>Các lần Giám định và Khảo sát đã lưu, tách khỏi lịch sử đọc tin.</p><button className="desk-underline" onClick={() => setPanel('history')}>Xem hoạt động <ArrowUpRight size={14} aria-hidden="true" /></button></section></>}
+        <section className="desk-personal-card"><h2>Gợi ý bản tin</h2><p>Chọn chủ đề bạn muốn theo dõi.</p>
+          {tab !== 'personal' && <button onClick={() => setPanel('preferences')}>Tùy chỉnh <ArrowUpRight size={15} aria-hidden="true" /></button>}</section>
+        <section className="desk-section desk-activity-entry"><h2>Hoạt động gần đây</h2><button className="desk-underline" onClick={() => setPanel('history')}>Xem hoạt động <ArrowUpRight size={14} aria-hidden="true" /></button></section></>}
       </aside>
     </div></main>
     {panel && <DeskDialog title={panelTitles[panel]} close={()=>setPanel(null)}>
       {panel==='preferences' && preferenceControls}
-      {panel==='brief' && <RadarDailyBrief data={dailyBriefQuery.data} isPending={dailyBriefQuery.isPending} isError={dailyBriefQuery.isError} onRetry={()=>void dailyBriefQuery.refetch()}/>}
       {panel==='history' && <RecentActivity/>}{panel==='profile' && <ProfileStatus/>}
       {panel==='topics' && <><div className="desk-cloud">{showTopics(Object.entries(categoryLabels))}</div><div className="radar-date-controls">
             <label><span className="sr-only">Lọc thời gian</span><select aria-label="Lọc thời gian" value={period} onChange={(event) => setPeriod(event.target.value as typeof period)}>

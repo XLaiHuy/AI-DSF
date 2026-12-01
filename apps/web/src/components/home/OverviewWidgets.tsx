@@ -8,11 +8,13 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { Button, buttonVariants, Card, Input, Label } from '@/components/ui'
-import { auditHref, auditListQuery, dailyBriefQuery, formatVietnamTime, formatVnd, marketOverviewQuery,
+import { auditHref, dailyBriefQuery, formatVietnamTime, formatVnd, marketOverviewQuery,
   profileQuery, sessionQuery, surveyHistoryQuery, surveySessionHref, surveySessionLabel } from '@/lib/workspace-data'
 import { cn } from '@/lib/utils'
 import { MoneyInput, stripSpacedAmount } from '@/components/ui/money-input'
 import { verdictLabels } from '@/components/forensic/verdict'
+import { threadListQuery } from '@/components/forensic/CopilotDrawer'
+import { useWorkspaceSession } from '@/components/layout/WorkspaceSessionContext'
 import { CategoryArtwork } from '@/components/radar/CategoryArtwork'
 
 export function ProfileStatus() {
@@ -187,19 +189,21 @@ function MorningBrief() {
   </div>
 }
 
-export function RecentActivity() {
-  const audits = useQuery(auditListQuery)
+export function RecentActivity({ inProfile = false }: { inProfile?: boolean }) {
+  const { viewerKey } = useWorkspaceSession()
+  const threads = useQuery({ ...threadListQuery(viewerKey), enabled: Boolean(viewerKey) })
   const survey = useQuery(surveyHistoryQuery)
   const entries = [
-    ...(audits.data?.audits ?? []).map((audit) => ({ id: audit.auditId, kind: 'Giám định', date: audit.createdAt, href: auditHref(audit.auditId),
-      title: audit.claimedEntityName || 'Giám định tài chính', summary: verdictLabels[audit.verdictLevel] })),
+    ...(threads.data?.threads ?? []).map(thread => ({ id: thread.id, kind: thread.linkedAuditId ? 'Giám định' : 'Trò chuyện',
+      date: thread.lastMessageAt, href: thread.linkedAuditId ? auditHref(thread.linkedAuditId) : ROUTES.forensic + '?threadId=' + thread.id,
+      title: thread.title, summary: thread.verdictLevel ? verdictLabels[thread.verdictLevel] : '' })),
     ...(survey.data?.sessions ?? []).map((item) => ({ id: item.id, kind: 'Khảo sát', date: item.createdAt, href: surveySessionHref(item.sessionMode, item.id),
       title: surveySessionLabel(item.sessionMode), summary: item.dtiRatioPct ? `DTI ${item.dtiRatioPct}%` : 'Khảo sát' })),
-  ].sort((a, b) => Date.parse(b.date) - Date.parse(a.date)).slice(0, 6)
-  return <Card className="gap-3 rounded-md border-0 p-4 shadow-none sm:px-6">
+  ].sort((a, b) => Date.parse(b.date) - Date.parse(a.date)).slice(0, inProfile ? 12 : 6)
+  return <Card className="gap-2 rounded-xl p-4 shadow-none">
     <div className="flex flex-wrap items-end justify-between gap-2 border-b pb-4">
-      <div><p className="mb-1 text-[10px] font-bold tracking-[.12em] text-muted-foreground">TIẾP TỤC CÔNG VIỆC</p><h2 className="font-serif text-2xl text-primary">Hoạt động gần đây</h2></div>
-      <Link href={ROUTES.profile + '?returnTo=%2F'} className="min-h-9 py-2 text-sm font-semibold text-primary underline underline-offset-4">Xem lịch sử đầy đủ</Link>
+      <h2 className="text-base font-semibold">Hoạt động gần đây</h2>
+      {!inProfile && <Link href={ROUTES.profile + '?returnTo=%2F'} className="min-h-9 py-2 text-sm font-semibold text-primary underline underline-offset-4">Xem hồ sơ</Link>}
     </div>
     {entries.length > 0 ? <ul className="divide-y">
       {entries.map((entry) => <li key={entry.id}>
@@ -210,8 +214,8 @@ export function RecentActivity() {
         </Link>
       </li>)}
     </ul> : <p className="text-sm text-muted-foreground" role="status">
-      {audits.isPending || survey.isPending ? 'Đang tải hoạt động…'
-        : audits.isError || survey.isError ? 'Chưa tải được lịch sử hoạt động.' : 'Các lần giám định và khảo sát đã lưu sẽ xuất hiện ở đây.'}
+      {threads.isPending || survey.isPending ? 'Đang tải hoạt động…'
+        : threads.isError || survey.isError ? 'Chưa tải được lịch sử hoạt động.' : 'Các cuộc trò chuyện và lần khảo sát đã lưu sẽ xuất hiện ở đây.'}
     </p>}
   </Card>
 }

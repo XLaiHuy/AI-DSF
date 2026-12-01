@@ -62,7 +62,7 @@ export function LifeGoalWorkspace() {
   }
   const result = calculate.data
   const plan = result?.plan
-  return <section className="min-w-0 space-y-4" aria-label="Lập kế hoạch mục tiêu">
+  return <section className="survey-two-column" aria-label="Lập kế hoạch mục tiêu">
     <Card>
       <CardHeader><CardTitle>Lập kế hoạch mục tiêu</CardTitle></CardHeader>
       <CardContent>
@@ -112,6 +112,7 @@ export function LifeGoalWorkspace() {
         </form>
       </CardContent>
     </Card>
+    <div className="survey-results-column">
     {(error || calculate.isError) && <p role="alert" className="text-sm text-destructive">{error || requestError(calculate.error, 'Chưa tính được kế hoạch.')}</p>}
     {result && plan && <Card className="space-y-4 p-4">
       <h3 className="text-lg font-semibold">{result.title} · {plan.feasible ? 'Đạt điều kiện theo giả định' : 'Cần điều chỉnh kế hoạch'}</h3>
@@ -144,5 +145,9 @@ export function LifeGoalWorkspace() {
       {save.isSuccess && <p role="status" className="text-sm text-verdict-safe">Đã lưu vào Sổ Mục tiêu.</p>}
       {save.isError && <p role="alert" className="text-sm text-destructive">{requestError(save.error, 'Chưa lưu được mục tiêu.')}</p>}
     </Card>}
+    {!result && !error && !calculate.isError && <Card className="p-4 text-sm text-muted-foreground">
+      {calculate.isPending ? 'Đang tính kế hoạch…' : 'Nhập mục tiêu và mức góp để xem số tiền dự kiến và phần còn thiếu.'}
+    </Card>}
+    </div>
   </section>
 }

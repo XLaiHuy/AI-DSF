@@ -15,7 +15,7 @@ export function ProfileRouteCenter() {
     : loginStatus === 'conflict' ? 'Email này đã được đăng ký bằng phương thức khác. Hãy đăng nhập bằng phương thức đã sử dụng.'
       : loginStatus === 'error' ? 'Đăng nhập chưa hoàn tất. Vui lòng thử lại.'
         : logout.length === 1 && logout[0] === 'success' ? 'Đã đăng xuất.' : ''
-  return <ProfileCenter notice={notice} noticeVariant={loginStatus === 'conflict' || loginStatus === 'error' ? 'danger' : 'safe'}
+  return <ProfileCenter key={params.get('tab') ?? ''} notice={notice} noticeVariant={loginStatus === 'conflict' || loginStatus === 'error' ? 'danger' : 'safe'}
     loanAuditId={z.uuid().safeParse(params.get('auditId')).data}
     returnTo={safeReturnTo(returnTo.length > 1 ? returnTo : returnTo[0])} initialTab={params.get('tab') ?? undefined} />
 }
