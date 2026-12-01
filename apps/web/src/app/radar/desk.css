@@ -470,7 +470,7 @@
 .desk-shell .radar-daily-brief-details .radar-daily-brief-summary{color:var(--foreground)}
 .desk-shell .radar-daily-brief-details .radar-daily-brief-citations a{display:inline-flex;color:var(--primary)}
 .desk-shell .desk-market-feed{border:0;padding-top:0;margin-top:18px}
-.desk-shell .desk-rail{background:var(--background)}
+.desk-shell .desk-rail{background:transparent}
 .desk-personal-card{margin-block:14px;padding:12px;border:1px solid var(--border);border-radius:12px;background:var(--card)}
 .desk-shell .desk-personal-card p{margin:5px 0;color:var(--muted-foreground);font-size:12px}
 .desk-shell .desk-personal-card button{display:flex;align-items:center;gap:5px;min-height:34px;color:var(--primary);font-weight:650}
@@ -506,7 +506,8 @@
 .desk-topbar{
   height:var(--desk-topbar-height);margin-inline-start:var(--desk-sidebar-width);
   justify-content:space-between;gap:8px;padding-inline:clamp(12px,2.45vw,32px);
-  border-block-end:1px solid var(--border);background:var(--card);
+  border-block-end:1px solid var(--border);background:color-mix(in srgb,var(--card) 90%,transparent);
+  backdrop-filter:blur(10px);
 }
 .desk-topbar-crumb,.desk-topbar-actions{gap:8px}
 .desk-topbar-actions{flex:none}
@@ -525,7 +526,8 @@
 .desk-nav > .desk-sidebar{position:absolute;inset:0 auto auto 0;width:var(--desk-sidebar-width)}
 .desk-sidebar{
   display:flex;flex-direction:column;gap:20px;height:100dvh;min-width:0;overflow:auto;
-  padding:22px 16px 16px;border-inline-end:1px solid var(--border);background:var(--sidebar);
+  padding:22px 16px 16px;border-inline-end:1px solid var(--border);background:color-mix(in srgb,var(--sidebar) 90%,transparent);
+  backdrop-filter:blur(10px);
   scrollbar-width:thin;scrollbar-color:var(--border) transparent;
 }
 .desk-nav-top{gap:6px;min-height:34px;flex-shrink:0}

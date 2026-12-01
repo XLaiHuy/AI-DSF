@@ -16,8 +16,8 @@ import { FinancialHealthPanel } from './FinancialHealthPanel'
 import { MoneyInput } from '@/components/ui/money-input'
 
 const fields = [
-  ['monthlyIncomeVnd', 'Thu nhập thực nhận mỗi tháng'],
-  ['monthlyExpenseVnd', 'Chi tiêu cố định mỗi tháng'],
+  ['monthlyIncomeVnd', 'Thu nhập hằng tháng (thực nhận)'],
+  ['monthlyExpenseVnd', 'Chi phí sinh hoạt hằng tháng'],
   ['existingDebtPaymentVnd', 'Trả nợ hằng tháng'],
   ['liquidSavingsVnd', 'Khoản tiết kiệm / dự phòng hiện có'],
 ] as const
@@ -216,7 +216,7 @@ export function FinancialProfileForm({
           <div className="rounded-lg bg-muted p-4">
             <dl className="grid gap-3 sm:grid-cols-2">
               <div>
-                <dt className="text-sm text-muted-foreground">Thu nhập còn lại mỗi tháng</dt>
+                <dt className="text-sm text-muted-foreground">Dòng tiền còn lại hằng tháng</dt>
                 <dd className="font-numeric mt-0.5 text-lg font-semibold break-words">{formatVnd(disposable)}</dd>
               </div>
               {!health && (

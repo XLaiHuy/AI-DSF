@@ -1,6 +1,6 @@
 'use client'
 
-import { effectiveLoanEarFromApr } from '@fincopilot/financial-math'
+import { effectiveLoanEarFromApr, type InterestBasis } from '@fincopilot/financial-math'
 import Decimal from 'decimal.js'
 import { Badge } from '@/components/ui'
 import { formatRate } from '@/lib/financial-format'
@@ -20,7 +20,7 @@ const rateTooltip = (value: unknown, name: unknown): [string, string] => [format
 const barRateLabel = (value: unknown) => value == null || value === '' ? '' : formatRate(String(value))
 
 export function LoanAprDtiChart({ offers, dtiPct, selectedOffer, manual = false }: {
-  offers: readonly { label: string; effectiveAprPct: string; nominalRatePct?: string }[]
+  offers: readonly { label: string; effectiveAprPct: string; nominalRatePct?: string; interestBasis?: InterestBasis }[]
   dtiPct?: string | null
   selectedOffer?: string
   manual?: boolean
@@ -28,9 +28,10 @@ export function LoanAprDtiChart({ offers, dtiPct, selectedOffer, manual = false 
   const series = manual ? [{ ...rates[0], label: 'Lãi suất nhập' }, rates[1]] : rates
   const points = offers.map((offer, index) => {
     const label = 'Gói ' + String.fromCharCode(65 + index)
-    const ear = effectiveLoanEarFromApr(offer.effectiveAprPct)
+    const isActual365 = offer.interestBasis === 'ACTUAL_365'
+    const ear = isActual365 ? offer.effectiveAprPct : effectiveLoanEarFromApr(offer.effectiveAprPct)
     return {
-      label, name: offer.label.trim(), apr: Number(offer.effectiveAprPct),
+      label, name: offer.label.trim(), isActual365,
       earNum: Number(ear),
       nominal: offer.nominalRatePct == null ? undefined : Number(offer.nominalRatePct),
       originalApr: offer.effectiveAprPct, originalNominal: offer.nominalRatePct,
@@ -38,7 +39,7 @@ export function LoanAprDtiChart({ offers, dtiPct, selectedOffer, manual = false 
       difference: offer.nominalRatePct == null ? null : new Decimal(offer.effectiveAprPct).minus(offer.nominalRatePct),
     }
   })
-  const equalRates = points.length > 0 && points.every(({ difference }) => difference?.abs().lt('0.05'))
+  const equalRates = points.length > 0 && points.every(({ isActual365, difference }) => !isActual365 && difference?.abs().lt('0.05'))
   const dti = dtiPct == null ? undefined : Number(dtiPct)
   const height = Math.max(132, 38 * points.length + 35)
   return <div className="grid min-w-0 gap-3 xl:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]">
@@ -55,8 +56,10 @@ export function LoanAprDtiChart({ offers, dtiPct, selectedOffer, manual = false 
             return <div className="max-w-52 break-words rounded-md border p-2" style={chartTooltip}>
               <p className="mb-1 font-semibold">{point.name || point.label}</p>
               {point.originalNominal != null && <p>{series[0].label} · {formatRate(point.originalNominal)}</p>}
-              <p>Chi phí vay mỗi năm (APR) · {formatRate(point.originalApr)}</p>
-              <p>Lãi năm khi ghép lãi từng tháng (EAR) · {formatRate(point.ear)}</p>
+              {point.isActual365 ? <p>Lãi quy đổi Actual/365 · {formatRate(point.ear)}</p> : <>
+                <p>Chi phí vay mỗi năm (APR) · {formatRate(point.originalApr)}</p>
+                <p>Lãi năm khi ghép lãi từng tháng (EAR) · {formatRate(point.ear)}</p>
+              </>}
             </div>
           }} />
           {series.map(({ key, label, color }) => <Bar key={key} name={label} dataKey={key} fill={color}
@@ -67,11 +70,13 @@ export function LoanAprDtiChart({ offers, dtiPct, selectedOffer, manual = false 
         </BarChart>
       </FinancialChartFrame>
       <ul className="grid gap-1 border-t border-border pt-2 text-xs text-muted-foreground">
-        {points.map(({ label, name, originalNominal, originalApr, ear, difference }) => <li key={label} className="flex flex-wrap items-baseline gap-x-2 gap-y-1 break-words">
+        {points.map(({ label, name, originalNominal, originalApr, ear, difference, isActual365 }) => <li key={label} className="flex flex-wrap items-baseline gap-x-2 gap-y-1 break-words">
           <span><strong className="text-foreground">{label}</strong>{name && name !== label && <> · {name}</>}</span>
           <span className="tabular-nums">
-            {originalNominal != null && <>{manual ? 'Lãi nhập' : 'Lãi công bố'} {formatRate(originalNominal)} · </>}
-            APR {formatRate(originalApr)} · EAR hiệu dụng {formatRate(ear)}
+            {isActual365 ? <>Lãi quy đổi Actual/365 {formatRate(ear)}</> : <>
+              {originalNominal != null && <>{manual ? 'Lãi nhập' : 'Lãi công bố'} {formatRate(originalNominal)} · </>}
+              APR {formatRate(originalApr)} · EAR hiệu dụng {formatRate(ear)}
+            </>}
           </span>
           {difference?.gte('0.05') && <Badge variant="warning" className="whitespace-normal">
             +{difference.toFixed(1, Decimal.ROUND_HALF_UP).replace('.', ',')}% do phí/cách tính lãi

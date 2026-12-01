@@ -157,7 +157,7 @@ export function ProfileDashboard({ profile, health, userId, openEditor }: {
   const cashTone = cash?.gt(0) ? 'positive' : cash?.lt(0) ? 'negative' : undefined
   const editLink = <button type="button" className="profile-metric-action" onClick={openEditor}>Thêm thông số hồ sơ</button>
   const metrics = [
-    { label: 'Thu nhập tháng này', value: income, Icon: Wallet, detail: reserve != null ? `Tiết kiệm dự phòng: ${formatVnd(reserve)}` : editLink },
+    { label: 'Thu nhập hằng tháng', value: income, Icon: Wallet, detail: reserve != null ? `Tiết kiệm dự phòng: ${formatVnd(reserve)}` : editLink },
     { label: 'Chi phí sinh hoạt', value: expense, Icon: Activity, detail: expenseShare == null ? undefined : `${expenseShare}% thu nhập` },
     { label: 'Dòng tiền còn lại', value: remaining, Icon: TrendingUp, tone: cashTone,
       detail: remaining == null ? undefined : `Sau chi phí và trả nợ${dti == null ? '' : ` · DTI ${dti.replace('.', ',')}%`}` },

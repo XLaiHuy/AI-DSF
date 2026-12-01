@@ -102,8 +102,8 @@ export function LifeGoalWorkspace() {
                 <input name="ltv" inputMode="decimal" defaultValue={defaults.maxLtvPct} maxLength={8} className={portfolioFieldStyle} required />
               </label>
               <p className="text-sm text-muted-foreground self-center">Tính cả những khoản trong Sổ vay còn phải trả khi bắt đầu vay mới.</p>
-              <PortfolioMoneyField key={'income' + profile?.monthlyIncomeVnd} name="income" label="Thu nhập mỗi tháng (VNĐ)" value={profile?.monthlyIncomeVnd ?? ''} />
-              <PortfolioMoneyField key={'expense' + profile?.monthlyExpenseVnd} name="expenses" label="Chi phí sinh hoạt mỗi tháng (VNĐ)" value={profile?.monthlyExpenseVnd ?? ''} />
+              <PortfolioMoneyField key={'income' + profile?.monthlyIncomeVnd} name="income" label="Thu nhập hằng tháng (VNĐ)" value={profile?.monthlyIncomeVnd ?? ''} />
+              <PortfolioMoneyField key={'expense' + profile?.monthlyExpenseVnd} name="expenses" label="Chi phí sinh hoạt hằng tháng (VNĐ)" value={profile?.monthlyExpenseVnd ?? ''} />
               <PortfolioMoneyField name="otherDebt" label="Khoản trả nợ khác mỗi tháng (VNĐ)" />
               {profile && <p className="text-sm text-muted-foreground self-center">Ô để trống dùng số đã lưu trong Hồ sơ cá nhân.</p>}
             </>}

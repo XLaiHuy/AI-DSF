@@ -1,5 +1,7 @@
 import { expect, test, type Locator } from '@playwright/test'
+import type { ManualCompareRequest, ManualCompareResponse } from '@fincopilot/shared-types'
 import { resolve } from 'node:path'
+import { amortizeLoan, effectiveLoanApr } from '../../packages/financial-math/src'
 
 const routes = [
   { path: '/', name: 'home', ready: '.desk-save' },
@@ -34,15 +36,40 @@ async function renderedColors(locator: Locator, pseudo?: string) {
         return sum + weight * (sRgb <= 0.04045 ? sRgb / 12.92 : ((sRgb + 0.055) / 1.055) ** 2.4)
       }, 0)
     }
+    function backdropBounds(shell: Element, surface: Pixel): [Pixel, Pixel] {
+      const backdrop = shell.querySelector('.desk-backdrop')!
+      const grid = backdrop.querySelector('.desk-backdrop-grid')!
+      const opacity = Number(getComputedStyle(backdrop).opacity)
+      const dot = pixel(getComputedStyle(shell).color)
+      dot[3] *= 0.12 * Number(getComputedStyle(grid).opacity)
+      const layers = [dot, ...Array.from(backdrop.querySelectorAll('.desk-orb'), orb =>
+        pixel(getComputedStyle(orb).backgroundColor))]
+      // Bound each layer from invisible to full strength so contrast holds as the orbs move.
+      function tint(bound: typeof Math.min): Pixel {
+        const tinted = layers.reduce<Pixel>((base, layer) => {
+          const next = blend(layer, base)
+          return [bound(base[0], next[0]), bound(base[1], next[1]), bound(base[2], next[2]), 1]
+        }, surface)
+        return blend([tinted[0], tinted[1], tinted[2], opacity], surface)
+      }
+      return [tint(Math.min), tint(Math.max)]
+    }
     return elements.map(element => {
       const ancestors: Element[] = []
       for (let parent: Element | null = element; parent; parent = parent.parentElement) ancestors.unshift(parent)
-      const surface = ancestors.reduce<Pixel>((previous, parent) =>
-        blend(pixel(getComputedStyle(parent).backgroundColor), previous), [255, 255, 255, 1])
-      const background = luminance(surface)
-      const foreground = luminance(blend(pixel(getComputedStyle(element, pseudo).color), surface))
+      const surfaces = ancestors.reduce<[Pixel, Pixel]>(([low, high], parent) => {
+        const color = pixel(getComputedStyle(parent).backgroundColor)
+        const lower = blend(color, low)
+        return parent.matches('.desk-shell') ? backdropBounds(parent, lower) : [lower, blend(color, high)]
+      }, [[255, 255, 255, 1], [255, 255, 255, 1]])
+      const ink = pixel(getComputedStyle(element, pseudo).color)
+      const contrast = Math.min(...surfaces.map(surface => {
+        const background = luminance(surface)
+        const foreground = luminance(blend(ink, surface))
+        return (Math.max(background, foreground) + 0.05) / (Math.min(background, foreground) + 0.05)
+      }))
       return { text: element.textContent?.trim().slice(0, 60) || element.getAttribute('aria-label'),
-        background, contrast: (Math.max(background, foreground) + 0.05) / (Math.min(background, foreground) + 0.05) }
+        background: luminance(surfaces[1]), contrast }
     })
   }, pseudo)
 }
@@ -93,7 +120,18 @@ for (const route of routes) {
         await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true)
         if (width === 1280) {
           await expect.poll(() => page.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight)).toBe(true)
+          const backdrop = page.locator('.desk-shell > .desk-backdrop')
+          await expect(backdrop).toBeVisible()
+          await expect(backdrop).toHaveAttribute('aria-hidden', 'true')
+          await expect(backdrop.locator('.desk-backdrop-grid')).toBeVisible()
+          const orbs = backdrop.locator('.desk-orb')
+          await expect(orbs).toHaveCount(3)
+          for (const orb of await orbs.all()) {
+            await expect(orb).toBeVisible()
+            await expect(orb).toHaveCSS('animation-name', 'none')
+          }
           await expect(page.locator('.desk-sidebar svg[data-brand="fincopilot-tht"][data-variant="compact"]')).toBeVisible()
+          await expectReadable(page.locator('.desk-crumb-name, .desk-online, .desk-sidebar :is(.desk-brand, .desk-profile-copy, .desk-new-chat, .desk-nav-label, .desk-nav-item, .desk-history-note)'))
         }
         if (route.name === 'home') {
           await expectReadable(page.locator('.desk-search input, .desk-quick-check input'), '::placeholder')
@@ -110,8 +148,15 @@ for (const route of routes) {
           const activity = page.getByRole('complementary', { name: 'Hoạt động gần đây' }).locator(':scope > div')
           const cardBorder = await activity.evaluate(element => getComputedStyle(element).borderTopColor)
           await expect(page.getByRole('region', { name: 'Sổ vay & Mục tiêu' })).toHaveCSS('border-top-color', cardBorder)
+          await expectReadable(page.locator('.profile-kpis :is(dt, dd, button)'))
         }
-        if (width === 1280 && index < 2 && route.name !== 'survey') {
+        if (route.name === 'forensic') {
+          await expectReadable(page.locator('.forensic-welcome-title :is(h1, p), .forensic-welcome-examples summary, .forensic-welcome-footer > *'))
+        }
+        if (route.name === 'survey') {
+          await expectReadable(page.locator('.desk-workspace-content h1'))
+        }
+        if (width === 1280 && index < 2) {
           await page.evaluate(() => document.fonts.ready.then(() => undefined))
           await page.screenshot({ path: resolve(screenshotDirectory, `${route.name}-${theme}.png`) })
           if (route.name === 'radar-personal' || route.name === 'radar-alerts') {
@@ -141,6 +186,62 @@ for (const route of routes) {
   }
 }
 
+test('the ambient orbs move only when motion is enabled and are hidden in print', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await page.goto('/')
+  const orbs = await page.locator('.desk-backdrop .desk-orb').all()
+  for (const [index, name] of ['desk-orb-a', 'desk-orb-b', 'desk-orb-c'].entries()) {
+    const orb = orbs[index]
+    await expect(orb).toHaveCSS('animation-name', name)
+    const [start, middle] = await orb.evaluate(element => {
+      const [animation] = element.getAnimations()
+      animation.pause()
+      animation.currentTime = 0
+      const start = getComputedStyle(element).transform
+      animation.currentTime = 9000
+      return [start, getComputedStyle(element).transform]
+    })
+    expect(middle).not.toBe(start)
+  }
+  const root = page.locator('html')
+  await root.evaluate(element => element.setAttribute('data-motion', 'off'))
+  for (const orb of orbs) await expect(orb).toHaveCSS('animation-name', 'none')
+  await root.evaluate(element => element.removeAttribute('data-motion'))
+  await expect(orbs[0]).toHaveCSS('animation-name', 'desk-orb-a')
+  await page.locator('body').evaluate(element => element.classList.add('no-motion'))
+  for (const orb of orbs) await expect(orb).toHaveCSS('animation-name', 'none')
+  await page.emulateMedia({ media: 'print' })
+  await expect(page.locator('.desk-backdrop')).toBeHidden()
+})
+
+test('manual comparison displays the returned Actual/365 yield without compounding it again', async ({ page }) => {
+  await page.route('**/api/v1/calculator/manual-compare', async route => {
+    const { offers }: ManualCompareRequest = route.request().postDataJSON()
+    const result: ManualCompareResponse = {
+      sessionId: '11111111-1111-4111-8111-000000000365',
+      offers: offers.map(({ label, principalVnd, annualRatePct, termMonths, interestBasis = 'MONTHLY_12', disbursementDate }) => {
+        const calcMethod = 'REDUCING_BALANCE'
+        const loan = amortizeLoan(principalVnd, annualRatePct, termMonths, calcMethod, { interestBasis, disbursementDate })
+        return {
+          ...loan, label, calcMethod, interestBasis, principalNetVnd: principalVnd, upfrontFeeVnd: '0', monthlyFeeVnd: '0',
+          effectiveAprPct: effectiveLoanApr(principalVnd, loan.schedule),
+        }
+      }),
+    }
+    await route.fulfill({ json: result })
+  })
+  await page.goto('/survey?mode=manual')
+  await page.getByLabel('Gói A · Cơ sở tính lãi', { exact: true }).selectOption({ label: 'Theo ngày thực tế / 365' })
+  const response = page.waitForResponse(response => response.url().endsWith('/calculator/manual-compare'))
+  await page.getByRole('button', { name: 'Tính và xem phương án' }).click()
+  const { offers }: ManualCompareResponse = await (await response).json()
+  expect(offers[0].interestBasis).toBe('ACTUAL_365')
+  const rate = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 2 }).format(offers[0].effectiveAprPct as `${number}`)
+  const chart = page.locator('.financial-chart-panel').filter({ has: page.getByRole('heading', { name: 'Lãi suất nhập và chi phí thực tế (EAR)' }) })
+  await expect(chart.getByText(`Lãi quy đổi Actual/365 ${rate}%`, { exact: true })).toBeVisible()
+  await expect(chart.getByText(/APR .* · EAR hiệu dụng/)).toHaveCount(1)
+})
+
 test('profile starts collapsed and autofill opens the same draft for review', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.route('**/api/v1/profile/parse-natural', route => route.fulfill({ json: {
@@ -166,10 +267,10 @@ test('profile starts collapsed and autofill opens the same draft for review', as
   await autofill.getByRole('textbox').fill('Lương 18 triệu, sinh hoạt 8 triệu, trả góp 2 triệu')
   await autofill.getByRole('button', { name: 'Tự điền vào hồ sơ' }).click()
   await expect(editor).toBeInViewport()
-  await expect(editor.getByLabel('Thu nhập thực nhận mỗi tháng (VNĐ)')).toHaveValue('18 000 000')
+  await expect(editor.getByLabel('Thu nhập hằng tháng (thực nhận) (VNĐ)', { exact: true })).toHaveValue('18 000 000')
   await expect(editor.getByRole('button', { name: 'Lưu hồ sơ tài chính' })).toBeVisible()
   await finance.getByRole('button', { name: 'Quản lý trí nhớ & cảnh báo' }).click()
   await expect(page.getByRole('tab', { name: 'Trí nhớ & Riêng tư' })).toHaveAttribute('aria-selected', 'true')
   await page.getByRole('tab', { name: 'Tài chính của tôi' }).click()
-  await expect(editor.getByLabel('Thu nhập thực nhận mỗi tháng (VNĐ)')).toHaveValue('18 000 000')
+  await expect(editor.getByLabel('Thu nhập hằng tháng (thực nhận) (VNĐ)', { exact: true })).toHaveValue('18 000 000')
 })

@@ -467,9 +467,9 @@ export default function SurveyWorkspace({ handoff }: { handoff: Handoff }) {
                 <div className="space-y-1.5 sm:col-span-2"><Field id="survey-loan-term" label="Kỳ hạn (tháng)" value={form.loan} onChange={changeTerm} term />
                   <SurveyRange label="Điều chỉnh kỳ hạn vay" value={form.loan} min="1" max="600" step="1" onChange={changeTerm} /></div>
                 {fromProfile && <p className="sm:col-span-2 text-sm text-muted-foreground" role="status">Đã nạp từ Hồ sơ cá nhân</p>}
-                <MoneyField id="survey-income" label="Thu nhập mỗi tháng (VNĐ)" value={income} onChange={(v) => setDtiEdits((old) => ({ ...old, income: v }))} />
-                <MoneyField id="survey-expense" label="Chi phí sinh hoạt (VNĐ)" value={expense} onChange={(v) => setDtiEdits((old) => ({ ...old, expense: v }))} />
-                <MoneyField id="survey-debt" label="Nợ phải trả hiện tại (VNĐ)" value={debt} onChange={(v) => setDtiEdits((old) => ({ ...old, debt: v }))} />
+                <MoneyField id="survey-income" label="Thu nhập hằng tháng (VNĐ)" value={income} onChange={(v) => setDtiEdits((old) => ({ ...old, income: v }))} />
+                <MoneyField id="survey-expense" label="Chi phí sinh hoạt hằng tháng (VNĐ)" value={expense} onChange={(v) => setDtiEdits((old) => ({ ...old, expense: v }))} />
+                <MoneyField id="survey-debt" label="Trả nợ hằng tháng hiện tại (VNĐ)" value={debt} onChange={(v) => setDtiEdits((old) => ({ ...old, debt: v }))} />
                 <label className="survey-stress sm:col-span-2">
                   <input type="checkbox" checked={decimal(form.shock) === '2'} onChange={event => set('shock', event.target.checked ? '2' : '0')} />
                   Thử lãi suất tăng 2 điểm %
@@ -480,7 +480,7 @@ export default function SurveyWorkspace({ handoff }: { handoff: Handoff }) {
                     <Field id="survey-shock" label="Giả định lãi suất tăng thêm (%)" value={form.shock} onChange={(v) => set('shock', v)} />
                     <Field id="survey-disbursement-date" label="Ngày giải ngân dự kiến (tính theo ngày thực tế)" value={form.disbursementDate} onChange={(v) => set('disbursementDate', v)} date />
                     <Field id="survey-first-payment-date" label="Ngày trả kỳ đầu (tùy chọn, cho ngày thực tế)" value={form.firstPaymentDate} onChange={(v) => set('firstPaymentDate', v)} date optional />
-                    <Field id="survey-grace-months" label="Ân hạn gốc (tháng, nếu có)" value={form.gracePeriodMonths} onChange={(v) => set('gracePeriodMonths', v)} term min={0} optional />
+                    <Field id="survey-grace-months" label="Ân hạn gốc (tháng, nếu có)" value={form.gracePeriodMonths} onChange={(v) => set('gracePeriodMonths', v)} term min={0} optional termInfo="Ân hạn gốc" />
                     <Field id="survey-entity" label="Tên ngân hàng / tổ chức cần kiểm tra" value={form.entity} onChange={(v) => set('entity', v)}
                       hint="Dùng để đối chiếu giấy phép NHNN trước khi tính." freeText />
                   </div>
@@ -860,7 +860,11 @@ function ManualResults({ result }: { result: Extract<Result, { tab: 'manual' }> 
         {result.inputs[i] && <HighAprLink apr={offer.effectiveAprPct} amount={result.inputs[i].principalVnd} term={result.inputs[i].termMonths} label={offer.label} />}
       </article>)}</CardContent>
     </Card>
-    <LoanAprDtiChart offers={offers.map((offer, index) => ({ ...offer, nominalRatePct: result.inputs[index]?.annualRatePct }))} manual />
+    <LoanAprDtiChart offers={offers.map((offer, index) => ({
+      ...offer,
+      nominalRatePct: result.inputs[index]?.annualRatePct,
+      interestBasis: result.inputs[index]?.interestBasis ?? offer.interestBasis,
+    }))} manual />
     <LoanAmortizationChart schedule={offers[selectedIndex].schedule} />
   </div>
 }
