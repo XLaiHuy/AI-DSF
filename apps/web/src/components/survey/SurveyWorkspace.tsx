@@ -7,13 +7,12 @@ import {
   SurveySessionDetailResponseSchema, SurveyTermMonthsSchema, type SurveyLoanRequest, type parseSurveyHandoff,
 } from '@fincopilot/shared-types'
 import Decimal from 'decimal.js'
-import { AlertTriangle, Calculator, Loader2 } from 'lucide-react'
+import { Calculator, Loader2 } from 'lucide-react'
 import dynamic from 'next/dynamic'
 import Link from 'next/link'
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle, TermInfo } from '@/components/ui'
 import { stripSpacedAmount } from '@/components/ui/money-input'
-import { validChartAmount } from '@/components/charts/chart-math'
 import { apiClient, ApiError } from '@/lib/api-client'
 import { formatInvestmentReturn, formatRate } from '@/lib/financial-format'
 import { auditHref, formatVnd, profileQuery, surveyHistoryQuery } from '@/lib/workspace-data'
@@ -78,17 +77,16 @@ const loanDefaults = {
   AUTO_LOAN: { label: 'Vay mua ô tô', amount: '400000000', term: '60' },
   BUSINESS_WORKING_CAPITAL: { label: 'Vay bổ sung vốn kinh doanh', amount: '200000000', term: '12' },
 } satisfies Record<LoanUseCase, { label: string; amount: string; term: string }>
-const rateLabels = { FIXED: 'Cố định', FLOATING: 'Thả nổi', PROMO_THEN_FLOATING: 'Ưu đãi rồi thả nổi', VARIABLE_NAV: 'Biến động theo NAV' }
+const visibleLoanUseCases = [
+  'UNSECURED_SALARY', 'CONSUMER_FLAT_INSTALLMENT', 'HOME_MORTGAGE', 'AUTO_LOAN', 'BUSINESS_WORKING_CAPITAL',
+] as const
 const percent = (value: string) => value.includes('.') ? value.replace(/0+$/, '').replace(/\.$/, '') : value
+const aprPercent = (value: string) => {
+  const parsed = Number(value)
+  return Number.isFinite(parsed) ? parsed.toFixed(2) : value
+}
 const normalizeEntityLabel = (value: string) =>
   value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replaceAll('đ', 'd').replace(/\s+/g, ' ').trim()
-
-const hasHighApr = (value: string) => {
-  if (!validChartAmount(value)) return false
-  const [whole, fraction = ''] = value.split('.')
-  const integer = BigInt(whole)
-  return integer > 20n || (integer === 20n && /[1-9]/.test(fraction))
-}
 
 export default function SurveyWorkspace({ handoff }: { handoff: Handoff }) {
   const { update } = useWorkspaceSession()
@@ -370,8 +368,8 @@ export default function SurveyWorkspace({ handoff }: { handoff: Handoff }) {
     }
   }
 
-  return <main className="mx-auto max-w-6xl space-y-6">
-    <header><h1 className="text-3xl font-bold tracking-tight sm:text-4xl">Mình cùng tìm phương án phù hợp nhé</h1></header>
+  return <main className="mx-auto max-w-6xl space-y-6 font-sans">
+    <header><h1 className="text-2xl font-semibold leading-tight tracking-tight sm:text-3xl">Mình cùng tìm phương án phù hợp nhé</h1></header>
     <div className="grid min-w-0 gap-6 lg:grid-cols-[minmax(0,1fr)_18rem]">
       <div className="min-w-0 space-y-4">
         <div role="tablist" aria-label="Nhóm công cụ tính toán" className="grid grid-cols-2 gap-1 rounded-xl border border-border bg-card p-1">
@@ -413,7 +411,7 @@ export default function SurveyWorkspace({ handoff }: { handoff: Handoff }) {
               <label className="min-w-0 space-y-1.5 text-sm font-medium">Mục đích vay
                 <select aria-describedby={loanUseCase ? "catalog-term-hint" : undefined} className={fieldStyle} value={loanUseCase} onChange={({ currentTarget }) => changeLoanUseCase(currentTarget.value)}>
                   {(['UNSECURED_LOAN', 'SECURED_LOAN'] as const).map(group => <optgroup key={group} label={group === 'UNSECURED_LOAN' ? 'Không có tài sản bảo đảm' : 'Có tài sản bảo đảm'}>
-                    {LoanUseCase.options.filter(value => loanUseCaseCategory[value] === group).map(value => <option key={value} value={value}>{loanDefaults[value].label}</option>)}
+                    {visibleLoanUseCases.filter(value => loanUseCaseCategory[value] === group).map(value => <option key={value} value={value}>{loanDefaults[value].label}</option>)}
                   </optgroup>)}
                   <option value="">Mục đích khác (xem tất cả gói phù hợp)</option>
                 </select>
@@ -466,8 +464,7 @@ export default function SurveyWorkspace({ handoff }: { handoff: Handoff }) {
                 <MoneyField id="survey-expense" label="Chi phí sinh hoạt (VNĐ)" value={expense} onChange={(v) => setDtiEdits((old) => ({ ...old, expense: v }))} />
                 <MoneyField id="survey-debt" label="Nợ phải trả hiện tại (VNĐ)" value={debt} onChange={(v) => setDtiEdits((old) => ({ ...old, debt: v }))} />
                 <Field id="survey-shock" label="Cú sốc lãi suất từ Radar (điểm phần trăm)" value={form.shock} onChange={(v) => set('shock', v)} />
-                <div className="sm:col-span-2"><Field id="survey-entity" label="Tên ngân hàng / tổ chức cần kiểm tra" value={form.entity} onChange={(v) => set('entity', v)}
-                  hint="Chỉ dùng để kiểm tra tổ chức có giấy phép NHNN trước khi tính; không lọc bớt danh sách gói vay bên dưới." freeText /></div>
+                <div className="sm:col-span-2"><Field id="survey-entity" label="Tên ngân hàng / tổ chức cần kiểm tra" value={form.entity} onChange={(v) => set('entity', v)} freeText /></div>
               </>}
               {tab === 'invest' && <>
                 <MoneyField id="survey-initial" label="Vốn ban đầu (VNĐ)" value={form.initial} onChange={(v) => set('initial', v)} />
@@ -578,16 +575,6 @@ function Results({ result, investmentFilter, loading, onSwitchCategory }: {
   return <LoanResults result={result} />
 }
 
-function HighAprLink({ apr, amount, term, label }: { apr: string; amount: string; term: number; label: string }) {
-  if (!hasHighApr(apr)) return null
-  return <p className="flex flex-wrap items-center gap-2 pt-2 text-sm">
-    <AlertTriangle aria-hidden="true" size={16} className="text-verdict-warning" />
-    <Link className="font-semibold text-primary underline" href={handoffRoutes.surveyHighAprToForensic({
-      amount, term, annualRatePct: apr, label: label.slice(0, 200),
-    })}>Kiểm tra phương án APR trên 20% trong Giám định</Link>
-  </p>
-}
-
 const dtiColors = { SAFE: '#227048', MODERATE: '#b48414', HIGH_PRESSURE: '#c25a28', CRITICAL_OVERLOAD: '#ae3034', UNAVAILABLE: '#777' }
 
 function LoanResults({ result }: { result: Extract<Result, { tab: 'loan' }> }) {
@@ -609,28 +596,24 @@ function LoanResults({ result }: { result: Extract<Result, { tab: 'loan' }> }) {
     </CardHeader>
       <CardContent className="space-y-3">{data.offers.map((item, index) => <div key={item.productId}
         className={`relative rounded-xl border p-4 [&_a]:relative [&_button:not([aria-pressed])]:relative ${open === index ? 'border-primary bg-accent/50' : 'border-border'}`}>
-        <button type="button" aria-pressed={open === index} onClick={() => setOpen(index)} className="flex w-full flex-wrap justify-between gap-2 rounded text-left after:absolute after:inset-0 after:rounded-xl">
+        <button type="button" aria-pressed={open === index} onClick={() => setOpen(index)} className="grid w-full grid-cols-[minmax(0,1fr)_auto] items-start gap-4 rounded text-left after:absolute after:inset-0 after:rounded-xl">
           <span><strong>{item.institutionName}</strong><span className="block text-sm text-muted-foreground">{item.productName}</span></span>
-          <strong className="text-xl text-primary">{formatVnd(item.monthlyPaymentFirstVnd)} <span className="text-xs font-normal">/tháng</span></strong>
+          <strong className="whitespace-nowrap text-right text-xl text-primary">{formatVnd(item.monthlyPaymentFirstVnd)} <span className="text-xs font-normal">/tháng</span></strong>
         </button>
-        <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+        <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
           {matchesChecked(item.institutionName) && <Badge variant="secondary">Khớp tổ chức bạn kiểm tra</Badge>}
           <Badge variant={item.trustScore >= 90 ? 'safe' : 'warning'}>Uy tín {item.trustScore}/100</Badge>
           {item.fitScore != null && <Badge variant="outline">Phù hợp hồ sơ {item.fitScore}/100</Badge>}
-          <span>Chi phí vay mỗi năm (APR) <TermInfo term="APR" /> <strong>{percent(item.effectiveAprPct)}%</strong></span>
-          <span>Tổng trả {formatVnd(item.totalPayableVnd)}</span><span>Tổng chi phí {formatVnd(item.totalInterestAndFeesVnd)}</span>
-          <Badge variant="outline">{rateLabels[item.rateType]}</Badge>
-          <Badge variant="outline">{item.interestBasis === 'ACTUAL_365' ? 'Theo ngày thực tế/365' : 'Theo tháng/12'}</Badge>
-          <Badge variant={item.formulaVerificationStatus === 'VERIFIED_FROM_BANK_EXAMPLE' ? 'safe' : 'outline'}>
-            {item.formulaVerificationStatus === 'VERIFIED_FROM_BANK_EXAMPLE' ? 'Công thức đối chiếu từ ví dụ bên cho vay' : 'Công thức mô phỏng chuẩn'}
-          </Badge>
+        </div>
+        <div className="mt-3 grid gap-x-4 gap-y-2 text-sm sm:grid-cols-[minmax(120px,0.8fr)_minmax(190px,1fr)_minmax(190px,1fr)] sm:items-center">
+          <span className="whitespace-nowrap">APR <TermInfo term="APR" /> <strong>{aprPercent(item.effectiveAprPct)}%</strong></span>
+          <span className="whitespace-nowrap sm:text-right">Tổng trả <strong>{formatVnd(item.totalPayableVnd)}</strong></span>
+          <span className="whitespace-nowrap sm:text-right">Tổng chi phí <strong>{formatVnd(item.totalInterestAndFeesVnd)}</strong></span>
+        </div>
+        <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
           {item.rateValidUntil && <span className="text-xs text-muted-foreground">Hiệu lực đến {item.rateValidUntil}</span>}
           <a href={item.sourceUrl} target="_blank" rel="noreferrer" className="text-primary underline">{item.sourceLabel} · {formatCatalogDate(item.effectiveDate)}</a>
-          {item.freshnessTier && <Badge variant="outline">{freshnessLabels[item.freshnessTier]}</Badge>}
         </div>
-        {item.rateAssumption && <p className="mt-2 text-xs text-muted-foreground">{item.rateAssumption}</p>}
-        {item.feeSummary && <p className="mt-1 text-xs text-muted-foreground">Phí trả trước gồm phí theo tỷ lệ {formatVnd(item.feeSummary.rateBasedVnd)} và phí cố định {formatVnd(item.feeSummary.fixedVnd)}.</p>}
-        <HighAprLink apr={item.effectiveAprPct} amount={amount} term={term} label={item.productName} />
       </div>)}</CardContent>
     </Card>
     {offer.verificationReceipt && <p className="text-sm text-muted-foreground">{offer.verificationReceipt.dayCountNote}</p>}
@@ -660,13 +643,10 @@ function LoanResults({ result }: { result: Extract<Result, { tab: 'loan' }> }) {
           <Metric label="Phí trả trước" value={formatVnd(offer.upfrontFeeVnd)} />
           <Metric label="Tổng trả theo lịch" value={formatVnd(offer.totalPayableVnd)} />
         </dl>
-        {offer.stressPaymentFirstVnd != null && <dl className="mb-4">
-          <Metric label="Khoản trả tham chiếu sau ưu đãi hoặc khi lãi tăng 2 điểm %" value={formatVnd(offer.stressPaymentFirstVnd)} />
-        </dl>}
         <dl className="mb-4 grid gap-3 sm:grid-cols-3">
           <Metric label="Tháng đầu" value={formatVnd(offer.monthlyPaymentFirstVnd)} />
           <Metric label="Tổng tiền lãi" value={formatVnd(offer.schedule.reduce((sum, row) => sum + BigInt(row.interestVnd.split('.')[0]), 0n).toString())} />
-          <Metric label="APR" value={percent(offer.effectiveAprPct) + '%'} />
+          <Metric label="APR" value={aprPercent(offer.effectiveAprPct) + '%'} />
         </dl>
         <details open className="min-w-0 space-y-3">
           <summary className="cursor-pointer text-sm font-semibold">Xem bảng trả nợ tháng</summary>
@@ -762,7 +742,6 @@ function InvestmentResults({ result, filter }: { result: Extract<Result, { tab: 
             })}
           </dl>}
           <p className="text-sm text-muted-foreground">{sourceLabel} {formatCatalogDate(effectiveDate)}{freshnessTier && ' · ' + freshnessLabels[freshnessTier]} <a href={sourceUrl} target="_blank" rel="noreferrer" className="text-primary underline">Xem nguồn</a></p>
-          {rateNote && <p className="text-xs text-muted-foreground">{rateNote}</p>}
         </article>)}</CardContent>
     </Card>
   </div>
@@ -786,7 +765,7 @@ function ManualResults({ result }: { result: Extract<Result, { tab: 'manual' }> 
           <Metric label="Khoản trả tháng đầu" value={formatVnd(offer.monthlyPaymentVnd)} />
           <Metric label="Phí quản lý mỗi tháng" value={formatVnd(offer.monthlyFeeVnd)} />
           <Metric label="Tổng trả theo lịch" value={formatVnd(offer.totalPayableVnd)} />
-          <Metric label="APR" value={percent(offer.effectiveAprPct) + '%'} />
+          <Metric label="APR" value={aprPercent(offer.effectiveAprPct) + '%'} />
         </dl>
         {offer.earlySettlement && <section className="space-y-2 border-t pt-3">
           <h4 className="text-sm font-semibold">Tất toán vào tháng {offer.earlySettlement.month}</h4>
@@ -794,10 +773,9 @@ function ManualResults({ result }: { result: Extract<Result, { tab: 'manual' }> 
             <Metric label="Gốc còn lại sau kỳ trả" value={formatVnd(offer.earlySettlement.remainingPrincipalVnd)} />
             <Metric label="Phí tất toán" value={formatVnd(offer.earlySettlement.penaltyFeeVnd)} />
             <Metric label="Tổng đã trả đến khi tất toán" value={formatVnd(offer.earlySettlement.totalPaidUntilExitVnd)} />
-            <Metric label="APR khi tất toán" value={percent(offer.earlySettlement.effectiveAprAtExitPct) + '%'} />
+            <Metric label="APR khi tất toán" value={aprPercent(offer.earlySettlement.effectiveAprAtExitPct) + '%'} />
           </dl>
         </section>}
-        {result.inputs[i] && <HighAprLink apr={offer.effectiveAprPct} amount={result.inputs[i].principalVnd} term={result.inputs[i].termMonths} label={offer.label} />}
       </article>)}</CardContent>
     </Card>
     <LoanAprDtiChart offers={offers.map((offer, index) => ({ ...offer, nominalRatePct: result.inputs[index]?.annualRatePct }))} manual />
