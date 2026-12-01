@@ -18,6 +18,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 function DeskFrame({ children }: { children: ReactNode }) {
   const pathname = usePathname()
   const { viewerKey } = useWorkspaceSession()
+  const [collapsed, setCollapsed] = useState(false)
   const [quickChat, setQuickChat] = useState<{ context: CopilotPageContext; path: string; viewer?: string }>()
   const [thread, setThread] = useState<{ id: string; viewer?: string }>()
   const activeChat = quickChat?.path === pathname && quickChat.viewer === viewerKey ? quickChat.context : undefined
@@ -31,9 +32,9 @@ function DeskFrame({ children }: { children: ReactNode }) {
   const { controls } = useRadarDesk()
   const radar = pathname === ROUTES.home || pathname === ROUTES.radar
   const className = radar ? controls?.isAlertsTab ? 'desk-shell desk-shell--alerts' : 'desk-shell' : 'desk-shell desk-shell--workspace'
-  return <div className={className}>
+  return <div className={className} data-collapsed={collapsed}>
     <a className="skip-link" href="#main-content">Chuyển đến nội dung chính</a>
-    <DeskNavigation />
+    <DeskNavigation collapsed={collapsed} setCollapsed={setCollapsed} />
     <div id="main-content" tabIndex={-1} className={radar ? 'desk-route-content' : 'desk-workspace-content'}>
       <CopilotTriggerContext value={openCopilot}>{children}</CopilotTriggerContext>
     </div>

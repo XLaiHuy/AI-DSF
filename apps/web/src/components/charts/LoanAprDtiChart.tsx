@@ -6,11 +6,11 @@ import { Badge } from '@/components/ui'
 import { formatRate } from '@/lib/financial-format'
 import { Bar, BarChart, CartesianGrid, ReferenceLine, Tooltip, XAxis, YAxis } from 'recharts'
 import { ChartCard } from './ChartCard'
-import { chartAxis, chartColors, chartTooltip, FinancialChartFrame } from './FinancialChartFrame'
+import { chartAxis, chartColors, chartGridDash, chartTooltip, FinancialChartFrame } from './FinancialChartFrame'
 
 const rates = [
   { key: 'nominal', label: 'Lãi công bố', color: chartColors.navy },
-  { key: 'apr', label: 'APR thực tế', color: chartColors.green },
+  { key: 'apr', label: 'APR thực tế', color: chartColors.amber },
 ] as const
 const thresholds = [
   { value: 35, label: '35% · An toàn', color: chartColors.green },
@@ -43,10 +43,10 @@ export function LoanAprDtiChart({ offers, dtiPct, selectedOffer, manual = false 
       legend={[...series]}>
       <FinancialChartFrame height={height}>
         <BarChart data={points} layout="vertical" accessibilityLayer margin={{ top: 4, right: 22, left: 0, bottom: 2 }}>
-          <CartesianGrid horizontal={false} stroke={chartColors.grid} />
-          <XAxis type="number" tick={chartAxis} tickLine={false} tickFormatter={formatRate} />
+          <CartesianGrid horizontal={false} stroke={chartColors.grid} strokeDasharray={chartGridDash} />
+          <XAxis type="number" tick={chartAxis} tickLine={false} axisLine={false} tickFormatter={formatRate} />
           <YAxis type="category" dataKey="label" width={42} tick={chartAxis} tickLine={false} axisLine={false} />
-          <Tooltip cursor={{ fill: 'rgba(172, 72, 55, 0.06)' }} content={({ active, label }) => {
+          <Tooltip cursor={{ fill: 'var(--muted)', opacity: .6 }} content={({ active, label }) => {
             const point = points.find(item => item.label === label)
             if (!active || !point) return null
             return <div className="max-w-52 break-words rounded-md border p-2" style={chartTooltip}>
@@ -57,7 +57,7 @@ export function LoanAprDtiChart({ offers, dtiPct, selectedOffer, manual = false 
             </div>
           }} />
           {series.map(({ key, label, color }) => <Bar key={key} name={label} dataKey={key} fill={color}
-            maxBarSize={10} isAnimationActive={false} />)}
+            maxBarSize={10} radius={[0, 2, 2, 0]} isAnimationActive={false} />)}
         </BarChart>
       </FinancialChartFrame>
       <ul className="grid gap-1 border-t border-border pt-2 text-xs text-muted-foreground">
@@ -79,11 +79,11 @@ export function LoanAprDtiChart({ offers, dtiPct, selectedOffer, manual = false 
       <FinancialChartFrame height={95}>
         <BarChart data={[{ label: 'DTI', value: dti }]} layout="vertical" accessibilityLayer
           margin={{ top: 10, right: 24, left: 8, bottom: 1 }}>
-          <CartesianGrid horizontal={false} stroke={chartColors.grid} />
-          <XAxis type="number" domain={[0, Math.max(60, dti ?? 0)]} tick={chartAxis} tickLine={false} tickFormatter={formatRate} />
+          <CartesianGrid horizontal={false} stroke={chartColors.grid} strokeDasharray={chartGridDash} />
+          <XAxis type="number" domain={[0, Math.max(60, dti ?? 0)]} tick={chartAxis} tickLine={false} axisLine={false} tickFormatter={formatRate} />
           <YAxis type="category" dataKey="label" hide />
           {thresholds.map(({ value, color }) => <ReferenceLine key={value} x={value} stroke={color} strokeDasharray="3 2" />)}
-          <Bar dataKey="value" name="DTI" fill={chartColors.navy} barSize={15} isAnimationActive={false} />
+          <Bar dataKey="value" name="DTI" fill={chartColors.navy} barSize={15} radius={[0, 2, 2, 0]} isAnimationActive={false} />
           <Tooltip contentStyle={chartTooltip} formatter={rateTooltip} />
         </BarChart>
       </FinancialChartFrame>

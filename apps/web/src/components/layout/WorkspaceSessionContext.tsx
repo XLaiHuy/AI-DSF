@@ -53,6 +53,8 @@ type SessionContext = {
   sessions: WorkspaceSessions
   update: <K extends Scope>(scope: K, change: (previous: WorkspaceSessions[K]) => WorkspaceSessions[K]) => void
   clearForensicSession: () => void
+  startFreshForensic: () => void
+  forensicRevision: number
   clearSurveySession: () => void
   clearAllWorkspaceSessions: () => void
 }
@@ -62,6 +64,7 @@ export function WorkspaceSessionProvider({ children }: { children: ReactNode }) 
   const session = useQuery(sessionQuery)
   const viewerKey = session.data?.kind === 'user' ? 'user:' + session.data.user.id : session.data?.kind === 'guest' ? 'guest' : undefined
   const [store, setStore] = useState(() => ({ viewerKey, sessions: emptySessions() }))
+  const [forensicRevision, setForensicRevision] = useState(0)
   if (store.viewerKey !== viewerKey) {
     // The first guest response confirms the visitor who is already using the public workspace.
     const firstGuest = store.viewerKey === undefined && viewerKey === 'guest'
@@ -78,6 +81,11 @@ export function WorkspaceSessionProvider({ children }: { children: ReactNode }) 
     })
   }, [viewerKey])
   const clearForensicSession = useCallback(() => update('forensic', emptyForensic), [update])
+  const startFreshForensic = useCallback(() => {
+    clearConversationCache()
+    clearForensicSession()
+    setForensicRevision(revision => revision + 1)
+  }, [clearForensicSession])
   const clearSurveySession = useCallback(() => update('survey', createSurveySession), [update])
   const clearAllWorkspaceSessions = useCallback(() => {
     clearConversationCache()
@@ -85,8 +93,8 @@ export function WorkspaceSessionProvider({ children }: { children: ReactNode }) 
   }, [viewerKey])
   const sessions = store.sessions
   const value = useMemo(() => ({
-    viewerKey, sessions, update, clearForensicSession, clearSurveySession, clearAllWorkspaceSessions,
-  }), [viewerKey, sessions, update, clearForensicSession, clearSurveySession, clearAllWorkspaceSessions])
+    viewerKey, sessions, update, clearForensicSession, startFreshForensic, forensicRevision, clearSurveySession, clearAllWorkspaceSessions,
+  }), [viewerKey, sessions, update, clearForensicSession, startFreshForensic, forensicRevision, clearSurveySession, clearAllWorkspaceSessions])
 
   return <WorkspaceSessionContext.Provider value={value}>{children}</WorkspaceSessionContext.Provider>
 }

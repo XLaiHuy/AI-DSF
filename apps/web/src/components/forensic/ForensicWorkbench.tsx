@@ -18,8 +18,7 @@ import { cn } from '@/lib/utils'
 import { addAttachments, AttachmentStrip } from './AttachmentStrip'
 import { CopilotRichCard } from './CopilotRichCard'
 import { CopilotActionCard } from './CopilotActionCard'
-import { CopilotThreadConversation, CopilotThreadHistory, threadDetailQuery, threadListQuery } from './CopilotDrawer'
-import { AuditHistory } from './AuditHistory'
+import { CopilotThreadConversation, threadDetailQuery, threadListQuery } from './CopilotDrawer'
 import { clearConversationCache, conversationCacheExpiry, readConversationCache, writeConversationCache } from './conversation-cache'
 import { ForensicReport } from './ForensicReport'
 import { plainAuditText } from './report-copy'
@@ -190,7 +189,6 @@ export function ForensicWorkbench({ handoff, uploadMaxMb, pdfMaxPages, threadId,
   const [pending, setPending] = useState<Pending>()
   const [error, setError] = useState('')
   const [resetting, setResetting] = useState(false)
-  const [newConversationRevision, setNewConversationRevision] = useState(0)
   const [conversationSession, setConversationSession] = useWorkspaceField('forensic', 'conversationSession')
   const [dragging, setDragging] = useState(false)
   const input = useRef<HTMLInputElement>(null)
@@ -571,6 +569,7 @@ export function ForensicWorkbench({ handoff, uploadMaxMb, pdfMaxPages, threadId,
         setDemo(undefined)
         queryClient.setQueryData(auditQuery(audit.auditId).queryKey, audit)
         void queryClient.invalidateQueries({ queryKey: auditListQuery.queryKey })
+        void queryClient.invalidateQueries({ queryKey: ['copilot', 'threads', viewer] })
       }
       if (clearDraft) setDraft('')
     } catch (cause) {
@@ -633,24 +632,14 @@ export function ForensicWorkbench({ handoff, uploadMaxMb, pdfMaxPages, threadId,
     ? [...replies, { ...pending, answer: pending.text ?? '', streamed: true, meta: undefined }]
     : replies
 
-  const history = <CopilotThreadHistory selected={threadId ?? linkedThreadId}
-    onSelect={thread => router.push(thread.linkedAuditId ? `/forensic?auditId=${thread.linkedAuditId}` : `/forensic?threadId=${thread.id}`)}
-    onNew={() => {
-      if (newChat) setNewConversationRevision(revision => revision + 1)
-      else router.push('/forensic?chat=1')
-    }} />
-
   if (threadId || newChat) return <section className="grid min-w-0 gap-3" aria-label="Trò chuyện với FinCopilot">
     <header className="flex flex-wrap items-center justify-between gap-2 border-b border-border py-2">
       <h1 className="font-semibold">Trò chuyện với FinCopilot</h1>
       <Link href="/forensic" className="rounded px-2 py-2 text-sm font-medium text-primary hover:underline focus-visible:outline-2 focus-visible:outline-ring">Mở giám định</Link>
     </header>
-    <div className="grid min-w-0 items-start gap-3 min-[901px]:grid-cols-[minmax(0,14rem)_minmax(0,1fr)]">
-      <div>{history}</div>
-      <div className="min-w-0 rounded-xl border border-border bg-card">
-        <CopilotThreadConversation key={threadId ?? newConversationRevision} threadId={threadId} after={after}
-          pageContext={{ route: '/forensic' }} onThreadReady={newChat ? id => router.replace(`/forensic?threadId=${id}`) : undefined} />
-      </div>
+    <div className="min-w-0 rounded-xl border border-border bg-card">
+      <CopilotThreadConversation key={threadId ?? 'new'} threadId={threadId} after={after}
+        pageContext={{ route: '/forensic' }} onThreadReady={newChat ? id => router.replace(`/forensic?threadId=${id}`) : undefined} />
     </div>
   </section>
 
@@ -659,8 +648,6 @@ export function ForensicWorkbench({ handoff, uploadMaxMb, pdfMaxPages, threadId,
       <header className="print-hidden flex shrink-0 flex-wrap items-center justify-between gap-1 border-b border-border py-1.5">
         <h1 className="min-w-0 text-base font-semibold tracking-tight sm:text-lg">Giám định tài chính</h1>
         <div className="flex min-w-0 flex-wrap items-center gap-1.5 pe-2">
-          {history}
-          <AuditHistory dropdown />
           <Button variant="ghost" type="button" className="min-h-11 gap-1 px-2 text-xs sm:text-sm" disabled={Boolean(pending) || loadingDemo || resetting || !conversationSession} onClick={() => void resetConversation()}>
             <RotateCcw size={16} aria-hidden="true" className="hidden sm:inline-block" /> Phiên mới
           </Button>

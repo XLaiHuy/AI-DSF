@@ -1,9 +1,9 @@
 'use client'
 
 import { CopilotPageContextSchema, CopilotThreadDetailSchema, CopilotThreadListSchema, CopilotThreadSummarySchema,
-  type CopilotPageContext, type CopilotThreadSummary } from '@fincopilot/shared-types'
-import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowUp, History, Maximize2, X } from 'lucide-react'
+  type CopilotPageContext } from '@fincopilot/shared-types'
+import { queryOptions, useQuery, useQueryClient } from '@tanstack/react-query'
+import { ArrowUp, Maximize2, X } from 'lucide-react'
 import Link from 'next/link'
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { useWorkspaceSession } from '@/components/layout/WorkspaceSessionContext'
@@ -152,53 +152,6 @@ export function CopilotDrawer({ pageContext, threadId, onThread, onClose }: {
   return <CopilotSideDialog title="Hỏi nhanh FinCopilot" onClose={onClose}>
     <CopilotThreadConversation threadId={threadId} onThread={onThread} onFullScreen={onClose} pageContext={pageContext} drawer />
   </CopilotSideDialog>
-}
-
-export function CopilotThreadHistory({ selected, onSelect, onNew }: {
-  selected?: string; onSelect: (thread: CopilotThreadSummary) => void; onNew: () => void
-}) {
-  const { viewerKey } = useWorkspaceSession()
-  const [open, setOpen] = useState(false)
-  const [loaded, setLoaded] = useState(false)
-  const [confirmId, setConfirmId] = useState<string>()
-  const cache = useQueryClient()
-  const list = useQuery({ ...threadListQuery(viewerKey), enabled: Boolean(viewerKey && (open || loaded)) })
-  const remove = useMutation({ mutationFn: (id: string) => apiClient.delete(`/forensic/threads/${id}`), onSuccess: (_, id) => {
-    setConfirmId(undefined)
-    cache.removeQueries({ queryKey: ['copilot', 'thread', id] })
-    void cache.invalidateQueries({ queryKey: ['copilot', 'threads', viewerKey] })
-    if (selected === id) onNew()
-  } })
-  const contents = <div className="space-y-2">
-    <Button type="button" size="sm" variant="outline" onClick={() => { onNew(); setOpen(false) }}>Cuộc trò chuyện mới</Button>
-    {list.isFetching && <p role="status" className="text-xs text-muted-foreground">Đang tải lịch sử…</p>}
-    {list.isError && <Button type="button" size="sm" variant="ghost" onClick={() => void list.refetch()}>Tải lại lịch sử</Button>}
-    {list.data?.threads.length === 0 && <p className="text-xs text-muted-foreground">Chưa có cuộc trò chuyện.</p>}
-    <ul className="max-h-80 space-y-1 overflow-y-auto overscroll-contain">
-      {list.data?.threads.map(thread => <li key={thread.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-1">
-        <button type="button" aria-current={selected === thread.id ? 'true' : undefined}
-          className="min-h-10 rounded-md px-2 text-left text-sm break-words aria-current:bg-accent aria-current:text-accent-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
-          onClick={() => { onSelect(thread); setOpen(false) }}>{thread.title}</button>
-        <Button type="button" variant="ghost" size="sm" onClick={() => setConfirmId(thread.id)}>Xóa</Button>
-        {confirmId === thread.id && <div className="col-span-2 flex flex-wrap items-center gap-1 rounded border border-border p-1.5 text-xs">
-          <span>Xóa cuộc trò chuyện này?</span>
-          <Button type="button" variant="ghost" size="sm" onClick={() => setConfirmId(undefined)}>Giữ lại</Button>
-          <Button type="button" variant="outline" size="sm" disabled={remove.isPending} onClick={() => remove.mutate(thread.id)}>Xác nhận xóa</Button>
-          {remove.isError && <span role="alert">Chưa xóa được.</span>}
-        </div>}
-      </li>)}
-    </ul>
-  </div>
-  return <>
-    <Button type="button" variant="outline" size="sm" onClick={() => setOpen(true)} className="min-[901px]:hidden">
-      <History size={16} aria-hidden="true" /> Lịch sử trò chuyện
-    </Button>
-    <details className="hidden min-w-0 rounded-lg border border-border px-3 py-2 min-[901px]:block" onToggle={event => { if (event.currentTarget.open) setLoaded(true) }}>
-      <summary className="cursor-pointer py-1 text-sm font-medium">Lịch sử trò chuyện</summary>
-      <div className="pt-2">{contents}</div>
-    </details>
-    {open && <CopilotSideDialog title="Lịch sử trò chuyện" onClose={() => setOpen(false)}><div className="p-4">{contents}</div></CopilotSideDialog>}
-  </>
 }
 
 export function currentCopilotPage(route: string, search: string) {

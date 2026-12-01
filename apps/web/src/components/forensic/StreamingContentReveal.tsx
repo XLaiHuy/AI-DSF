@@ -1,17 +1,11 @@
 'use client'
 
-import { Fragment, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react'
+import { Fragment, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { useThemeMotion } from '@/components/layout/ThemeMotionProvider'
 import { cn } from '@/lib/utils'
 
-const motionQuery = '(prefers-reduced-motion: reduce)'
-function subscribeMotion(listener: () => void) {
-  const media = window.matchMedia(motionQuery)
-  media.addEventListener('change', listener)
-  return () => media.removeEventListener('change', listener)
-}
-
 export function useReducedMotion() {
-  return useSyncExternalStore(subscribeMotion, () => window.matchMedia(motionQuery).matches, () => false)
+  return useThemeMotion().reducedMotion
 }
 
 export function StreamingTextReveal({ text, complete = true, animate = true, onComplete }: {

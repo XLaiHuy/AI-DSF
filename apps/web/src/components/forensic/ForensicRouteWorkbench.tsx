@@ -8,7 +8,7 @@ import { ForensicWorkbench, isForensicSampleSlug } from './ForensicWorkbench'
 
 export function ForensicRouteWorkbench(props: { uploadMaxMb: number; pdfMaxPages: number }) {
   const params = useSearchParams()
-  const { viewerKey } = useWorkspaceSession()
+  const { viewerKey, forensicRevision } = useWorkspaceSession()
   const fields: RouteSearchParams = {}
   for (const key of new Set(params.keys())) {
     const values = params.getAll(key)
@@ -21,7 +21,7 @@ export function ForensicRouteWorkbench(props: { uploadMaxMb: number; pdfMaxPages
   const newChat = params.get('chat') === '1'
   const rawSample = params.get('sample')
   const sample = !threadId && !selectedAuditId && !newChat && isForensicSampleSlug(rawSample) ? rawSample : undefined
-  return <ForensicWorkbench key={`${viewerKey}:${selectedAuditId ?? ''}`} threadId={threadId} after={after} selectedAuditId={selectedAuditId}
+  return <ForensicWorkbench key={`${viewerKey}:${selectedAuditId ?? ''}:${forensicRevision}`} threadId={threadId} after={after} selectedAuditId={selectedAuditId}
     sample={sample} newChat={newChat} handoff={{
     ...handoff, from: handoff.from ?? (handoff.claimedEntity ? 'trust-filter' : undefined),
   }} {...props} />
