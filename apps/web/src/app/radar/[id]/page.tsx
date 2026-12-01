@@ -116,7 +116,7 @@ export default function RadarArticlePage() {
   }
 
   if ((isAlert && alert.isPending) || (!isAlert && article.isPending)) return <div className="radar-detail-state" role="status">Đang tải nội dung…</div>
-  if ((isAlert && alert.isError) || (!isAlert && article.isError)) return <div className="radar-detail-state"><p role="alert">{isAlert ? 'Không tải được cảnh báo.' : 'Không tải được bài viết.'}</p><div className="detail-error-actions"><Button variant="outline" onClick={() => void (isAlert ? alert.refetch() : article.refetch())}>Thử lại</Button><Link href="/radar" className="detail-back"><ArrowLeft size={15} aria-hidden="true"/> Quay lại Radar</Link></div></div>
+  if ((isAlert && alert.isError) || (!isAlert && article.isError)) return <div className="radar-detail-state"><p role="alert">{isAlert ? 'Không tải được cảnh báo.' : 'Không tải được bài viết.'}</p><div className="detail-error-actions"><Button variant="outline" onClick={() => void (isAlert ? alert.refetch() : article.refetch())}>Thử lại</Button><Link href="/radar" className="detail-back"><ArrowLeft size={15} aria-hidden="true"/> Quay lại Bảng tin &amp; Thị trường</Link></div></div>
 
   if (isAlert && alert.data) {
     const verified = alert.data.verificationStatus === 'VERIFIED'

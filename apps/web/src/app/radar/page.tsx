@@ -311,7 +311,8 @@ function RadarWorkspace() {
   })
   const market = useQuery(marketOverviewQuery)
   const session = useQuery(sessionQuery)
-  const briefVisible = tab === 'articles' || tab === 'personal'
+  const briefTab = urlTab ?? tab
+  const briefVisible = briefTab === 'articles' || briefTab === 'personal'
   const viewerId = session.data?.kind === 'user' ? session.data.user.id : undefined
   const alertsQuery = useQuery({ queryKey: ['radar-alerts'], enabled: tab === 'alerts', staleTime: 3 * 60_000, queryFn: () => apiClient.get<{ items: AlertItem[] }>('/radar/alerts') })
   const fraudArticlesQuery = useQuery({ queryKey: ['radar-fraud-articles'], enabled: tab === 'alerts', staleTime: 3 * 60_000, queryFn: () => apiClient.get<ArticlePage>('/radar/articles?category=FINANCIAL_FRAUD&limit=5') })
@@ -436,7 +437,7 @@ function RadarWorkspace() {
         <p className="radar-consent-summary">Chỉ dùng từng tín hiệu khi bạn bật quyền tương ứng. Bạn có thể tắt từng quyền bất cứ lúc nào.</p>
         <details className="radar-consent-details">
           <summary>Chi tiết về dữ liệu và quyền kiểm soát</summary>
-          <p>Lựa chọn chủ đề và quyền dùng tín hiệu được lưu trên thiết bị này. Khi tắt gợi ý cá nhân, các quyền đã chọn vẫn được lưu nhưng các tín hiệu tương ứng không được dùng cho Radar. Cảnh báo công khai vẫn luôn hiển thị. Khi không có tín hiệu được phép dùng, danh sách dựa trên tiêu chí tin công khai.</p>
+          <p>Lựa chọn chủ đề và quyền dùng tín hiệu được lưu trên thiết bị này. Khi tắt gợi ý cá nhân, các quyền đã chọn vẫn được lưu nhưng các tín hiệu tương ứng không được dùng cho Bảng tin &amp; Thị trường. Cảnh báo công khai vẫn luôn hiển thị. Khi không có tín hiệu được phép dùng, danh sách dựa trên tiêu chí tin công khai.</p>
         </details>
       </section>
     </section>
@@ -473,7 +474,7 @@ function RadarWorkspace() {
         <div className="desk-stream">
         {tab === 'articles' ? <div className="radar-article-content" aria-label="Tin thị trường">
           {articlesQuery.isPending && <p role="status" className="radar-state-message">Đang tải tin…</p>}
-          {articlesQuery.isError && <div className="radar-state-message radar-error-state"><p role="alert">{articlesQuery.error instanceof ApiError ? articlesQuery.error.message : 'Không tải được Radar.'} Hãy kiểm tra kết nối rồi thử lại.</p><Button variant="outline" size="sm" onClick={() => void articlesQuery.refetch()}><RefreshCw size={14} aria-hidden="true"/> Thử lại</Button></div>}
+          {articlesQuery.isError && <div className="radar-state-message radar-error-state"><p role="alert">{articlesQuery.error instanceof ApiError ? articlesQuery.error.message : 'Không tải được Bảng tin & Thị trường.'} Hãy kiểm tra kết nối rồi thử lại.</p><Button variant="outline" size="sm" onClick={() => void articlesQuery.refetch()}><RefreshCw size={14} aria-hidden="true"/> Thử lại</Button></div>}
           {featured.length > 0 && <>
             <div className="desk-features" aria-label="Tin nổi bật theo thời gian công bố">
               {featured.map(article => <FeatureStory key={article.id} article={article} saved={savedEntries.some((item) => item.id === article.id)} onSave={() => saveArticle(article)} />)}

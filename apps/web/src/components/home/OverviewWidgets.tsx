@@ -141,7 +141,7 @@ function MorningBrief() {
     {items.length > 0 && <Card className="gap-3 p-4 sm:px-6">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-base font-semibold">Tóm tắt ngày {daily.data?.dateLabel ? `· ${daily.data.dateLabel}` : ''}</h2>
-        <Link className="py-1 text-sm font-medium text-primary hover:underline" href={ROUTES.radar}>Xem đầy đủ trên Radar</Link>
+        <Link className="py-1 text-sm font-medium text-primary hover:underline" href={ROUTES.radar}>Xem đầy đủ trên Bảng tin &amp; Thị trường</Link>
       </div>
       <ul className="space-y-2 text-sm">
         {items.slice(0, 4).map((item) => {
@@ -172,8 +172,8 @@ function MorningBrief() {
     </section>}
     {market.data && market.data.articles.length > 0 && <section aria-labelledby="recent-radar-title" className="space-y-2">
       <div className="flex items-center justify-between gap-3">
-        <h2 id="recent-radar-title" className="text-base font-semibold">Tin Radar gần đây</h2>
-        <Link className="py-2 text-sm font-medium text-primary hover:underline" href={ROUTES.radar}>Xem Radar</Link>
+        <h2 id="recent-radar-title" className="text-base font-semibold">Tin thị trường gần đây</h2>
+        <Link className="py-2 text-sm font-medium text-primary hover:underline" href={ROUTES.radar}>Xem Bảng tin</Link>
       </div>
       <ul className="grid grid-cols-2 gap-2 lg:grid-cols-4">
         {market.data.articles.map((article) => (

@@ -414,7 +414,7 @@ export default function SurveyWorkspace({ handoff }: { handoff: Handoff }) {
           <legend className="sr-only">{activeGroup.modes.find(([id]) => id === tab)?.[1]}</legend>
           {tab === 'loan' && <>
             {(form.shock !== '0' || source.sourceArticleId) && <p role="status" className="rounded-xl border border-border bg-accent/50 p-4 text-sm">
-              {source.sourceArticleId ? 'Giả định lãi suất từ tin Radar' : 'Giả định thay đổi lãi suất'}{form.shock !== '0' && <> · <strong className="tabular-nums">{form.shock} điểm phần trăm</strong></>}
+              {source.sourceArticleId ? 'Giả định lãi suất từ tin thị trường' : 'Giả định thay đổi lãi suất'}{form.shock !== '0' && <> · <strong className="tabular-nums">{form.shock} điểm phần trăm</strong></>}
               {source.sourceArticleId && <> · <Link className="underline" href={'/radar/' + source.sourceArticleId}>Xem bài viết nguồn</Link></>}
             </p>}
             {source.sourceAuditId && <p role="status" className="rounded-xl border border-border bg-accent/50 p-4 text-sm">

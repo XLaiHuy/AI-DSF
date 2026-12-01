@@ -210,7 +210,7 @@ for (const width of [320, 360, 1280]) {
       await expect(page.getByRole('heading', { name })).toBeVisible()
     }
     await page.getByRole('link', { name: 'Đối chiếu dấu hiệu trong Giám định' }).click()
-    const preview = page.getByRole('complementary', { name: 'Tin Radar dùng để đối chiếu' })
+    const preview = page.getByRole('complementary', { name: 'Tin từ Bảng tin dùng để đối chiếu' })
     await expect(preview.getByText(summaryText, { exact: true })).toBeVisible()
     await expect(preview.getByRole('img', { name: 'Ảnh minh họa cảnh báo' })).toBeVisible()
     await expect(preview.getByRole('link', { name: 'Nguồn kiểm thử' })).toHaveAttribute('href', 'https://example.test/canh-bao')

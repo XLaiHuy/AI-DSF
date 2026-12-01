@@ -5,7 +5,7 @@ import {
   type ForensicAuditFields, type ForensicAuditStage, type ForensicGuidance, type ForensicHandoff,
 } from '@fincopilot/shared-types'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Activity, ArrowUp, Bot, ChartNoAxesCombined, Check, FileText, LoaderCircle, Newspaper, Plus, QrCode, RotateCcw, ShieldAlert, ShieldCheck, Wallet, X } from 'lucide-react'
+import { ArrowUp, Bot, ChartNoAxesCombined, Check, FileText, LoaderCircle, Newspaper, Plus, QrCode, RotateCcw, ShieldAlert, ShieldCheck, Wallet, X } from 'lucide-react'
 import { FinCopilotSignatureMark } from '@/components/brand/FinCopilotSignatureMark'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
@@ -22,7 +22,6 @@ import { CopilotActionCard } from './CopilotActionCard'
 import { threadDetailQuery, threadListQuery } from './CopilotDrawer'
 import { clearConversationCache, conversationCacheExpiry, readConversationCache, writeConversationCache } from './conversation-cache'
 import { ForensicReport } from './ForensicReport'
-import { ForensicAuroraCanvas } from './ForensicAuroraCanvas'
 import { SafetyChecklist } from './SafetyChecklist'
 import { plainAuditText } from './report-copy'
 import { streamAudit } from './stream-audit'
@@ -196,7 +195,6 @@ export function ForensicWorkbench({ handoff, uploadMaxMb, pdfMaxPages, threadId,
   const reportFiles = submittedFiles.current?.auditId === conversation?.audit.auditId ? submittedFiles.current?.files ?? [] : []
   const [pending, setPending] = useState<Pending>()
   const [error, setError] = useState('')
-  const [auroraPaused, setAuroraPaused] = useState(false)
   const [resetting, setResetting] = useState(false)
   const [conversationSession, setConversationSession] = useWorkspaceField('forensic', 'conversationSession')
   const [dragging, setDragging] = useState(false)
@@ -695,7 +693,6 @@ export function ForensicWorkbench({ handoff, uploadMaxMb, pdfMaxPages, threadId,
     message.intent === 'AUDIT_RESULT' && message.auditId && message.auditId !== currentAuditId ? [message.auditId] : []) ?? [])]
   return (
     <section className="forensic-workspace min-w-0" data-welcome={welcome} aria-label="Hội thoại giám định">
-      {welcome && <ForensicAuroraCanvas paused={auroraPaused} />}
       {!welcome && <header className="forensic-workspace-heading print-hidden flex shrink-0 flex-wrap items-center justify-between gap-1">
         {pending && <FinCopilotSignatureMark variant="crest" thinking className="mr-1 size-7" />}
         <h1 className="min-w-0 flex-1 truncate text-lg font-semibold tracking-tight sm:text-xl" title={storedReplies.data?.title}>
@@ -707,7 +704,7 @@ export function ForensicWorkbench({ handoff, uploadMaxMb, pdfMaxPages, threadId,
           </Button>
         </div>
       </header>}
-      {article && <aside aria-label="Tin Radar dùng để đối chiếu" className="my-2 flex min-w-0 shrink-0 items-start gap-3 rounded-lg border bg-card p-3">
+      {article && <aside aria-label="Tin từ Bảng tin dùng để đối chiếu" className="my-2 flex min-w-0 shrink-0 items-start gap-3 rounded-lg border bg-card p-3">
         {article.image && <div className="h-16 w-20 shrink-0 overflow-hidden rounded-md sm:h-20 sm:w-28">
           <EditorialImage imageUrl={article.image.url} proxyUrl={article.image.proxyUrl} alt={article.image.alt} categories={article.categories} />
         </div>}
@@ -720,9 +717,9 @@ export function ForensicWorkbench({ handoff, uploadMaxMb, pdfMaxPages, threadId,
         </div>
       </aside>}
       {articleId && articleContext.isPending && <p role="status" className="my-2 text-sm text-muted-foreground">Đang tải tin để đối chiếu…</p>}
-      {articleId && articleContext.isError && <p role="status" className="my-2 text-sm text-muted-foreground">Chưa tải được tin Radar. Bạn vẫn có thể gửi nội dung cần kiểm tra.</p>}
+      {articleId && articleContext.isError && <p role="status" className="my-2 text-sm text-muted-foreground">Chưa tải được bài viết từ Bảng tin. Bạn vẫn có thể gửi nội dung cần kiểm tra.</p>}
       {handoff.from && !['radar-article', 'spotlight', 'home-quick-check'].includes(handoff.from) && <aside className="mb-2 flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-lg border bg-card px-3 py-2 text-sm">
-        <span>{handoff.from === 'radar' ? 'Cảnh báo từ Radar' : handoff.from === 'trust-filter' ? 'Đơn vị từ Bộ lọc Tin cậy' : 'Khoản vay APR cao từ Khảo sát'}
+        <span>{handoff.from === 'radar' ? 'Cảnh báo từ Bảng tin' : handoff.from === 'trust-filter' ? 'Đơn vị từ Bộ lọc Tin cậy' : 'Khoản vay APR cao từ Khảo sát'}
           {handoff.from === 'trust-filter' && handoff.claimedEntity ? ` · ${handoff.claimedEntity}` : ''}</span>
         <Link className="font-medium text-primary underline underline-offset-4" href={handoff.from === 'radar'
           ? handoff.alertId ? ROUTES.radarArticle(handoff.alertId) + '?kind=alert' : ROUTES.radar : ROUTES.survey}>
@@ -806,7 +803,7 @@ export function ForensicWorkbench({ handoff, uploadMaxMb, pdfMaxPages, threadId,
       </div>
 
       {conversation && safetySteps.length > 0 && <SafetyChecklist key={conversation.audit.auditId} steps={safetySteps} />}
-      <form onSubmit={submit} className={cn(
+      <form onSubmit={submit} data-thinking={Boolean(pending) || loadingDemo || undefined} className={cn(
         'forensic-composer print-hidden grid min-w-0 shrink-0 gap-1.5 rounded-xl border border-border bg-card p-2',
         dragging && 'border-primary ring-2 ring-primary/25',
       )}
@@ -922,7 +919,6 @@ export function ForensicWorkbench({ handoff, uploadMaxMb, pdfMaxPages, threadId,
       </div>
       {welcome && <footer className="forensic-welcome-footer">
         <span><ShieldCheck size={15} aria-hidden="true" /> Che thông tin định danh trước khi tải tài liệu.</span>
-        <button type="button" onClick={() => setAuroraPaused(!auroraPaused)}><Activity size={15} aria-hidden="true" /> {auroraPaused ? 'Tiếp tục chuyển động nền' : 'Tạm dừng nền'}</button>
       </footer>}
       <span className="sr-only" role="status">{loadingDemo ? 'Đang tải ảnh mẫu…' : demo ? 'Đã đính kèm ảnh mẫu.' : !pending ? plainAuditText(replies.at(-1)?.answer ?? '') : ''}</span>
     </section>

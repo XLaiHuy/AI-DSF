@@ -15,7 +15,7 @@ describe('Radar analysis reuse and ingestion limits', () => {
   const user = { kind: 'user', userId: 'user-1' } as const
   const article = { id: 'article-1', title: 'Lãi suất điều chỉnh', summaryText: 'Ngân hàng công bố mức lãi mới.', publishedAt: new Date(), sources: [] }
   const stamp = (goal: string | null = null, hasBody = false) => createHash('sha256')
-    .update(JSON.stringify(['v2', hasBody, article.title, article.summaryText, goal, null, null, null, null, null, []])).digest('hex')
+    .update(JSON.stringify(['v3', hasBody, article.title, article.summaryText, goal, null, null, null, null, null, []])).digest('hex')
   const saved = { extractedFactsJson: ['Dữ kiện nguồn'], aiAssessmentJson: { text: 'Phân tích đã lưu', contextStamp: stamp() },
     suggestedRateDelta: '1.25', createdAt: new Date() }
   function analysisHarness() {
@@ -224,6 +224,29 @@ describe('Radar analysis reuse and ingestion limits', () => {
     expect(redactArticlePii(source)).toBe('[ĐÃ CHE] bị yêu cầu nộp 2,5 triệu đồng. Địa chỉ cư trú: [ĐÃ CHE].')
     expect(cleanArticleSummary('Gọi 0912345678. Email safe@example.test. CCCD: 012345678901. STK: 22223333. Thẻ 4555 1234 5678 9012.'))
       .toBe('Gọi [ĐÃ CHE]. Email [ĐÃ CHE]. CCCD: [ĐÃ CHE]. STK: [ĐÃ CHE]. Thẻ [ĐÃ CHE].')
+  })
+
+  it('preserves public press person names in article impact analysis while still masking sensitive identifiers', async () => {
+    const { service, findFirst, create, generateStructured } = analysisHarness()
+    findFirst.mockResolvedValue(null)
+    generateStructured.mockResolvedValue({
+      extractedFacts: ['Bị can Nguyễn Văn Minh từng làm tại ngân hàng, gọi 0912345678 để vay.'],
+      aiAssessment: 'Cần cảnh giác với thủ đoạn của Nguyễn Văn Minh qua số 0912345678 hoặc STK 22223333.',
+      topics: ['FINANCIAL_FRAUD'],
+      actionItems: ['Liên hệ cơ quan công an nếu từng giao dịch với Nguyễn Văn Minh qua email test@example.com.'],
+      isFraudAlert: true,
+      indicators: [],
+    })
+    create.mockImplementation(async ({ data }: { data: { extractedFactsJson: unknown; aiAssessmentJson: unknown } }) => ({
+      extractedFactsJson: data.extractedFactsJson,
+      aiAssessmentJson: data.aiAssessmentJson,
+      suggestedRateDelta: null,
+      createdAt: new Date(),
+    }))
+    const result = await service.analyzeArticle(article.id, session, 'GENERAL')
+    expect(result.facts).toEqual(['Bị can Nguyễn Văn Minh từng làm tại ngân hàng, gọi [ĐÃ CHE] để vay.'])
+    expect(result.assessment).toBe('Cần cảnh giác với thủ đoạn của Nguyễn Văn Minh qua số [ĐÃ CHE] hoặc STK [ĐÃ CHE].')
+    expect(result.actionItems).toEqual(['Liên hệ cơ quan công an nếu từng giao dịch với Nguyễn Văn Minh qua email [ĐÃ CHE].'])
   })
 
   it('detects English prose embedded in an otherwise Vietnamese analysis without false positives on Vietnamese accents or homographs', () => {

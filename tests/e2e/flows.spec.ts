@@ -262,7 +262,7 @@ for (const viewport of [...viewports, { width: 320, height: 844 }]) {
       await expect(chart('Lịch trả nợ theo dòng tiền').locator('svg.recharts-surface')).toBeVisible()
     }
     expect(casesSeen.map(({ loanUseCase }) => loanUseCase)).toEqual(useCases.map(([loanUseCase]) => loanUseCase))
-    await expect(chart('Lãi công bố và APR thực tế').locator('svg.recharts-surface')).toBeVisible()
+    await expect(chart('Lãi công bố và chi phí thực tế (EAR)').locator('svg.recharts-surface')).toBeVisible()
     await expect(chart('Tỷ lệ trả nợ (DTI)').locator('svg.recharts-surface')).toBeVisible()
     const offer = page.getByRole('button', { name: /Khoản vay thử nghiệm/ }).first()
     await offer.scrollIntoViewIfNeeded()
@@ -308,7 +308,7 @@ for (const viewport of [...viewports, { width: 320, height: 844 }]) {
       calcMethod: 'FLAT_RATE', monthlyFeeVnd: '25000', promoMonths: 3, floatingRatePct: '18',
       earlySettlementMonth: 6, earlySettlementFeePct: '2',
     })
-    await expect(chart('Lãi suất nhập và APR thực tế').locator('svg.recharts-surface')).toBeVisible()
+    await expect(chart('Lãi suất nhập và chi phí thực tế (EAR)').locator('svg.recharts-surface')).toBeVisible()
     await noOverflow()
 
     await page.goto('/survey?sessionId=' + manualSessionId)

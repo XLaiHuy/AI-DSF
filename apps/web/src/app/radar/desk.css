@@ -478,12 +478,17 @@
 .desk-shell .radar-personal-feed-head{margin-bottom:12px}
 .desk-shell .radar-personal-feed-head h2{color:var(--foreground);font-size:1.45rem}
 @media (prefers-reduced-motion:no-preference){
-  .fincopilot-spotlight[data-busy="true"]::after{
+  :root:not([data-motion="off"]) .fincopilot-spotlight[data-busy="true"]::after{
     content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;
-    background:var(--ai-gradient);opacity:.12;animation:spotlight-refresh 1.4s ease-in-out infinite;
+    background:linear-gradient(105deg,transparent 0%,transparent 28%,color-mix(in srgb,var(--ai-ink) 8%,transparent) 42%,color-mix(in srgb,var(--ai-ink) 13%,transparent) 50%,color-mix(in srgb,var(--ai-ink) 8%,transparent) 58%,transparent 72%,transparent 100%);
+    background-size:220% 100%;
+    animation:spotlight-refresh 2.2s ease-in-out infinite;
+  }
+  :root:not([data-motion="off"]) .fincopilot-spotlight-refresh[data-busy="true"] svg{
+    animation:audit-stage-spin 1s linear infinite;
   }
 }
-@keyframes spotlight-refresh{from{transform:translateX(-100%)}to{transform:translateX(100%)}}
+@keyframes spotlight-refresh{0%{background-position:120% 0}100%{background-position:-120% 0}}
 @media(max-width:650px){
   .desk-news-head,.desk-quick-check,.desk-shell .fincopilot-spotlight{margin-inline:16px}
   .desk-feed[data-radar-tab="alerts"] .desk-news-head h2,.desk-feed[data-radar-tab="alerts"] .desk-tools{display:none}

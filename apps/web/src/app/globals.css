@@ -1470,8 +1470,17 @@ body:has(.desk-shell) {margin:0;background:var(--background);isolation:isolate}
 .forensic-workspace-heading{padding:0 0 3px;min-height:38px}
 .forensic-workspace-grid{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto;column-gap:16px;flex:1;min-height:0}
 .forensic-workspace .forensic-transcript{scrollbar-color:var(--border) transparent;scrollbar-width:thin}
-.forensic-workspace .forensic-composer{border-radius:16px;box-shadow:0 2px 10px rgba(41,31,24,.07);padding:8px 10px}
+.forensic-workspace .forensic-composer{position:relative;border-radius:16px;box-shadow:0 2px 10px rgba(41,31,24,.07);padding:8px 10px}
+.forensic-workspace .forensic-composer::before{
+  content:"";position:absolute;inset:-6px;z-index:-1;border-radius:22px;pointer-events:none;
+  background:var(--ai-gradient);filter:blur(20px);opacity:0;
+}
 .forensic-workspace .forensic-composer:focus-within{box-shadow:0 0 0 2px color-mix(in srgb,var(--primary) 27%,transparent)}
+.forensic-workspace .forensic-composer:focus-within::before{opacity:.15}
+.forensic-workspace .forensic-composer[data-thinking="true"]::before{opacity:.24}
+@media (prefers-reduced-motion:no-preference){
+  :root:not([data-motion="off"]) .forensic-workspace .forensic-composer::before{transition:opacity 280ms ease}
+}
 .forensic-composer-tools{display:flex;justify-content:space-between;align-items:center;gap:6px}
 .forensic-composer-shortcuts{display:flex;flex-wrap:wrap;gap:2px;min-width:0}
 .forensic-composer .forensic-composer-tool{padding:4px 7px;min-height:32px;height:auto;gap:4px;font-size:11px;color:var(--muted-foreground)}
@@ -1483,7 +1492,6 @@ body:has(.desk-shell) {margin:0;background:var(--background);isolation:isolate}
 .forensic-workspace[data-welcome="true"] .forensic-transcript{flex:none;scrollbar-gutter:auto;overflow:visible}
 .forensic-workspace[data-welcome="true"] .forensic-input-mirror > textarea:placeholder-shown{block-size:3.3rem}
 .forensic-workspace[data-welcome="true"] .forensic-composer{padding:12px 14px}
-.forensic-aurora{position:absolute;inset:0;z-index:-1;width:100%;height:100%;opacity:.35;pointer-events:none}
 .forensic-welcome-title{display:grid;justify-items:center;gap:12px;text-align:center;padding-block:8px 16px}
 .forensic-welcome-title svg{margin-block-end:4px}
 [data-brand="fincopilot-tht"][data-variant="crest"]{color:var(--primary)}
@@ -1515,7 +1523,7 @@ body:has(.desk-shell) {margin:0;background:var(--background);isolation:isolate}
 .forensic-welcome-examples{margin:3px auto 0;text-align:center;max-width:100%;font-size:11px;color:var(--muted-foreground)}
 .forensic-welcome-examples summary{cursor:pointer}
 .forensic-welcome-footer{
-  display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px 12px;width:100%;padding-inline:5px;
+  display:flex;justify-content:center;flex-wrap:wrap;gap:6px 12px;width:100%;padding-inline:5px;
   color:var(--muted-foreground);font-size:11px;
 }
 .forensic-welcome-footer > *{display:inline-flex;align-items:center;gap:6px}

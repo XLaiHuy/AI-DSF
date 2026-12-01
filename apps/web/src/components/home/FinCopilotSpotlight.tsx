@@ -2,9 +2,10 @@
 
 import { RadarSpotlightResponseSchema, handoffRoutes, type RadarDailyBriefResponse } from '@fincopilot/shared-types'
 import { useQuery } from '@tanstack/react-query'
-import { ArrowUpRight, MessageCircle, RefreshCw, Sparkles } from 'lucide-react'
+import { ArrowUpRight, MessageCircle, RefreshCw } from 'lucide-react'
 import Link from 'next/link'
 import { useState } from 'react'
+import { FinCopilotSignatureMark } from '@/components/brand/FinCopilotSignatureMark'
 import { RadarDailyBriefDetails } from '@/components/radar/RadarDailyBrief'
 import { apiClient } from '@/lib/api-client'
 import { formatVietnamTime } from '@/lib/workspace-data'
@@ -53,7 +54,7 @@ export function FinCopilotSpotlight({ ready, userId, daily, isDailyPending, isDa
   return <aside className="fincopilot-spotlight" role="complementary" aria-label="FinCopilot tổng hợp hôm nay"
     data-busy={busy} data-expanded={expanded}>
     <div className="fincopilot-spotlight-copy">
-      <h2 className="fincopilot-spotlight-title"><Sparkles size={19} aria-hidden="true" /> FinCopilot tổng hợp hôm nay</h2>
+      <h2 className="fincopilot-spotlight-title"><FinCopilotSignatureMark variant="crest" thinking={busy} className="size-5 shrink-0" /> FinCopilot tổng hợp hôm nay</h2>
       {data && <p className="fincopilot-spotlight-lead">{data.lead}</p>}
       {!stories.length && <p className="fincopilot-spotlight-state" role="status">
         {waiting ? 'Đang cập nhật bản tin…' : daily?.status === 'EMPTY' ? 'Hôm nay chưa có tin phù hợp để tổng hợp.' : 'Chưa tải được bản tin tổng hợp.'}
@@ -81,7 +82,7 @@ export function FinCopilotSpotlight({ ready, userId, daily, isDailyPending, isDa
       </p>}
     </div>
     <div className="fincopilot-spotlight-actions">
-      <button type="button" className="fincopilot-spotlight-refresh" disabled={!ready || busy} onClick={refresh}>
+      <button type="button" className="fincopilot-spotlight-refresh" data-busy={busy || undefined} disabled={!ready || busy} onClick={refresh}>
         <RefreshCw size={15} aria-hidden="true" /> Làm mới tóm tắt
       </button>
       <Link className="fincopilot-spotlight-ask" href={handoffRoutes.spotlightToForensic()}>

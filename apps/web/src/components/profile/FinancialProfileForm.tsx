@@ -179,7 +179,7 @@ export function FinancialProfileForm({
       <section aria-labelledby="financial-details-heading" className="space-y-5">
         <div className="space-y-1">
           <h2 id="financial-details-heading" className="text-lg font-semibold tracking-tight">Thu nhập và chi phí</h2>
-          <p className="text-sm leading-relaxed text-muted-foreground">Thông tin này giúp ước tính sức trả nợ và cá nhân hóa nội dung Radar.</p>
+          <p className="text-sm leading-relaxed text-muted-foreground">Thông tin này giúp ước tính sức trả nợ và cá nhân hóa Bảng tin &amp; Thị trường.</p>
         </div>
         <form onSubmit={save} aria-labelledby="financial-details-heading" className="space-y-5">
           <fieldset disabled={busy} className="grid gap-4 sm:grid-cols-2">
