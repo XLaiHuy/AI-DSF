@@ -46,6 +46,23 @@ test('Bài cảnh báo công bố tách trạng thái, nguồn và lối xem chi
   await expect(page.getByText('PROVENANCE')).toHaveCount(0)
 })
 
+test('Desktop ưu tiên cảnh báo công bố trước bảng xu hướng thủ đoạn', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.route('**/api/v1/radar/alerts', (route) => route.fulfill({ json: { items: [sample] } }))
+  await page.goto('/?tab=alerts')
+  const lead = page.locator('.radar-alert-row.is-lead')
+  const title = await lead.getByRole('heading', { name: sample.tacticSummary }).boundingBox()
+  const artwork = await lead.locator('img').boundingBox()
+  const trends = await page.getByRole('region', { name: 'Xu hướng thủ đoạn lừa đảo' }).boundingBox()
+  expect(title).not.toBeNull()
+  expect(artwork).not.toBeNull()
+  expect(trends).not.toBeNull()
+  expect(title!.y).toBeLessThan(900)
+  expect(artwork!.y).toBeLessThan(900)
+  expect(trends!.y).toBeGreaterThan(artwork!.y)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+})
+
 test('Nhiều cảnh báo, tiêu đề dài và nguồn thiếu URL không tạo liên kết giả', async ({ page }) => {
   const second = { ...sample, id: '22222222-2222-4222-8222-222222222223', threatCategory: 'IMPERSONATION', tacticSummary: 'Cảnh báo minh họa về lời mời tự nhận là nhân viên tư vấn với tiêu đề tiếng Việt rất dài để thử xuống dòng trên màn hình điện thoại nhỏ', evidence: [{ ...sample.evidence[0], sourceName: 'Nguồn thử nghiệm B', url: '' }] }
   await page.route('**/api/v1/radar/alerts', (route) => route.fulfill({ json: { items: [sample, second, { ...sample, id: '22222222-2222-4222-8222-222222222224', tacticSummary: 'Cảnh báo chưa công bố', publishedAt: null }] } }))

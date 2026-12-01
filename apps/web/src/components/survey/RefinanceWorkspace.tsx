@@ -17,6 +17,7 @@ import { decimal, Field, fieldStyle, methodLabels, MoneyField } from './SurveyFi
 
 import { refinanceDraft } from './survey-session'
 import { ContractFeeTiers, ContractMissingFields } from './ContractMissingFields'
+import { SurveyResultArrival } from './SurveyResultArrival'
 
 const RefinanceBreakEvenChart = dynamic(() => import('@/components/charts/RefinanceBreakEvenChart').then((module) => module.RefinanceBreakEvenChart), { ssr: false })
 const categories = { UNSECURED_LOAN: 'Vay tín chấp', SECURED_LOAN: 'Vay có tài sản bảo đảm' } as const
@@ -31,6 +32,7 @@ export function RefinanceWorkspace({ sourceAuditId, restored, review }: {
   const [error, setError] = useState('')
   const [selected, setSelected] = useState('')
   const [loaded, setLoaded] = useState<SurveyRefinanceHandoff>()
+  const [completion, setCompletion] = useState(0)
   const request = useRef<AbortController | null>(null)
   const queryClient = useQueryClient()
   const source = restored?.currentContract ?? (loaded?.sourceAuditId === sourceAuditId ? loaded : undefined)
@@ -38,7 +40,7 @@ export function RefinanceWorkspace({ sourceAuditId, restored, review }: {
   const offer = restored?.offers.find((item) => item.productId === selected) ?? restored?.offers[0]
   const edit = <K extends keyof typeof form>(key: K) => (value: typeof form[K]) => setForm((previous) => ({ ...previous, [key]: value }))
 
-  const calculate = useCallback(async (input: SurveyRefinanceRequest, controller: AbortController) => {
+  const calculate = useCallback(async (input: SurveyRefinanceRequest, controller: AbortController, announce = false) => {
     request.current = controller
     setLoading(true)
     setError('')
@@ -48,6 +50,7 @@ export function RefinanceWorkspace({ sourceAuditId, restored, review }: {
       setResults(old => ({ ...old, refinance: result }))
       setForm(refinanceDraft(result.currentContract))
       setSelected('')
+      if (announce) setCompletion(previous => previous + 1)
       if (result.meta.savedToHistory) void queryClient.invalidateQueries({ queryKey: surveyHistoryQuery.queryKey })
     } catch (failure) {
       if (!controller.signal.aborted) setError(requestError(failure, 'Chưa tính được phương án đổi khoản vay. Bạn có thể thử lại.'))
@@ -96,6 +99,7 @@ export function RefinanceWorkspace({ sourceAuditId, restored, review }: {
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (request.current) return
+    setCompletion(0)
     if (reviewRequired && !decimal(form.exitFee)) {
       setError('Nhập mức phí trả trước hạn đang áp dụng. Nhập 0 nếu hợp đồng xác nhận miễn phí.')
       return
@@ -117,7 +121,7 @@ export function RefinanceWorkspace({ sourceAuditId, restored, review }: {
       return
     }
     const sourceAuditId = source?.sourceAuditId
-    void calculate(sourceAuditId ? { ...checked.data, sourceAuditId } : checked.data, new AbortController())
+    void calculate(sourceAuditId ? { ...checked.data, sourceAuditId } : checked.data, new AbortController(), true)
   }
 
   return <section className="min-w-0 space-y-4" aria-label="Đổi khoản vay / Đảo nợ">
@@ -141,7 +145,7 @@ export function RefinanceWorkspace({ sourceAuditId, restored, review }: {
     <Card>
       <CardHeader><CardTitle>Khoản vay hiện tại</CardTitle></CardHeader>
       <CardContent>
-        <form onSubmit={submit}>
+        <form id="refinance-form" tabIndex={-1} className="scroll-mt-20 focus-visible:outline-primary" onSubmit={submit}>
           <fieldset disabled={loading} className="grid min-w-0 gap-4 sm:grid-cols-2">
             <legend className="sr-only">Thông tin hợp đồng để so sánh</legend>
             <MoneyField id="refinance-principal" label="Số tiền gốc còn nợ (VNĐ)" value={form.principal} onChange={edit('principal')} />
@@ -183,9 +187,12 @@ export function RefinanceWorkspace({ sourceAuditId, restored, review }: {
         </form>
       </CardContent>
     </Card>
+    {completion > 0 && restored && <SurveyResultArrival count={restored.offers.length}
+      targetId="refinance-results" formId="refinance-form" version={completion} />}
     {loading && <p role="status" className="text-sm text-muted-foreground">Đang tính chi phí giữ và đổi khoản vay.</p>}
     {error && <p role="alert" className="rounded-xl border border-verdict-danger-border bg-verdict-danger-bg p-4 text-sm text-verdict-danger">{error}</p>}
-    {restored && <Card>
+    {restored && <section id="refinance-results" tabIndex={-1} aria-label="Kết quả chi tiết"
+      className="scroll-mt-20 focus-visible:outline-primary"><Card>
       <CardHeader><CardTitle>Đối chiếu với ngân hàng có giấy phép</CardTitle></CardHeader>
       <CardContent className="space-y-4">
         <p className="text-sm" aria-live="polite">{restored.bestOptionSummary}</p>
@@ -200,7 +207,7 @@ export function RefinanceWorkspace({ sourceAuditId, restored, review }: {
         </div>}
         {offer && <RefinanceOffer key={offer.productId} offer={offer} contract={restored.currentContract} />}
       </CardContent>
-    </Card>}
+    </Card></section>}
   </section>
 }
 

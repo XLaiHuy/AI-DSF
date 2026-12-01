@@ -497,7 +497,6 @@ function RadarWorkspace() {
           </div>}
         </div> : tab === 'alerts' ? <div className="radar-alert-feed" aria-label="Cảnh báo lừa đảo">
           <header className="radar-alert-intro"><h1>Cảnh báo lừa đảo</h1><p>Mở nguồn của cảnh báo đã xác minh để so sánh dấu hiệu với trường hợp của bạn.</p></header>
-          <ThreatTrendBoard />
           {alertsQuery.isPending && <p role="status" className="radar-state-message">Đang tải cảnh báo…</p>}
           {alertsQuery.isError && <div className="radar-state-message radar-error-state"><p role="alert">Không tải được cảnh báo.</p><Button variant="outline" size="sm" onClick={() => void alertsQuery.refetch()}><RefreshCw size={14} aria-hidden="true"/> Thử lại</Button></div>}
           {publishedAlerts?.map((alert, index) => <article className={`radar-alert-row ${index === 0 ? 'is-lead' : ''}`} key={alert.id}>
@@ -519,6 +518,7 @@ function RadarWorkspace() {
           {publishedAlerts?.length === 0 && <div className="radar-empty-state">
             <span className="radar-empty-mark" aria-hidden="true">!</span><p className="radar-story-topic">THREAT RADAR</p><h2>Chưa có cảnh báo được công bố</h2><p>Chỉ cảnh báo đã công bố mới xuất hiện tại đây.</p>
           </div>}
+          <div className="radar-alert-trends"><ThreatTrendBoard /></div>
         </div> : tab === 'saved' || tab === 'history' ? <section className="desk-reading-list" aria-label={tab === 'saved' ? 'Tin đã lưu' : 'Lịch sử đọc'}>
           <h2>{tab === 'saved' ? 'Tin đã lưu' : 'Lịch sử đọc'}</h2>
           {(tab === 'saved' ? savedEntries : historyEntries).length ? (tab === 'saved' ? savedEntries : historyEntries).map((item) => <article key={item.id}>

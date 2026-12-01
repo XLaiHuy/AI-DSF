@@ -57,6 +57,7 @@ export function ThreatTrendBoard() {
           {monitoring && <h3 className="font-semibold">Danh mục thủ đoạn đang theo dõi</h3>}
           <p className="text-sm">{data.totalVerifiedInWindow} cảnh báo đã xác minh trong kỳ.
             {monitoring && ' Cần ít nhất 5 cảnh báo để đánh giá xu hướng.'}</p>
+          {monitoring && <p className="text-sm text-muted-foreground">Các thủ đoạn bên dưới là danh mục tham chiếu, không phải kết quả thống kê tăng giảm trong kỳ.</p>}
           {!monitoring && !visible.length && <p className="text-sm">Các cảnh báo trong kỳ chưa được gắn nhóm thủ đoạn.</p>}
         </div>
         {!!visible.length && <ol className="grid gap-2" role="list">{visible.map((item) => <TrendItem key={item.vnAisCode} item={item} />)}</ol>}

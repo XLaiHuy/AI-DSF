@@ -31,6 +31,7 @@ for (const width of [1280, 390, 320]) {
       await expect(board.getByText(result.totalVerifiedInWindow + ' cảnh báo đã xác minh trong kỳ.', { exact: false })).toBeVisible()
       if (result.totalVerifiedInWindow < 5) {
         await expect(board.getByText('Danh mục thủ đoạn đang theo dõi')).toBeVisible()
+        await expect(board.getByText('Các thủ đoạn bên dưới là danh mục tham chiếu, không phải kết quả thống kê tăng giảm trong kỳ.')).toBeVisible()
         await expect(board.getByText('Đang tăng mạnh')).toHaveCount(0)
       }
       return result

@@ -19,11 +19,39 @@ for (const width of [1280, 390, 320]) {
     await expect(hero.locator('[aria-current="step"]')).toHaveCount(1)
     const heading = page.locator('[data-verdict-heading]')
     await expect(heading).toHaveText('Dừng giao dịch ngay')
+    const lead = page.locator('[data-evidence-lead]')
+    await expect(lead.getByRole('heading', { name: 'Dấu hiệu dẫn đến đánh giá' })).toBeVisible()
+    expect(await lead.getByRole('listitem').count()).toBeGreaterThan(0)
+    expect(await lead.getByRole('listitem').count()).toBeLessThanOrEqual(3)
+    if (width === 390) {
+      const firstFold = await page.evaluate(() => {
+        const lead = document.querySelector('[data-evidence-lead]')!
+        const elements = [lead.querySelector('h2')!, lead.querySelector('li')!, lead.querySelector('a[href^="#"]')!]
+        return elements.map(element => {
+          const rect = element.getBoundingClientRect()
+          return rect.top >= 0 && rect.bottom <= innerHeight
+        })
+      })
+      expect(firstFold).toEqual([true, true, true])
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    }
+    expect(await page.evaluate(() => {
+      const report = document.querySelector('.forensic-report')!
+      const nodes = [
+        report.querySelector('[data-verdict-heading]')!,
+        report.querySelector('[data-evidence-lead]')!,
+        report.querySelector('[data-report-section="actions"]')!,
+        [...report.querySelectorAll('h2')].find(item => item.textContent === 'Mẫu trình báo và tra soát')!,
+      ]
+      return nodes.every((node, index) => index === 0 || Boolean(nodes[index - 1].compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING))
+    })).toBe(true)
     const help = page.locator('summary[aria-label="Cách FinCopilot đánh giá"]')
     await help.click()
     await expect(help.locator('..').getByRole('listitem')).toHaveCount(4)
     const ledger = page.getByText('Sổ bằng chứng & Chuẩn đối chiếu', { exact: true })
-    await ledger.click()
+    await lead.getByRole('link', { name: 'Xem sổ bằng chứng' }).click()
+    await expect(ledger.locator('..')).toHaveAttribute('open', '')
+    await expect(ledger).toBeFocused()
     await expect(page.getByRole('table', { name: 'Dữ kiện dẫn đến đánh giá' })).toBeVisible()
     await expect(page.getByText('FERS-v1 · T3', { exact: false })).toBeVisible()
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)

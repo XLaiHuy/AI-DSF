@@ -3,7 +3,7 @@
 import { handoffRoutes, ROUTES, type ForensicAuditResponse } from '@fincopilot/shared-types'
 import { AlertTriangle, ArrowRight, Download, Printer, ShieldCheck } from 'lucide-react'
 import Link from 'next/link'
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react'
+import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { Badge, Button, buttonVariants, Card, TermInfo } from '@/components/ui'
 import { formatVietnamTime } from '@/lib/workspace-data'
@@ -202,7 +202,48 @@ function subscribePrint(listener: () => void) {
   return () => media.removeEventListener('change', listener)
 }
 
-function Explanation({ audit }: { audit: ForensicAuditResponse }) {
+function EvidenceLead({ audit, targetId, hasLedger, onJump }: {
+  audit: ForensicAuditResponse; targetId: string; hasLedger: boolean; onJump: () => void
+}) {
+  const candidates = [
+    ...audit.findings.map(item => ({ key: item.ruleCode, title: plainAuditText(item.title), detail: plainAuditText(item.description) })),
+    ...(audit.reasoningFindings ?? []).map((item, index) => ({ key: `reason-${index}`, title: plainAuditText(item.title), detail: plainAuditText(item.explanation) })),
+  ]
+  const seen = new Set<string>()
+  const highlights = candidates.filter(item => {
+    const identity = (item.title || item.detail).normalize('NFC').replace(/\s+/g, ' ').trim().toLocaleLowerCase('vi')
+    if (!identity || seen.has(identity)) return false
+    seen.add(identity)
+    return true
+  }).slice(0, 3)
+  const citation = audit.legalCitations?.find(item => /^https?:\/\//i.test(item.sourceUrl))
+
+  return <section data-evidence-lead aria-label="Dấu hiệu dẫn đến đánh giá" className="print-hidden min-w-0 border-b border-border pb-4">
+    <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+      <h2 className="text-lg font-semibold tracking-tight">Dấu hiệu dẫn đến đánh giá</h2>
+      <span className="text-xs text-muted-foreground">Trích từ báo cáo này</span>
+    </div>
+    {highlights.length ? <ol className="divide-y divide-border border-t border-border">
+      {highlights.map((item, index) => <li key={item.key} className="grid min-w-0 grid-cols-[1.5rem_minmax(0,1fr)] gap-3 py-2.5 text-sm">
+        <span className="font-numeric text-primary" aria-hidden="true">{String(index + 1).padStart(2, '0')}</span>
+        <div className="min-w-0">
+          <p className="font-semibold leading-snug [overflow-wrap:anywhere]">{item.title}</p>
+          {item.detail && <p className="mt-1 line-clamp-2 text-muted-foreground [overflow-wrap:anywhere]">{item.detail}</p>}
+        </div>
+      </li>)}
+    </ol> : <p className="text-sm text-muted-foreground">Báo cáo chưa có dấu hiệu cụ thể để tóm tắt ở đây.</p>}
+    <div className="mt-3 flex flex-wrap gap-x-5 gap-y-2 text-sm">
+      <a href={'#' + targetId} onClick={event => { event.preventDefault(); onJump() }} className="font-semibold text-primary underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2">
+        {hasLedger ? 'Xem sổ bằng chứng' : 'Xem toàn bộ lý do'}
+      </a>
+      {citation && <a href={citation.sourceUrl} target="_blank" rel="noreferrer" className="text-muted-foreground underline underline-offset-4 [overflow-wrap:anywhere]">
+        Quy định đối chiếu: {plainAuditText(citation.sourceLabel)}
+      </a>}
+    </div>
+  </section>
+}
+
+function Explanation({ audit, id }: { audit: ForensicAuditResponse; id: string }) {
   const reasons = [
     ...audit.findings.map((finding) => ({ key: finding.ruleCode, title: finding.title, description: finding.description,
       quote: finding.evidenceQuote, severity: severityLabel[finding.severity],
@@ -222,8 +263,8 @@ function Explanation({ audit }: { audit: ForensicAuditResponse }) {
   }
 
   return (
-    <section aria-labelledby="audit-explanation-heading" className="space-y-4">
-      <h2 id="audit-explanation-heading" className="text-balance text-lg font-semibold tracking-tight">Vì sao FinCopilot đưa ra đánh giá này?</h2>
+    <section aria-labelledby={id} className="space-y-4">
+      <h2 id={id} data-audit-explanation tabIndex={-1} className="scroll-mt-20 text-balance text-lg font-semibold tracking-tight">Vì sao FinCopilot đưa ra đánh giá này?</h2>
       {groups.size > 0 ? (
         <ul role="list" className="scr-stagger-list space-y-3">
           {[...groups].map(([key, group], index) => (
@@ -276,6 +317,8 @@ export function ForensicReport({ audit, inline = false, animate = false, opening
   audit: ForensicAuditResponse; inline?: boolean; animate?: boolean; opening?: ReactNode; onRevealComplete?: () => void
 }) {
   const report = useRef<HTMLElement>(null)
+  const ledgerId = useId()
+  const explanationId = useId()
   const skip = useRef<HTMLButtonElement>(null)
   const [blocksSettled, setBlocksSettled] = useState(false)
   const [narrativeSettled, setNarrativeSettled] = useState(false)
@@ -293,6 +336,18 @@ export function ForensicReport({ audit, inline = false, animate = false, opening
   const surveyHref = handoff && /[1-9]/.test(handoff.suggestedAmountVnd) ? handoffRoutes.forensicToSurvey({
     amount: handoff.suggestedAmountVnd, term: handoff.suggestedTermMonths, auditId: audit.auditId,
   }) : ROUTES.survey
+  const jumpToEvidence = () => {
+    const ledger = report.current?.querySelector<HTMLDetailsElement>('[data-evidence-ledger]')
+    if (ledger) {
+      ledger.open = true
+      ledger.scrollIntoView({ block: 'start' })
+      ledger.querySelector('summary')?.focus({ preventScroll: true })
+      return
+    }
+    const explanation = report.current?.querySelector<HTMLElement>('[data-audit-explanation]')
+    explanation?.scrollIntoView({ block: 'start' })
+    explanation?.focus({ preventScroll: true })
+  }
 
   const sections = [
     { key: 'actions' as const, kind: 'list' as const, active: actions.length > 0, body: (
@@ -313,7 +368,7 @@ export function ForensicReport({ audit, inline = false, animate = false, opening
       <Card className="report-print-card p-5 sm:p-6"><LoanCost math={audit.mathBreakdown} handoff={handoff} /></Card>
     ) },
     { key: 'law' as const, kind: 'list' as const, active: Boolean(audit.legalCitations?.length), body: audit.legalCitations && <LegalReferencesCard citations={audit.legalCitations} /> },
-    { key: 'reason' as const, kind: 'list' as const, active: true, body: <Card className="report-print-card p-5 sm:p-6"><Explanation audit={audit} /></Card> },
+    { key: 'reason' as const, kind: 'list' as const, active: true, body: <Card className="report-print-card p-5 sm:p-6"><Explanation audit={audit} id={explanationId} /></Card> },
     { key: 'qr' as const, kind: 'table' as const, active: Boolean(audit.qrPayloads.length || audit.claimedEntityName), body: (
       <Card className="report-print-card p-5 sm:p-6"><EntityAndQr audit={audit} /></Card>
     ) },
@@ -331,7 +386,7 @@ export function ForensicReport({ audit, inline = false, animate = false, opening
             {' '}(giờ Việt Nam). Báo cáo đã che thông tin định danh nhạy cảm.
           </p>
         </section>
-        <FersEvidenceLedger audit={audit} />
+        <FersEvidenceLedger audit={audit} id={ledgerId} />
         <div className="print-hidden flex flex-wrap gap-2 border-t border-border pt-4">
           <Button variant="outline" className="min-h-11" onClick={() => window.print()}>
             <Printer size={17} aria-hidden="true" /> In / Lưu PDF trình báo
@@ -347,9 +402,12 @@ export function ForensicReport({ audit, inline = false, animate = false, opening
       </Card>
     ) },
   ].filter(({ active }) => active)
+  const sectionBlock = ({ key, kind, body }: typeof sections[number]) => ({
+    key, kind, body, section: key, className: key === 'privacy' ? 'print-hidden' : undefined,
+  })
 
   const animated = animate && !skipped && !reduced && !printing
-  const blockCount = sections.length + 2 + Number(Boolean(opening)) + Number(riskTier === 'T2' || riskTier === 'T3') +
+  const blockCount = sections.length + 3 + Number(Boolean(opening)) + Number(riskTier === 'T2' || riskTier === 'T3') +
     Number(Boolean(audit.meta.learningTrace)) + Number(Boolean(narrative))
   const finished = !animated || blocksSettled && (!narrative || narrativeSettled)
   const finishNarrative = useCallback(() => setNarrativeSettled(true), [])
@@ -415,9 +473,9 @@ export function ForensicReport({ audit, inline = false, animate = false, opening
       {[
         { key: 'opening', body: opening, className: 'print-hidden' },
         { key: 'verdict', body: <VerdictHero audit={audit} inline={inline} />, className: 'print-keep' },
-        { key: 'incident', body: (riskTier === 'T2' || riskTier === 'T3') && <IncidentActionKit key={audit.auditId} audit={audit} riskTier={riskTier} /> },
-        { key: 'learning', body: audit.meta.learningTrace && <LearningTrace trace={audit.meta.learningTrace} /> },
-        { key: 'feedback', body: <AuditFeedback key={audit.auditId} audit={audit} /> },
+        { key: 'evidence-lead', body: <EvidenceLead audit={audit} hasLedger={Boolean(audit.riskAssessment)}
+          targetId={audit.riskAssessment ? ledgerId : explanationId} onJump={jumpToEvidence} />, className: 'print-hidden' },
+        ...sections.filter(({ key }) => key === 'actions').map(sectionBlock),
         { key: 'narrative', body: narrative && <Card data-report-narrative className="report-print-card space-y-2 border-primary/15 bg-card p-5 sm:p-6">
           <h2 className="pe-16 text-lg font-semibold tracking-tight">Nhận định của FinCopilot</h2>
           <p className="grid max-w-[75ch] whitespace-pre-wrap text-sm leading-relaxed [overflow-wrap:anywhere]">
@@ -425,7 +483,12 @@ export function ForensicReport({ audit, inline = false, animate = false, opening
             <span className="min-w-0 [grid-area:1/1]"><StreamingTextReveal animate={animated} text={narrative} onComplete={finishNarrative} /></span>
           </p>
         </Card> },
-        ...sections.map(({ key, kind, body }) => ({ key, kind, body, section: key, className: key === 'privacy' ? 'print-hidden' : undefined })),
+        ...sections.filter(({ key }) => key === 'reason').map(sectionBlock),
+        { key: 'incident', body: (riskTier === 'T2' || riskTier === 'T3') && <IncidentActionKit key={audit.auditId} audit={audit} riskTier={riskTier} /> },
+        ...sections.filter(({ key }) => key === 'impact' || key === 'loan' || key === 'law' || key === 'qr').map(sectionBlock),
+        { key: 'learning', body: audit.meta.learningTrace && <LearningTrace trace={audit.meta.learningTrace} /> },
+        { key: 'feedback', body: <AuditFeedback key={audit.auditId} audit={audit} /> },
+        ...sections.filter(({ key }) => key === 'privacy').map(sectionBlock),
         { key: 'contract-xray', body: <ContractXRayCard key={audit.auditId} auditId={audit.auditId} />, className: 'print-hidden' },
       ].filter(({ body }) => Boolean(body)).map(({ key, body, className, ...attributes }, order) => (
         <RevealBlock key={key} {...attributes} order={order} animate={animated} className={className}>{body}</RevealBlock>

@@ -296,6 +296,7 @@
 .desk-shell .radar-alert-eyebrow{color:#52715c;font:700 10px/1.4 Arial,sans-serif;letter-spacing:.13em}
 .desk-shell .radar-alert-intro h1{margin:8px 0 7px;color:#183c2d;font:500 clamp(28px,3vw,35px)/1.14 Cambria,'Times New Roman',serif}
 .desk-shell .radar-alert-intro>p:last-child{max-width:58ch;color:#54645a;font-size:13px;line-height:1.6}
+.desk-shell .radar-alert-trends{margin-top:28px}
 .desk-shell .radar-alert-row{display:block;margin:0;padding:20px 0 22px;border:0;border-bottom:1px solid #dce5dc;background:#fff}
 .desk-shell .radar-alert-row.is-lead{display:grid;grid-template-columns:minmax(0,45%) minmax(0,1fr);align-items:start;column-gap:22px;padding:0 0 25px}
 .desk-shell .radar-alert-art{position:relative;min-width:0;margin:0}
@@ -334,6 +335,7 @@
 .desk-shell--alerts .radar-v2-alert-item--report{border-left:0;padding-left:0}
 @media(max-width:650px){
  .desk-shell .radar-alert-intro{padding:0 0 18px}
+ .desk-shell .radar-alert-trends{margin-top:20px}
  .desk-shell .radar-alert-intro h1{margin:5px 0 4px;font-size:29px}
  .desk-shell .radar-alert-intro>p:last-child{font-size:12px;line-height:1.45}
  .desk-shell .radar-alert-row.is-lead{grid-template-columns:minmax(0,1fr);padding-bottom:19px}

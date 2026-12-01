@@ -24,6 +24,7 @@ import { investmentLabels, refinanceDraft, type InvestmentFilter, type Investmen
 import { RefinanceWorkspace } from './RefinanceWorkspace'
 import { ContractFeeTiers, ContractMissingFields } from './ContractMissingFields'
 import { LifeGoalWorkspace } from './LifeGoalWorkspace'
+import { SurveyResultArrival } from './SurveyResultArrival'
 
 const InvestmentGrowthChart = dynamic(() => import('@/components/charts/InvestmentGrowthChart').then(module => module.InvestmentGrowthChart), { ssr: false })
 const LoanAmortizationChart = dynamic(() => import('@/components/charts/LoanAmortizationChart').then(module => module.LoanAmortizationChart), { ssr: false })
@@ -112,6 +113,7 @@ export default function SurveyWorkspace({ handoff }: { handoff: Handoff }) {
   const [loading, setLoading] = useState(false)
   const [restoring, setRestoring] = useState(Boolean(handoff.sessionId))
   const [error, setError] = useState('')
+  const [completion, setCompletion] = useState<{ tab: Tab; version: number } | null>(null)
   const request = useRef<AbortController | null>(null)
   const queryClient = useQueryClient()
   const profile = useQuery(profileQuery).data?.profile
@@ -257,10 +259,12 @@ export default function SurveyWorkspace({ handoff }: { handoff: Handoff }) {
     setTab(next)
     setLoading(false)
     setError('')
+    setCompletion(null)
   }
 
   async function executeLoanQuery(overrides?: { productCategory?: SurveyLoanRequest['productCategory']; loanUseCase?: LoanUseCase | '' }) {
     if (request.current || restoring) return
+    setCompletion(null)
     const term = Number(form.loan)
     if (!SurveyTermMonthsSchema.safeParse(term).success) {
       setError('Nhập kỳ hạn nguyên từ 1 đến 600 tháng.')
@@ -304,6 +308,7 @@ export default function SurveyWorkspace({ handoff }: { handoff: Handoff }) {
       if (request.current !== controller || signal.aborted) return
       const next: Result = { tab: 'loan', data, amount, term }
       setResult(next)
+      setCompletion(previous => ({ tab: next.tab, version: (previous?.version ?? 0) + 1 }))
       if (next.data.meta?.savedToHistory) void queryClient.invalidateQueries({ queryKey: surveyHistoryQuery.queryKey })
     } catch (failure) {
       if (request.current !== controller || signal.aborted) return
@@ -326,6 +331,7 @@ export default function SurveyWorkspace({ handoff }: { handoff: Handoff }) {
       await executeLoanQuery()
       return
     }
+    setCompletion(null)
     const term = Number(form.invest)
     if (tab === 'invest' && !SurveyTermMonthsSchema.safeParse(term).success) {
       setError('Nhập kỳ hạn nguyên từ 1 đến 600 tháng.')
@@ -356,6 +362,7 @@ export default function SurveyWorkspace({ handoff }: { handoff: Handoff }) {
       }
       if (request.current !== controller || signal.aborted) return
       setResult(next)
+      setCompletion(previous => ({ tab: next.tab, version: (previous?.version ?? 0) + 1 }))
       if (next.data.meta?.savedToHistory) void queryClient.invalidateQueries({ queryKey: surveyHistoryQuery.queryKey })
     } catch (failure) {
       if (request.current !== controller || signal.aborted) return
@@ -396,7 +403,7 @@ export default function SurveyWorkspace({ handoff }: { handoff: Handoff }) {
           : tab === 'refinance' ? <RefinanceWorkspace
             sourceAuditId={refinanceSourceAuditId} restored={resultsByTab.refinance} review={handoff.review === '1'} />
           : tab === 'goal' ? <LifeGoalWorkspace />
-          : <form onSubmit={submit}>
+          : <form id="survey-form" tabIndex={-1} className="scroll-mt-20 focus-visible:outline-primary" onSubmit={submit}>
           <fieldset className="min-w-0 space-y-4">
           <legend className="sr-only">{activeGroup.modes.find(([id]) => id === tab)?.[1]}</legend>
           {tab === 'loan' && <>
@@ -501,20 +508,24 @@ export default function SurveyWorkspace({ handoff }: { handoff: Handoff }) {
           </Card>
           </fieldset>
         </form>}
+        {completion?.tab === tab && result && <SurveyResultArrival
+          count={result.data.offers.length} targetId="survey-results" formId="survey-form" version={completion.version} />}
         {tab === 'invest' && <div role="group" aria-label="Nhóm đầu tư" className="flex flex-wrap gap-2">
           {investmentFilters.map(([value, label]) => <Button key={value} type="button" size="sm" className="rounded-full"
             variant={investmentFilter === value ? 'default' : 'outline'} aria-pressed={investmentFilter === value}
-            onClick={() => setInvestmentFilter(value)}>{label}</Button>)}
+            onClick={() => { setInvestmentFilter(value); setCompletion(null) }}>{label}</Button>)}
         </div>}
         {error && <p role="alert" className="rounded-xl border border-verdict-danger-border bg-verdict-danger-bg p-4 text-sm text-verdict-danger">{error}</p>}
         {result?.data.meta?.savedToHistory === false && <p role="status" className="text-sm text-muted-foreground">Kết quả chưa lưu được vào lịch sử.</p>}
         {result?.tab === 'loan' && result.data.meta?.catalogMatchNote && <p className="text-sm text-muted-foreground">{result.data.meta.catalogMatchNote}</p>}
-        {result && <Results key={result.data.sessionId} result={result} investmentFilter={investmentFilter} loading={loading}
+        {result && <section id="survey-results" tabIndex={-1} aria-label="Kết quả chi tiết" className="scroll-mt-20 focus-visible:outline-primary">
+          <Results key={result.data.sessionId} result={result} investmentFilter={investmentFilter} loading={loading}
           onSwitchCategory={(nextCategory) => {
             setLoanUseCase('')
             setCategory(nextCategory)
             void executeLoanQuery({ productCategory: nextCategory, loanUseCase: '' })
-          }} />}
+          }} />
+        </section>}
         </div>
       </div>
       <aside className="min-w-0 self-start lg:sticky lg:top-4" aria-label="Hướng dẫn đọc phương án">
@@ -580,7 +591,7 @@ const dtiColors = { SAFE: '#227048', MODERATE: '#b48414', HIGH_PRESSURE: '#c25a2
 function LoanResults({ result }: { result: Extract<Result, { tab: 'loan' }> }) {
   const [open, setOpen] = useState(0)
   const askCopilot = useCopilotTrigger()
-  const { data, amount, term } = result
+  const { data, term } = result
   const offer = data.offers[open]
   const dti = offer.dtiAssessment
   const checkedInstitution = data.meta?.checkedInstitution
@@ -596,9 +607,9 @@ function LoanResults({ result }: { result: Extract<Result, { tab: 'loan' }> }) {
     </CardHeader>
       <CardContent className="space-y-3">{data.offers.map((item, index) => <div key={item.productId}
         className={`relative rounded-xl border p-4 [&_a]:relative [&_button:not([aria-pressed])]:relative ${open === index ? 'border-primary bg-accent/50' : 'border-border'}`}>
-        <button type="button" aria-pressed={open === index} onClick={() => setOpen(index)} className="grid w-full grid-cols-[minmax(0,1fr)_auto] items-start gap-4 rounded text-left after:absolute after:inset-0 after:rounded-xl">
-          <span><strong>{item.institutionName}</strong><span className="block text-sm text-muted-foreground">{item.productName}</span></span>
-          <strong className="whitespace-nowrap text-right text-xl text-primary">{formatVnd(item.monthlyPaymentFirstVnd)} <span className="text-xs font-normal">/tháng</span></strong>
+        <button type="button" aria-pressed={open === index} onClick={() => setOpen(index)} className="grid w-full grid-cols-1 items-start gap-2 rounded text-left after:absolute after:inset-0 after:rounded-xl sm:grid-cols-[minmax(0,1fr)_auto] sm:gap-4">
+          <span className="min-w-0 [overflow-wrap:anywhere]"><strong>{item.institutionName}</strong><span className="block text-sm text-muted-foreground">{item.productName}</span></span>
+          <strong className="min-w-0 text-left text-lg text-primary [overflow-wrap:anywhere] sm:text-right sm:text-xl">{formatVnd(item.monthlyPaymentFirstVnd)} <span className="text-xs font-normal">/tháng</span></strong>
         </button>
         <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
           {matchesChecked(item.institutionName) && <Badge variant="secondary">Khớp tổ chức bạn kiểm tra</Badge>}
@@ -719,7 +730,7 @@ function InvestmentResults({ result, filter }: { result: Extract<Result, { tab: 
             </tbody>
           </table>
         </div>
-        {offers.map(({ productId, productName, productCategory, sourceLabel, sourceUrl, effectiveDate, freshnessTier, rateNote, scenario, scenarios }) =>
+        {offers.map(({ productId, productName, productCategory, sourceLabel, sourceUrl, effectiveDate, freshnessTier, scenario, scenarios }) =>
         <article key={productId} className="space-y-3 rounded-xl border p-4">
           <Badge variant="outline">{investmentLabels[productCategory]}</Badge>
           <h3 className="font-semibold">{productName} · {percent(scenario.annualReturnPct)}%/năm</h3>

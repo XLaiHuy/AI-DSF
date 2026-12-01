@@ -48,10 +48,10 @@ export function FersRiskScale({ tier }: { tier: RiskTier }) {
   </>
 }
 
-export function FersEvidenceLedger({ audit }: { audit: ForensicAuditResponse }) {
+export function FersEvidenceLedger({ audit, id }: { audit: ForensicAuditResponse; id?: string }) {
   const assessment = audit.riskAssessment
   if (!assessment) return null
-  return <details data-print-open className="report-print-card rounded-lg border border-border p-4">
+  return <details id={id} data-evidence-ledger data-print-open className="report-print-card scroll-mt-20 rounded-lg border border-border p-4">
     <summary className="min-h-11 cursor-pointer py-2 font-semibold">Sổ bằng chứng &amp; Chuẩn đối chiếu</summary>
     <p className="pb-2 text-sm">{assessment.standardVersion} · {assessment.riskTier} · {assessment.evidenceConfidence}</p>
     <p className="text-sm">{assessment.standardsCited.join(' · ')}</p>
