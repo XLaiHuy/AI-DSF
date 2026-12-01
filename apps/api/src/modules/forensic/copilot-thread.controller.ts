@@ -1,7 +1,7 @@
 import { PassThrough } from 'node:stream'
-import { Body, Controller, Delete, Get, HttpCode, Param, Post, Put, Query, Req, Res, UseGuards } from '@nestjs/common'
+import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Put, Query, Req, Res, UseGuards } from '@nestjs/common'
 import {
-  CopilotActionRequestSchema, CopilotThreadChatSchema, CopilotThreadCreateSchema, UserMemorySettingsSchema,
+  CopilotActionRequestSchema, CopilotThreadChatSchema, CopilotThreadCreateSchema, CopilotThreadRenameSchema, UserMemorySettingsSchema,
   type CopilotThreadChat, type SessionContext,
 } from '@fincopilot/shared-types'
 import type { FastifyReply, FastifyRequest } from 'fastify'
@@ -14,7 +14,8 @@ import { UserMemoryService } from './user-memory.service'
 
 const uuid = new ZodValidationPipe(z.uuid())
 
-export function streamCopilotThread(threads: CopilotThreadService, session: SessionContext, id: string, body: CopilotThreadChat, reply: FastifyReply) {
+export function streamCopilotThread(threads: CopilotThreadService, session: SessionContext, id: string, body: CopilotThreadChat,
+  reply: FastifyReply, auditId?: string) {
   if (reply.raw.destroyed) return
   const stream = new PassThrough()
   const controller = new AbortController()
@@ -29,7 +30,7 @@ export function streamCopilotThread(threads: CopilotThreadService, session: Sess
   const emit = (value: unknown) => {
     if (!reply.raw.destroyed && !stream.destroyed) stream.write(`data: ${JSON.stringify(value)}\n\n`)
   }
-  void threads.chat(session, id, body, emit, controller.signal).catch(() => {
+  void threads.chat(session, id, body, emit, controller.signal, auditId).catch(() => {
     if (!controller.signal.aborted) emit({ error: 'Chưa thể hoàn tất câu trả lời. Vui lòng thử lại.' })
   }).finally(() => {
     reply.raw.off('close', close)
@@ -56,6 +57,12 @@ export class CopilotThreadController {
   @Get('threads/:id')
   detail(@Req() request: FastifyRequest, @Param('id', uuid) id: string) {
     return this.threads.detail(request.session, id)
+  }
+
+  @Patch('threads/:id')
+  rename(@Req() request: FastifyRequest, @Param('id', uuid) id: string,
+    @Body(new ZodValidationPipe(CopilotThreadRenameSchema)) body: z.infer<typeof CopilotThreadRenameSchema>) {
+    return this.threads.rename(request.session, id, body.title)
   }
 
   @Delete('threads/:id')

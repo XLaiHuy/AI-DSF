@@ -11,8 +11,8 @@ for (const width of [1280, 390, 320]) {
     await expect(chart.getByText('4% · 2 gói niêm yết')).toBeVisible()
     await expect(chart.getByText('4% – 4%', { exact: false })).toHaveCount(0)
     const dot = chart.getByTestId('benchmark-rate-dot')
-    await expect(dot).toHaveCSS('background-color', 'rgb(57, 117, 97)')
-    await expect(dot).toHaveCSS('width', '14px')
+    await expect(dot).toHaveCSS('background-color', 'rgb(29, 111, 90)')
+    await expect(dot).toHaveCSS('width', '8px')
     await expect(chart.locator('[title="5 gói niêm yết · Đơn vị mẫu"]')).toContainText('Trung vị 5,3% · 5 gói')
     const loans = chart.getByTestId('benchmark-group-LOAN')
     const investments = chart.getByTestId('benchmark-group-INVESTMENT')
@@ -22,7 +22,7 @@ for (const width of [1280, 390, 320]) {
     for (const bar of await bars.all()) {
       const geometry = await bar.evaluate(element => {
         const { left, right } = element.getBoundingClientRect()
-        const marker = element.nextElementSibling?.getBoundingClientRect()
+        const marker = element.parentElement?.querySelector('[data-testid="benchmark-rate-median"]')?.getBoundingClientRect()
         return { left, right, center: marker ? marker.x + marker.width / 2 : -1 }
       })
       expect(geometry.center).toBeGreaterThanOrEqual(geometry.left - 0.5)
@@ -35,9 +35,9 @@ for (const width of [1280, 390, 320]) {
       style: '.desk-nav { visibility: hidden }',
     })
     const rail = page.locator('.desk-rail')
-    await expect(rail.getByRole('heading', { name: 'Cảnh báo & Tài chính' })).toBeVisible()
-    await expect(rail.locator('.desk-rail-badge[data-kind="ALERT"]')).toHaveCSS('color', 'rgb(140, 63, 44)')
-    await expect(rail.locator('.desk-rail-badge[data-kind="FINANCE_NEWS"]').first()).toHaveCSS('color', 'rgb(39, 98, 77)')
+    await expect(rail.getByRole('heading', { name: 'Cảnh báo nổi bật' })).toBeVisible()
+    await expect(rail.locator('.desk-rail-badge[data-kind="ALERT"]')).toHaveCSS('color', 'rgb(180, 35, 24)')
+    await expect(rail.locator('.desk-rail-badge[data-kind="FINANCE_NEWS"]').first()).toHaveCSS('color', 'rgb(18, 112, 74)')
     await rail.screenshot({ path: testInfo.outputPath(`cot-canh-bao-${width}.png`), animations: 'disabled' })
   })
 }

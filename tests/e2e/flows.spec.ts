@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { readFile } from 'node:fs/promises'
 import type { ManualCompareRequest, ManualCompareResponse, SurveyInvestResponse, SurveyLoanRequest, SurveyLoanResponse } from '@fincopilot/shared-types'
 import { amortizeLoan, compoundDca, effectiveLoanApr, openFundScenarioBands, simulateEarlySettlement } from '../../packages/financial-math/src'
 
@@ -33,7 +34,9 @@ for (const viewport of viewports) {
       expect(query.get('shockDelta')).toBe('-1.0')
       expect(query.get('articleId')).toBe(articleId)
       await expect(page.getByText('-1.0 điểm phần trăm')).toBeVisible()
-      await expect(page.getByLabel(/Cú sốc lãi suất từ Radar/)).toHaveValue('-1.0')
+      const advanced = page.locator('details').filter({ has: page.getByText('Ngày giải ngân, ân hạn và tùy chỉnh nâng cao', { exact: true }) })
+      await expect(advanced).toHaveJSProperty('open', true)
+      await expect(page.getByLabel('Giả định lãi suất tăng thêm (%)')).toHaveValue('-1.0')
       await expect(page.getByRole('link', { name: 'Xem bài viết nguồn' })).toHaveAttribute('href', '/radar/' + articleId)
     })
 
@@ -64,6 +67,32 @@ for (const viewport of viewports) {
     })
 
     test.describe('Survey & financial calculator', () => {
+      test('opens advanced fields by hand and applies the two-point stress test', async ({ page }) => {
+        await page.goto('/survey')
+        const amount = page.getByLabel('Số tiền cần vay (VNĐ)')
+        const amountSlider = page.getByRole('slider', { name: 'Điều chỉnh số tiền cần vay' })
+        await amount.fill('62123456')
+        await expect(amountSlider).toHaveValue('62123456')
+        await amountSlider.press('ArrowRight')
+        await expect(amount).toHaveValue('62 123 457')
+        const term = page.getByLabel('Kỳ hạn (tháng)')
+        const termSlider = page.getByRole('slider', { name: 'Điều chỉnh kỳ hạn vay' })
+        await term.fill('35')
+        await expect(termSlider).toHaveValue('35')
+        await termSlider.press('ArrowRight')
+        await expect(term).toHaveValue('36')
+        const advanced = page.locator('details.survey-advanced')
+        const field = page.getByLabel('Giả định lãi suất tăng thêm (%)')
+        await expect(advanced).toHaveJSProperty('open', false)
+        await advanced.locator('summary').press('Enter')
+        await expect(field).toBeVisible()
+        await advanced.locator('summary').press('Enter')
+        await expect(field).toBeHidden()
+        await page.getByRole('checkbox', { name: 'Thử lãi suất tăng 2 điểm %' }).check()
+        await expect(advanced).toHaveJSProperty('open', true)
+        await expect(field).toHaveValue('2')
+      })
+
       test('groups the five survey modes and remembers the selected mode in each group', async ({ page }) => {
         await page.goto('/survey')
         await expect(page.getByRole('heading', { name: 'Mình cùng tìm phương án phù hợp nhé' })).toBeVisible()
@@ -148,6 +177,20 @@ const source = {
 for (const viewport of [...viewports, { width: 320, height: 844 }]) {
   test('Survey offers, charts and history at ' + viewport.width + 'px', async ({ page }, info) => {
     await page.setViewportSize(viewport)
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await page.addInitScript(() => {
+      const scrollIntoView = Element.prototype.scrollIntoView
+      Element.prototype.scrollIntoView = function (options) {
+        if (this.matches('.survey-results-column') && typeof options === 'object') {
+          const { dataset } = document.documentElement
+          dataset.surveyScrollCount = String(Number(dataset.surveyScrollCount ?? 0) + 1)
+          dataset.surveyScrollBehavior = options.behavior
+        }
+        scrollIntoView.call(this, options)
+      }
+    })
+    const expectResultScrolls = (count: number) => expect.poll(() => page.evaluate(() =>
+      Number(document.documentElement.dataset.surveyScrollCount ?? 0))).toBe(viewport.width <= 1020 ? count : 0)
     const errors: string[] = []
     page.on('pageerror', (error) => errors.push(error.message))
     page.on('console', (message) => {
@@ -222,7 +265,7 @@ for (const viewport of [...viewports, { width: 320, height: 844 }]) {
       document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
     await page.goto('/survey')
     const purpose = page.getByLabel('Mục đích vay')
-    await expect(purpose.locator('option')).toHaveCount(11)
+    await expect(purpose.locator('option')).toHaveCount(6)
     for (const [loanUseCase, amount, term] of useCases) {
       await purpose.selectOption(loanUseCase)
       await expect(page.getByLabel('Số tiền cần vay (VNĐ)')).toHaveValue(amount)
@@ -232,8 +275,9 @@ for (const viewport of [...viewports, { width: 320, height: 844 }]) {
       await expect(page.getByText('Phù hợp hồ sơ 62/100')).toBeVisible()
       await expect(chart('Lịch trả nợ theo dòng tiền').locator('svg.recharts-surface')).toBeVisible()
     }
+    await expectResultScrolls(useCases.length)
     expect(casesSeen.map(({ loanUseCase }) => loanUseCase)).toEqual(useCases.map(([loanUseCase]) => loanUseCase))
-    await expect(chart('Lãi công bố và APR thực tế').locator('svg.recharts-surface')).toBeVisible()
+    await expect(chart('Lãi công bố và chi phí thực tế (EAR)').locator('svg.recharts-surface')).toBeVisible()
     await expect(chart('Tỷ lệ trả nợ (DTI)').locator('svg.recharts-surface')).toBeVisible()
     const offer = page.getByRole('button', { name: /Khoản vay thử nghiệm/ }).first()
     await offer.scrollIntoViewIfNeeded()
@@ -242,8 +286,18 @@ for (const viewport of [...viewports, { width: 320, height: 844 }]) {
     await expect(progress).toHaveAttribute('value', '38.5')
     await progress.scrollIntoViewIfNeeded()
     await page.screenshot({ path: info.outputPath('loan-dti.png') })
-    await expect(page.getByText('Xem bảng trả nợ tháng', { exact: true })).toBeVisible()
-    await expect(page.getByRole('table', { name: /Lịch trả nợ theo tháng/ })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Cơ cấu khoản trả theo tháng' })).toBeVisible()
+    const schedule = page.getByRole('table', { name: /Lịch trả nợ theo tháng/ })
+    await expect(schedule.getByRole('row')).toHaveCount(5)
+    await page.getByRole('button', { name: 'Xem toàn bộ lịch' }).click()
+    await expect(schedule.getByRole('row')).toHaveCount(13)
+    const downloading = page.waitForEvent('download')
+    await page.getByRole('button', { name: 'Tải lịch trả nợ CSV' }).click()
+    const csv = await downloading
+    expect(csv.suggestedFilename()).toBe('lich-tra-no.csv')
+    const rows = (await readFile((await csv.path())!, 'utf8')).trim().split(/\r?\n/)
+    expect(rows).toHaveLength(13)
+    expect(rows[1]).toMatch(/^1,\d+,\d+,\d+,0,\d+$/)
     await noOverflow()
 
     await page.getByRole('button', { name: 'Tự nhập so sánh' }).click()
@@ -262,6 +316,7 @@ for (const viewport of [...viewports, { width: 320, height: 844 }]) {
     await page.getByLabel('Gói A · Phí tất toán (% dư nợ)').fill('2')
     await submit.click()
     await expect(page.getByRole('heading', { name: 'Tất toán vào tháng 6' })).toBeVisible()
+    await expectResultScrolls(useCases.length + 1)
     await page.getByRole('heading', { name: 'Tất toán vào tháng 6' }).scrollIntoViewIfNeeded()
     await page.screenshot({ path: info.outputPath('manual.png') })
     expect(savedManual?.inputParams.offers).toHaveLength(3)
@@ -269,7 +324,7 @@ for (const viewport of [...viewports, { width: 320, height: 844 }]) {
       calcMethod: 'FLAT_RATE', monthlyFeeVnd: '25000', promoMonths: 3, floatingRatePct: '18',
       earlySettlementMonth: 6, earlySettlementFeePct: '2',
     })
-    await expect(chart('Lãi suất nhập và APR thực tế').locator('svg.recharts-surface')).toBeVisible()
+    await expect(chart('Lãi suất nhập và chi phí thực tế (EAR)').locator('svg.recharts-surface')).toBeVisible()
     await noOverflow()
 
     await page.goto('/survey?sessionId=' + manualSessionId)
@@ -278,11 +333,15 @@ for (const viewport of [...viewports, { width: 320, height: 844 }]) {
     await expect(page.getByLabel('Gói A · Tháng tất toán trước hạn')).toHaveValue('6')
     await expect(chart('Lịch trả nợ theo dòng tiền').locator('svg.recharts-surface')).toBeVisible()
     await noOverflow()
+    await expectResultScrolls(0)
 
     await page.getByRole('tab', { name: 'Tích lũy & Mục tiêu' }).click()
     await page.getByRole('button', { name: 'Đầu tư / tích lũy' }).click()
+    await expectResultScrolls(0)
     await submit.click()
     await expect(page.getByRole('heading', { name: /Tiết kiệm kỳ hạn/ })).toBeVisible()
+    await expectResultScrolls(1)
+    if (viewport.width <= 1020) await expect(page.locator('html')).toHaveAttribute('data-survey-scroll-behavior', 'auto')
     await expect(page.getByRole('heading', { name: /Tích lũy định kỳ/ })).toBeVisible()
     await page.getByRole('button', { name: 'Quỹ mở', exact: true }).click()
     await expect(page.getByRole('heading', { name: /Tiết kiệm kỳ hạn/ })).toHaveCount(0)

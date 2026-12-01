@@ -3,6 +3,7 @@ import { ThreatCrawlSchema, ThreatDraftSchema, ThreatExtractSchema, ThreatFeedba
   ThreatStatusSchema, ThreatTestSchema, type ThreatDraft, type ThreatExtract, type ThreatFeedback, type ThreatPatch, type ThreatStatus } from '@fincopilot/shared-types'
 import { z } from 'zod'
 import { AdminGuard } from '../../common/admin.guard'
+import { PresenceService } from '../../common/presence.service'
 import { ZodValidationPipe } from '../../common/zod-validation.pipe'
 import { AdminService } from './admin.service'
 import { ThreatIntakeService } from './threat-intake.service'
@@ -17,7 +18,13 @@ const uuid = new ZodValidationPipe(z.uuid())
 export class AdminController {
   constructor(private readonly service: AdminService, private readonly intake: ThreatIntakeService,
     private readonly review: ThreatReviewService, private readonly productsScheduler: ProductScheduler,
-    private readonly maintenance: MaintenanceScheduler) {}
+    private readonly maintenance: MaintenanceScheduler, private readonly presence: PresenceService) {}
+
+  @Get('presence/summary')
+  @Header('Cache-Control', 'no-store')
+  presenceSummary() {
+    return this.presence.getSummary()
+  }
 
   @Get('schedulers')
   async schedulers() {

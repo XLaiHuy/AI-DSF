@@ -3,6 +3,8 @@
 import { CalcMethod, InterestBasis, type ManualCompareRequest, type ManualFromAuditResponse } from '@fincopilot/shared-types'
 import { Button, Input, Label } from '@/components/ui'
 import { MoneyInput, stripSpacedAmount } from '@/components/ui/money-input'
+import { TermInfo } from '@/components/ui/term-info'
+import type { ComponentProps } from 'react'
 
 type ManualOffer = ManualCompareRequest['offers'][number]
 export const methodLabels = {
@@ -13,10 +15,14 @@ export const methodLabels = {
 export const fieldStyle = 'min-h-11 w-full min-w-0 rounded-lg border border-input bg-background px-3 py-2 text-sm'
 export const decimal = (value: string) => value.trim().replace(',', '.')
 
-export function Field({ id, label, value, onChange, term, optional, freeText, date, min, hint }: {
+export function Field({ id, label, value, onChange, term, optional, freeText, date, min, hint, termInfo }: {
   id: string; label: string; value: string; onChange: (value: string) => void; term?: boolean; optional?: boolean; freeText?: boolean; date?: boolean; min?: number; hint?: string
+  termInfo?: ComponentProps<typeof TermInfo>['term']
 }) {
-  return <div className="min-w-0 space-y-1.5"><Label htmlFor={id}>{label}</Label>
+  return <div className="min-w-0 space-y-1.5">
+    {termInfo ? <div className="flex flex-wrap items-center">
+      <Label htmlFor={id}>{label}</Label><TermInfo term={termInfo} />
+    </div> : <Label htmlFor={id}>{label}</Label>}
     <Input id={id} value={value} onChange={(event) => onChange(event.target.value)}
       aria-describedby={hint ? `${id}-hint` : undefined}
       type={date ? 'date' : term ? 'number' : 'text'} inputMode={date ? undefined : term ? 'numeric' : freeText ? 'text' : 'decimal'}
@@ -29,6 +35,13 @@ export function MoneyField({ id, label, value, onChange }: { id: string; label: 
   return <div className="min-w-0 space-y-1.5"><Label htmlFor={id}>{label}</Label>
     <MoneyInput id={id} value={value} onAmountChange={onChange} integerOnly />
   </div>
+}
+
+export function SurveyRange({ label, value, min, max, step, onChange }: {
+  label: string; value: string; min: string; max: string; step: string; onChange: (value: string) => void
+}) {
+  return <input className="survey-range" type="range" aria-label={label} min={min} max={max} step={step}
+    value={value || min} onChange={event => onChange(event.currentTarget.value)} />
 }
 
 export function manualDraft(index: number, offer?: ManualOffer) {
@@ -100,7 +113,11 @@ export function ManualOfferFields({ item, onChange, onRemove }: {
       <Field id={id('first-payment-date')} label={label('Ngày trả kỳ đầu (tùy chọn)')} value={item.firstPaymentDate} onChange={edit('firstPaymentDate')} date optional />
     </>}
     <div className="space-y-1.5">
-      <Label htmlFor={id('method')}>{label('Phương thức tính lãi')}</Label>
+      <div className="flex flex-wrap items-center">
+        <Label htmlFor={id('method')}>{label('Phương thức tính lãi')}</Label>
+        <TermInfo term="Dư nợ giảm dần" />
+        <TermInfo term="Lãi phẳng" />
+      </div>
       <select id={id('method')} className={fieldStyle} value={item.calcMethod}
         onChange={({ currentTarget }) => {
           const method = CalcMethod.safeParse(currentTarget.value)
@@ -113,7 +130,7 @@ export function ManualOfferFields({ item, onChange, onRemove }: {
     <MoneyField id={id('monthly-fee')} label={label('Phí quản lý mỗi tháng (VNĐ)')} value={item.monthlyFeeVnd} onChange={edit('monthlyFeeVnd')} />
     <details open={hasAdvanced || undefined} className="space-y-3 border-t pt-3">
       <summary className="cursor-pointer text-sm font-semibold">{item.label} · Ưu đãi và tất toán</summary>
-      <Field id={id('grace-months')} label={label('Ân hạn gốc (tháng)')} value={item.gracePeriodMonths} onChange={edit('gracePeriodMonths')} term min={0} optional />
+      <Field id={id('grace-months')} label={label('Ân hạn gốc (tháng)')} value={item.gracePeriodMonths} onChange={edit('gracePeriodMonths')} term min={0} optional termInfo="Ân hạn gốc" />
       <Field id={id('promo')} label={label('Số tháng ưu đãi')} value={item.promoMonths} onChange={edit('promoMonths')} term optional />
       <Field id={id('floating')} label={label('Lãi suất sau ưu đãi (%/năm)')} value={item.floatingRatePct} onChange={edit('floatingRatePct')} />
       <Field id={id('exit-month')} label={label('Tháng tất toán trước hạn')} value={item.earlySettlementMonth} onChange={edit('earlySettlementMonth')} term optional />

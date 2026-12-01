@@ -12,10 +12,10 @@ for (const width of [1280, 390, 320]) {
     expect(sameNav).not.toBeNull()
     const shellWidth = await page.locator('.desk-shell').evaluate(frame => frame.getBoundingClientRect().width)
     for (const [path, title] of [
-      ['/forensic', 'Giám định tài chính'], ['/survey', 'Mình cùng tìm phương án phù hợp nhé'], ['/profile', 'Hồ sơ tài chính'], ['/', 'Kiểm tra trước khi chuyển tiền'],
+      ['/forensic', 'Hôm nay, bạn muốn hiểu rõ điều gì?'], ['/survey', 'Mình cùng tìm phương án phù hợp nhé'], ['/profile', 'Hồ sơ tài chính'], ['/', 'Kiểm tra trước khi chuyển tiền'],
     ]) {
-      if (width < 901 && path !== '/') await navigation.getByRole('button', { name: 'Menu điều hướng' }).click()
-      const link = path === '/' ? navigation.locator('.desk-brand') : navigation.locator(`a[href="${path}"], a[href^="${path}?"]`).first()
+      if (width < 901) await navigation.getByRole('button', { name: 'Menu điều hướng' }).click()
+      const link = path === '/' ? navigation.locator('.desk-brand') : navigation.locator(`.desk-nav-group a[href="${path}"]`)
       await link.click()
       await expect(page.getByRole('heading', { name: title, exact: true }).first()).toBeVisible()
       expect(await sameNav!.evaluate(element => element === document.querySelector('nav.desk-nav'))).toBe(true)

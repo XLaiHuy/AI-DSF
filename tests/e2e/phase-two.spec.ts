@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { expect, test, type Page, type Response, type TestInfo } from '@playwright/test'
 import { qrFile } from './test-qr'
+import { liveApiCookie } from './live-api'
 
 const qr1 = '00020101021238540010A00000072701240006970422011009876543210208QRIBFTTA5303704540725000005802VN62250821PHI GIAI NGAN LOI 1026304CA92'
 const entity = 'Công ty Tài chính ABC'
@@ -30,8 +31,8 @@ async function persistedStreamedAudit(page: Page, response: Response) {
 for (const [name, viewport] of Object.entries(viewports)) {
   test(`Phase 2 finance profile and VietQR flow on ${name}`, async ({ page, browser, baseURL }, info) => {
     test.setTimeout(160_000)
-    const liveApiCookie = { name: 'fincopilot_e2e_mode', value: 'phase-two', url: baseURL }
-    await page.context().addCookies([liveApiCookie])
+    const mode = liveApiCookie(baseURL)
+    await page.context().addCookies([mode])
     await page.emulateMedia({ reducedMotion: 'reduce' })
     await page.setViewportSize(viewport)
     const clientErrors: string[] = []
@@ -50,7 +51,10 @@ for (const [name, viewport] of Object.entries(viewports)) {
     await expect(page).toHaveURL(/\/survey(?:\?|$)/)
 
     await page.goto('/profile')
+    await page.getByRole('button', { name: 'Cài đặt tài khoản' }).click()
     await expect(page.getByRole('heading', { name: 'Bạn đang dùng phiên khách' })).toBeVisible()
+    await page.getByRole('tab', { name: 'Tài chính của tôi' }).click()
+    await page.getByRole('button', { name: 'Chỉnh sửa thông số' }).click()
     await page.locator('#monthlyIncomeVnd').fill('18000000')
     await page.locator('#monthlyExpenseVnd').fill('8000000')
     await page.locator('#existingDebtPaymentVnd').fill('2000000')
@@ -101,6 +105,7 @@ for (const [name, viewport] of Object.entries(viewports)) {
     expect(JSON.stringify(report)).not.toContain('0987654321')
     expect(JSON.stringify(report)).not.toContain('NGUYEN VAN HUNG')
     await expect(page).toHaveURL(/\/forensic\?claimedEntity=/)
+    await page.locator('details.forensic-report-scope > summary').click()
     await expect(page.getByText('QRIBFTTA', { exact: false }).first()).toBeVisible()
     await expect(page.getByRole('heading', { name: 'Dừng giao dịch ngay', exact: true })).toBeVisible()
     const question = 'Mình đã chuyển rồi, giờ nên làm gì?'
@@ -111,7 +116,7 @@ for (const [name, viewport] of Object.entries(viewports)) {
     expect(chat.status()).toBe(200)
     await expect(page.getByRole('article', { name: 'Câu trả lời của FinCopilot' })).toContainText('95/100')
     await expect(page.getByRole('textbox', { name: 'Câu hỏi tiếp theo' }).locator('xpath=ancestor::form'))
-      .toHaveCSS('position', 'static')
+      .toHaveCSS('position', /^(static|relative)$/)
     await verifyLayout(page, info, 'forensic-report')
 
     const [download] = await Promise.all([
@@ -128,7 +133,7 @@ for (const [name, viewport] of Object.entries(viewports)) {
       qrPayloads: expect.arrayContaining([expect.objectContaining({ qrScheme: 'EWALLET_VN', providerLabel: 'MoMo' })]) })
     const outsider = await browser.newContext()
     try {
-      await outsider.addCookies([liveApiCookie])
+      await outsider.addCookies([liveApiCookie(baseURL)])
       const absolute = new URL(reportApi, page.url()).href
       expect((await outsider.request.get(absolute)).status()).toBe(404)
       expect((await outsider.request.get(absolute + '/export')).status()).toBe(404)
@@ -140,16 +145,20 @@ for (const [name, viewport] of Object.entries(viewports)) {
     const email = `phase2-${name}-${randomUUID()}@example.test`
     const password = 'Synthetic test password 24!'
     await page.goto('/profile')
+    await page.getByRole('button', { name: 'Cài đặt tài khoản' }).click()
     await page.getByRole('tab', { name: 'Đăng ký' }).click()
     await page.getByLabel('Email', { exact: true }).fill(email)
     await page.getByLabel('Mật khẩu', { exact: true }).fill(password)
     await page.getByRole('button', { name: 'Đăng ký bằng email' }).click()
+    await expect(page.getByText('Đã đăng nhập.', { exact: true })).toBeVisible()
+    await page.getByRole('button', { name: 'Cài đặt tài khoản' }).click()
     await expect(page.getByRole('heading', { name: 'Tài khoản của bạn' })).toBeVisible()
     const authCookie = (await page.context().cookies()).find(({ name }) => name === 'auth_token')
     expect({ httpOnly: authCookie?.httpOnly, sameSite: authCookie?.sameSite })
       .toEqual({ httpOnly: true, sameSite: 'Lax' })
+    await page.getByRole('button', { name: 'Chỉnh sửa thông số' }).click()
     await expect(page.locator('#monthlyIncomeVnd')).toHaveValue('18 000 000')
-    const savedReport = page.getByRole('link', { name: new RegExp(entity) })
+    const savedReport = page.getByRole('complementary', { name: 'Hoạt động gần đây' }).getByRole('link', { name: new RegExp(entity) })
     await expect(savedReport).toBeVisible()
     await verifyLayout(page, info, 'profile-user')
     expect((await page.request.get(reportApi)).status()).toBe(200)
@@ -158,13 +167,17 @@ for (const [name, viewport] of Object.entries(viewports)) {
     await expect(page.getByRole('heading', { name: 'Dừng giao dịch ngay' })).toBeVisible()
     await page.goto('/profile')
 
-    await page.getByRole('button', { name: 'Đăng xuất' }).click()
+    await page.getByRole('button', { name: 'Cài đặt tài khoản' }).click()
+    await page.getByRole('button', { name: 'Đăng xuất', exact: true }).click()
+    await expect(page.getByText('Đã đăng xuất.', { exact: true })).toBeVisible()
+    await page.getByRole('button', { name: 'Cài đặt tài khoản' }).click()
     await expect(page.getByRole('heading', { name: 'Bạn đang dùng phiên khách' })).toBeVisible()
     expect((await page.request.get(reportApi)).status()).toBe(404)
     await page.goto('/forensic')
     if (name === 'mobile') await nav.getByRole('button', { name: 'Menu điều hướng' }).click()
-    await nav.locator('a[href="/profile?returnTo=%2Fforensic"]').click()
+    await nav.locator('.desk-profile').click()
     await expect(page).toHaveURL(/\/profile\?returnTo=%2Fforensic/)
+    await page.getByRole('button', { name: 'Cài đặt tài khoản' }).click()
     await page.getByLabel('Email', { exact: true }).fill(email)
     await page.getByLabel('Mật khẩu', { exact: true }).fill(password)
     await page.getByRole('button', { name: 'Đăng nhập bằng email' }).click()

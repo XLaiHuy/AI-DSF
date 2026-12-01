@@ -60,11 +60,11 @@ type ImpactResult = Pick<ArticleImpactAnalysis, 'extractedFactsJson' | 'aiAssess
 }
 const impactAssessment = z.object({ text: z.string(), actionItems: z.array(z.string()).max(3).optional(), contextStamp: z.string().optional() })
 const impactFacts = z.array(z.string())
-const safeImpactText = (value: string) => redactArticlePii(value)
+const safeImpactText = (value: string) => redactArticlePii(value, { maskNames: false })
 
 function impactStamp(article: Pick<ImpactArticle, 'title' | 'summaryText'>, profile: ImpactProfile | null, hasBody = false) {
   return createHash('sha256').update(JSON.stringify([
-    'v2',
+    'v3',
     hasBody,
     article.title,
     article.summaryText ?? null,

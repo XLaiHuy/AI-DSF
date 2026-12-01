@@ -62,7 +62,7 @@ export function LifeGoalWorkspace() {
   }
   const result = calculate.data
   const plan = result?.plan
-  return <section className="min-w-0 space-y-4" aria-label="Lập kế hoạch mục tiêu">
+  return <section className="survey-two-column" aria-label="Lập kế hoạch mục tiêu">
     <Card>
       <CardHeader><CardTitle className="font-sans text-base">Lập kế hoạch mục tiêu</CardTitle></CardHeader>
       <CardContent>
@@ -102,8 +102,8 @@ export function LifeGoalWorkspace() {
                 <input name="ltv" inputMode="decimal" defaultValue={defaults.maxLtvPct} maxLength={8} className={portfolioFieldStyle} required />
               </label>
               <p className="text-sm text-muted-foreground self-center">Tính cả những khoản trong Sổ vay còn phải trả khi bắt đầu vay mới.</p>
-              <PortfolioMoneyField key={'income' + profile?.monthlyIncomeVnd} name="income" label="Thu nhập mỗi tháng (VNĐ)" value={profile?.monthlyIncomeVnd ?? ''} />
-              <PortfolioMoneyField key={'expense' + profile?.monthlyExpenseVnd} name="expenses" label="Chi phí sinh hoạt mỗi tháng (VNĐ)" value={profile?.monthlyExpenseVnd ?? ''} />
+              <PortfolioMoneyField key={'income' + profile?.monthlyIncomeVnd} name="income" label="Thu nhập hằng tháng (VNĐ)" value={profile?.monthlyIncomeVnd ?? ''} />
+              <PortfolioMoneyField key={'expense' + profile?.monthlyExpenseVnd} name="expenses" label="Chi phí sinh hoạt hằng tháng (VNĐ)" value={profile?.monthlyExpenseVnd ?? ''} />
               <PortfolioMoneyField name="otherDebt" label="Khoản trả nợ khác mỗi tháng (VNĐ)" />
               {profile && <p className="text-sm text-muted-foreground self-center">Ô để trống dùng số đã lưu trong Hồ sơ cá nhân.</p>}
             </>}
@@ -112,6 +112,7 @@ export function LifeGoalWorkspace() {
         </form>
       </CardContent>
     </Card>
+    <div className="survey-results-column">
     {(error || calculate.isError) && <p role="alert" className="text-sm text-destructive">{error || requestError(calculate.error, 'Chưa tính được kế hoạch.')}</p>}
     {result && plan && <Card className="space-y-4 p-4">
       <h3 className="text-lg font-semibold">{result.title} · {plan.feasible ? 'Đạt điều kiện theo giả định' : 'Cần điều chỉnh kế hoạch'}</h3>
@@ -140,9 +141,13 @@ export function LifeGoalWorkspace() {
         <div><dt>Giá mục tiêu tối đa hôm nay</dt><dd className="font-semibold">{formatVnd(plan.maxSafeTargetVnd)}</dd></div>
       </dl>
       {session?.kind === 'user' ? <Button disabled={save.isPending || save.isSuccess} onClick={() => save.mutate(result)}>Lưu vào Sổ Mục tiêu</Button>
-        : <Link className="text-sm font-medium text-primary underline" href={'/profile?returnTo=' + encodeURIComponent('/survey?mode=goal')}>Đăng nhập để lưu vào Sổ Mục tiêu</Link>}
+        : <Link className="text-sm font-medium text-primary underline" href={'/profile?tab=privacy&returnTo=' + encodeURIComponent('/survey?mode=goal')}>Đăng nhập để lưu vào Sổ Mục tiêu</Link>}
       {save.isSuccess && <p role="status" className="text-sm text-verdict-safe">Đã lưu vào Sổ Mục tiêu.</p>}
       {save.isError && <p role="alert" className="text-sm text-destructive">{requestError(save.error, 'Chưa lưu được mục tiêu.')}</p>}
     </Card>}
+    {!result && !error && !calculate.isError && <Card className="p-4 text-sm text-muted-foreground">
+      {calculate.isPending ? 'Đang tính kế hoạch…' : 'Nhập mục tiêu và mức góp để xem số tiền dự kiến và phần còn thiếu.'}
+    </Card>}
+    </div>
   </section>
 }

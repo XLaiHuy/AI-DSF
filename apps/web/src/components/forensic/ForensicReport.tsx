@@ -35,15 +35,23 @@ function VerdictHero({ audit, inline }: { audit: ForensicAuditResponse; inline: 
 
   const risk = reportRisk(audit)
   const tone = risk.riskTier === 'T0' ? 'SAFE' : risk.riskTier === 'T1' ? 'CAUTION' : 'HIGH_RISK'
-  const Icon = tone === 'SAFE' ? ShieldCheck : AlertTriangle
   const Heading = inline ? 'h2' : 'h1'
+  const score = Math.min(100, Math.max(0, audit.riskScore))
+  const gaugeCircumference = 2 * Math.PI * 38
 
   return (
-    <header className={cn('report-print-card grid min-w-0 gap-4 rounded-xl border p-5 sm:p-7', verdictTone[tone])}>
-      <div className="flex min-w-0 items-start gap-3">
-        <Icon size={28} className="mt-1 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+    <header className={cn('report-print-card grid min-w-0 gap-3 rounded-xl border p-3 sm:p-5', verdictTone[tone])}>
+      <div className="flex min-w-0 items-center gap-3">
+        <div className="forensic-risk-gauge" role="img" aria-label={`Điểm tín hiệu rủi ro ${score} trên 100`}>
+          <svg viewBox="0 0 88 88" aria-hidden="true">
+            <circle cx={44} cy={44} r={38} strokeWidth={6} stroke="currentColor" opacity={.18} fill="none" />
+            <circle cx={44} cy={44} r={38} strokeWidth={6} stroke="currentColor" fill="none" strokeLinecap="round"
+              strokeDasharray={gaugeCircumference} strokeDashoffset={gaugeCircumference * (1 - score / 100)} />
+          </svg>
+          <div aria-hidden="true" className="tabular-nums"><strong>{score}</strong><small>/100</small></div>
+        </div>
         <div className="min-w-0">
-          <Heading ref={heading} data-verdict-heading tabIndex={-1} className="scroll-mt-24 text-balance text-3xl font-bold tracking-tight sm:text-4xl">
+          <Heading ref={heading} data-verdict-heading tabIndex={-1} className="scroll-mt-24 text-balance text-xl font-bold tracking-tight sm:text-2xl">
             {risk.actionLabelVi}
           </Heading>
           <p className="mt-1 text-sm font-medium">{risk.confidenceLabelVi}</p>
@@ -61,8 +69,8 @@ function VerdictHero({ audit, inline }: { audit: ForensicAuditResponse; inline: 
       )}
       {(audit.deterministicOverride || audit.meta.degradedMode) && (
         <div className="flex flex-wrap gap-2 lg:col-start-1">
-          {audit.deterministicOverride && <Badge variant="danger" className="whitespace-normal">Có dấu hiệu nghiêm trọng</Badge>}
-          {audit.meta.degradedMode && <Badge variant="outline" className="whitespace-normal">Kết quả dựa trên dữ liệu đã kiểm tra</Badge>}
+          {audit.deterministicOverride && <Badge variant="danger" className="whitespace-normal border-verdict-danger/50 bg-card/80">Có dấu hiệu nghiêm trọng</Badge>}
+          {audit.meta.degradedMode && <Badge variant="outline" className="whitespace-normal bg-card/85">Kết quả dựa trên dữ liệu đã kiểm tra</Badge>}
         </div>
       )}
     </header>
@@ -332,18 +340,6 @@ export function ForensicReport({ audit, inline = false, animate = false, opening
           </p>
         </section>
         <FersEvidenceLedger audit={audit} />
-        <div className="print-hidden flex flex-wrap gap-2 border-t border-border pt-4">
-          <Button variant="outline" className="min-h-11" onClick={() => window.print()}>
-            <Printer size={17} aria-hidden="true" /> In / Lưu PDF trình báo
-          </Button>
-          <a href={'/api/v1/forensic/audits/' + encodeURIComponent(audit.auditId) + '/export'} download
-            className={cn(buttonVariants({ variant: 'outline' }), 'min-h-11')}>
-            <Download size={17} aria-hidden="true" /> Xuất báo cáo JSON
-          </a>
-          <Link href={surveyHref} className={cn(buttonVariants(), 'min-h-11 whitespace-normal text-center')}>
-            Khảo sát phương án vay <ArrowRight size={17} aria-hidden="true" />
-          </Link>
-        </div>
       </Card>
     ) },
   ].filter(({ active }) => active)
@@ -414,19 +410,46 @@ export function ForensicReport({ audit, inline = false, animate = false, opening
       )}
       {[
         { key: 'opening', body: opening, className: 'print-hidden' },
-        { key: 'verdict', body: <VerdictHero audit={audit} inline={inline} />, className: 'print-keep' },
-        { key: 'incident', body: (riskTier === 'T2' || riskTier === 'T3') && <IncidentActionKit key={audit.auditId} audit={audit} riskTier={riskTier} /> },
-        { key: 'learning', body: audit.meta.learningTrace && <LearningTrace trace={audit.meta.learningTrace} /> },
-        { key: 'feedback', body: <AuditFeedback key={audit.auditId} audit={audit} /> },
-        { key: 'narrative', body: narrative && <Card data-report-narrative className="report-print-card space-y-2 border-primary/15 bg-card p-5 sm:p-6">
-          <h2 className="pe-16 text-lg font-semibold tracking-tight">Nhận định của FinCopilot</h2>
+        { key: 'narrative', body: narrative && <section data-report-narrative className="space-y-2">
+          <h2 className="pe-16 text-sm font-semibold tracking-tight">Nhận định của FinCopilot</h2>
           <p className="grid max-w-[75ch] whitespace-pre-wrap text-sm leading-relaxed [overflow-wrap:anywhere]">
             {animated && <span aria-hidden="true" className="invisible [grid-area:1/1]">{narrative}</span>}
             <span className="min-w-0 [grid-area:1/1]"><StreamingTextReveal animate={animated} text={narrative} onComplete={finishNarrative} /></span>
           </p>
-        </Card> },
-        ...sections.map(({ key, kind, body }) => ({ key, kind, body, section: key, className: key === 'privacy' ? 'print-hidden' : undefined })),
-        { key: 'contract-xray', body: <ContractXRayCard key={audit.auditId} auditId={audit.auditId} />, className: 'print-hidden' },
+        </section> },
+        { key: 'verdict', body: <VerdictHero audit={audit} inline={inline} />, className: 'print-keep' },
+        { key: 'incident', body: (riskTier === 'T2' || riskTier === 'T3') && <IncidentActionKit key={audit.auditId} audit={audit} riskTier={riskTier} /> },
+        { key: 'evidence-summary', body: audit.findings.length > 0 && <section className="forensic-evidence-summary">
+          <h2>Dấu hiệu cần kiểm tra</h2>
+          <ul>{audit.findings.slice(0, 3).map((finding, index) => <li key={finding.ruleCode + index}>
+            <AlertTriangle size={15} aria-hidden="true" />
+            <div><h3>{plainAuditText(finding.title)}</h3><p>{plainAuditText(finding.description)}</p></div>
+          </li>)}</ul>
+        </section> },
+        ...sections.filter(({ key }) => ['actions', 'impact', 'loan'].includes(key))
+          .map(({ key, kind, body }) => ({ key, kind, body, section: key, className: key === 'actions' && inline ? 'print-only' : undefined })),
+        { key: 'scope', body: <details className="forensic-report-scope" data-print-open>
+          <summary>Xem phạm vi xác minh, bằng chứng &amp; X-Ray hợp đồng</summary>
+          <div className="space-y-3">
+            {sections.filter(({ key }) => ['law', 'reason', 'qr', 'privacy'].includes(key)).map(({ key, body }) =>
+              <div key={key} data-report-section={key} className={key === 'privacy' ? 'print-hidden' : undefined}>{body}</div>)}
+            {audit.meta.learningTrace && <LearningTrace trace={audit.meta.learningTrace} />}
+            <div className="print-hidden"><ContractXRayCard key={audit.auditId} auditId={audit.auditId} /></div>
+          </div>
+        </details> },
+        { key: 'report-actions', className: 'print-hidden', body: <div className="flex flex-wrap gap-2">
+          <Button variant="outline" className="min-h-11" onClick={() => window.print()}>
+            <Printer size={17} aria-hidden="true" /> In / Lưu PDF trình báo
+          </Button>
+          <a href={'/api/v1/forensic/audits/' + encodeURIComponent(audit.auditId) + '/export'} download
+            className={cn(buttonVariants({ variant: 'outline' }), 'min-h-11')}>
+            <Download size={17} aria-hidden="true" /> Xuất báo cáo JSON
+          </a>
+          <Link href={surveyHref} className={cn(buttonVariants(), 'min-h-11 whitespace-normal text-center')}>
+            Khảo sát phương án vay <ArrowRight size={17} aria-hidden="true" />
+          </Link>
+        </div> },
+        { key: 'feedback', body: <AuditFeedback key={audit.auditId} audit={audit} /> },
       ].filter(({ body }) => Boolean(body)).map(({ key, body, className, ...attributes }, order) => (
         <RevealBlock key={key} {...attributes} order={order} animate={animated} className={className}>{body}</RevealBlock>
       ))}

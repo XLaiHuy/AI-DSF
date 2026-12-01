@@ -8,7 +8,7 @@ import { Button } from '@/components/ui'
 import { formatInvestmentReturn } from '@/lib/financial-format'
 import { formatVnd } from '@/lib/workspace-data'
 import { ChartCard } from './ChartCard'
-import { chartAxis, chartColors, chartTooltip, compactValue, FinancialChartFrame } from './FinancialChartFrame'
+import { chartAxis, chartColors, chartCrosshair, chartGridDash, chartTooltip, FinancialChartFrame, millionsTick } from './FinancialChartFrame'
 
 type Offer = SurveyInvestResponse['offers'][number]
 type Point = NonNullable<Offer['projection']>[number]
@@ -47,7 +47,7 @@ export function InvestmentGrowthChart({ offers, initial, term }: { offers: reado
     ...Object.fromEntries(visible.flatMap(({ key, values }) => values.has(month) ? [[key, Number(values.get(month))]] : [])),
   }))
 
-  return <ChartCard title="Dự phóng tăng trưởng tài sản" unit="VNĐ" className="min-w-0"
+  return <ChartCard title="Dự phóng tăng trưởng tài sản" unit="triệu ₫" className="min-w-0"
     subtitle="Vùng tô của quỹ mở thể hiện khoảng từ kịch bản thận trọng đến tích cực.">
     <div className="flex flex-wrap gap-2" role="group" aria-label="Kênh trên biểu đồ">
       {series.map(({ key, label, color }) => <Button key={key} size="sm" type="button"
@@ -59,11 +59,11 @@ export function InvestmentGrowthChart({ offers, initial, term }: { offers: reado
     </div>
     {visible.length ? <FinancialChartFrame height={255}>
       <ComposedChart data={points} accessibilityLayer margin={{ top: 8, right: 16, left: 0, bottom: 3 }}>
-        <CartesianGrid vertical={false} stroke={chartColors.grid} />
+        <CartesianGrid vertical={false} stroke={chartColors.grid} strokeDasharray={chartGridDash} />
         <XAxis dataKey="month" type="number" domain={[0, term]} tickFormatter={(month: number) => 'T' + month}
-          tick={chartAxis} tickLine={false} minTickGap={20} />
-        <YAxis tick={chartAxis} tickLine={false} axisLine={false} tickFormatter={compactValue} width={55} />
-        <Tooltip cursor={{ stroke: '#94a3b8', strokeDasharray: '3 3' }} content={({ active, label }) => {
+          tick={chartAxis} tickLine={false} axisLine={false} minTickGap={20} />
+        <YAxis tick={chartAxis} tickLine={false} axisLine={false} tickFormatter={millionsTick} width={46} />
+        <Tooltip cursor={chartCrosshair} content={({ active, label }) => {
           if (!active || label == null) return null
           const rows = visible.flatMap(({ values, label: name, color }) => {
             const value = values.get(Number(label))
@@ -71,8 +71,9 @@ export function InvestmentGrowthChart({ offers, initial, term }: { offers: reado
           }).sort((a, b) => new Decimal(b.value).cmp(a.value))
           return <div className="max-w-48 rounded-md border p-2" style={chartTooltip}>
             <p className="mb-1 font-semibold">Tháng {label}</p>
-            <ul className="space-y-1">{rows.map(({ name, color, value }) => <li key={name} style={{ color }}>
-              {name} · <strong>{formatVnd(value)}</strong>
+            <ul className="space-y-1">{rows.map(({ name, color, value }) => <li key={name} className="flex items-baseline gap-1.5">
+              <span aria-hidden="true" className="size-2 shrink-0 rounded-full" style={{ backgroundColor: color }} />
+              <span>{name} · <strong>{formatVnd(value)}</strong></span>
             </li>)}</ul>
           </div>
         }} />

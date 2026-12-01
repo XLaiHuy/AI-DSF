@@ -7,13 +7,16 @@ import {
   type FinancialProfileDto, type FinancialProfileUpdate, type SessionContext,
 } from '@fincopilot/shared-types'
 import { PrismaService } from '../../common/prisma.service'
+import { PresenceService } from '../../common/presence.service'
 import type { OAuthIdentity } from './oauth.service'
 import { hashPassword, verifyPassword } from './password'
 import { PortfolioService } from './portfolio.service'
 
 const publicUser = { id: true, email: true, fullName: true, authProvider: true, role: true, avatarUpdatedAt: true } satisfies Prisma.UserSelect
+const authUser = { ...publicUser, sessionVersion: true } satisfies Prisma.UserSelect
 type UserDetails = Prisma.UserGetPayload<{ select: typeof publicUser }>
 type SessionUser = Extract<AuthSessionResponse, { kind: 'user' }>['user']
+type SignedInUser = SessionUser & { sessionVersion: number }
 
 const moneyFields = ['monthlyIncomeVnd', 'monthlyExpenseVnd', 'existingDebtPaymentVnd', 'liquidSavingsVnd', 'otherMonthlyDebtVnd'] as const
 
@@ -53,7 +56,11 @@ function prismaError(error: unknown, code: string): boolean {
 
 @Injectable()
 export class ProfileAuthService {
-  constructor(private readonly prisma: PrismaService, @Optional() private readonly portfolio?: PortfolioService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly portfolio?: PortfolioService,
+    @Optional() private readonly presence?: PresenceService,
+  ) {}
 
   private async serializeActiveProfile(profile: FinancialProfile, db: Prisma.TransactionClient = this.prisma) {
     const debt = profile.userId ? await this.portfolio?.trackedDebt(profile.userId, profile, db) : undefined
@@ -116,18 +123,29 @@ export class ProfileAuthService {
     return serializeUser(user)
   }
 
-  async register(input: AuthRegister, guestSessionId?: string): Promise<SessionUser> {
+  async logoutAll(id: string) {
+    try {
+      await this.prisma.user.update({ where: { id }, data: { sessionVersion: { increment: 1 } }, select: { id: true } })
+    } catch (error) {
+      if (prismaError(error, 'P2025')) throw new UnauthorizedException()
+      throw error
+    } finally {
+      this.presence?.invalidateUser(id)
+    }
+  }
+
+  async register(input: AuthRegister, guestSessionId?: string): Promise<SignedInUser> {
     const passwordHash = await hashPassword(input.password)
     return this.authenticate(guestSessionId, (tx) => tx.user.create({
       data: {
         id: randomUUID(), email: input.email, fullName: input.displayName,
         authProvider: 'EMAIL', passwordHash, role: 'USER',
       },
-      select: publicUser,
+      select: authUser,
     }))
   }
 
-  async login(input: AuthLogin, guestSessionId?: string): Promise<SessionUser> {
+  async login(input: AuthLogin, guestSessionId?: string): Promise<SignedInUser> {
     const user = await this.prisma.user.findUnique({
       where: { email: input.email },
       select: { ...publicUser, passwordHash: true },
@@ -137,22 +155,22 @@ export class ProfileAuthService {
       throw new UnauthorizedException({ errorCode: 'ERR_UNAUTHORIZED', message: 'Email hoặc mật khẩu không chính xác.' })
     }
     return this.authenticate(guestSessionId, (tx) => tx.user.findUniqueOrThrow({
-      where: { id: user.id }, select: publicUser,
+      where: { id: user.id }, select: authUser,
     }))
   }
 
-  async oauthLogin(identity: OAuthIdentity, guestSessionId?: string): Promise<SessionUser> {
+  async oauthLogin(identity: OAuthIdentity, guestSessionId?: string): Promise<SignedInUser> {
     return this.authenticate(guestSessionId, async (tx) => {
       const where = { authProvider: identity.provider, providerUserId: identity.subject }
-      const account = await tx.user.findFirst({ where, select: publicUser })
+      const account = await tx.user.findFirst({ where, select: authUser })
       if (account) return account
       // OAuthService only returns email addresses verified by the provider.
-      const existing = await tx.user.findUnique({ where: { email: identity.email }, select: publicUser })
+      const existing = await tx.user.findUnique({ where: { email: identity.email }, select: authUser })
       if (existing?.role === 'ADMIN') throw this.accountConflict()
       if (existing) return existing
       return tx.user.create({
         data: { ...where, id: randomUUID(), email: identity.email, fullName: identity.name, role: 'USER' },
-        select: publicUser,
+        select: authUser,
       })
     })
   }
@@ -166,14 +184,14 @@ export class ProfileAuthService {
 
   private async authenticate(
     guestSessionId: string | undefined,
-    getUser: (tx: Prisma.TransactionClient) => Promise<UserDetails>,
-  ): Promise<SessionUser> {
+    getUser: (tx: Prisma.TransactionClient) => Promise<Prisma.UserGetPayload<{ select: typeof authUser }>>,
+  ): Promise<SignedInUser> {
     for (let attempt = 1; ; attempt++) {
       try {
         return await this.prisma.$transaction(async (tx) => {
           const user = await getUser(tx)
           if (guestSessionId) await this.mergeGuest(tx, user.id, guestSessionId)
-          return serializeUser(user)
+          return { ...serializeUser(user), sessionVersion: user.sessionVersion }
         }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable })
       } catch (error) {
         // Concurrent merges can race on the unique profile owner before either transaction sees it.

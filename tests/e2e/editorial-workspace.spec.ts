@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { expect, test } from '@playwright/test'
+import { liveApiCookie } from './live-api'
 
 test.beforeEach(async ({ page }) => {
   await page.route('**/api/v1/radar/spotlight', route => route.fulfill({ json: {
@@ -39,6 +40,140 @@ for (const width of [1280, 390, 360, 320]) {
   })
 }
 
+test('Obsidian persists on route changes and a reload', async ({ page }, info) => {
+  await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' })
+  await page.setViewportSize({ width: 1280, height: 800 })
+  const clientErrors: string[] = []
+  page.on('pageerror', error => clientErrors.push(error.message))
+  page.on('console', message => { if (message.type() === 'error') clientErrors.push(message.text()) })
+  const expectObsidian = async () => {
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+    await expect(page.locator('html')).toHaveCSS('color-scheme', 'dark')
+    await expect(page.getByRole('heading', { level: 1 }).first()).toBeVisible()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  }
+  await page.goto('/forensic')
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
+  await page.getByRole('button', { name: 'Chuyển sang giao diện tối', exact: true }).click()
+  await expectObsidian()
+  await page.screenshot({ path: info.outputPath('forensic-obsidian-desktop.png') })
+  await page.goto('/radar')
+  await expectObsidian()
+  await page.goto('/radar/22222222-2222-4222-8222-222222222222?kind=alert')
+  await expectObsidian()
+  const alert = page.getByRole('heading', { name: /Mạo danh ngân hàng/, level: 1 })
+  await expect(alert).toHaveCSS('color', 'rgb(243, 242, 238)')
+  await expect(alert).toHaveCSS('font-family', /Newsreader Variable/)
+  await page.screenshot({ path: info.outputPath('radar-alert-obsidian-desktop.png') })
+  const nav = page.getByRole('navigation', { name: 'Điều hướng chính' })
+  await nav.getByRole('link', { name: 'Hồ sơ tài chính', exact: true }).click()
+  await expect(page).toHaveURL(/\/profile$/)
+  await expectObsidian()
+  await page.screenshot({ path: info.outputPath('profile-obsidian-desktop.png') })
+  await nav.getByRole('link', { name: 'Khảo sát & Tính toán', exact: true }).click()
+  await expect(page).toHaveURL(/\/survey$/)
+  await expectObsidian()
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.reload()
+  await expectObsidian()
+  await page.screenshot({ path: info.outputPath('survey-obsidian-mobile.png') })
+  await page.getByRole('button', { name: 'Chuyển sang giao diện sáng', exact: true }).click()
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
+  expect(clientErrors).toEqual([])
+})
+
+test('Unified history opens the audit and keeps both follow-ups in the full composer', async ({ page, context, baseURL }, info) => {
+  test.setTimeout(60_000)
+  await context.addCookies([liveApiCookie(baseURL)])
+  const errors: string[] = []
+  page.on('pageerror', error => errors.push(error.message))
+  page.on('console', message => { if (message.type() === 'error') errors.push(message.text()) })
+  const created = await context.request.post('/api/v1/forensic/audit', {
+    data: { rawText: 'Bên cho vay báo lỗi 102, yêu cầu đóng phí giải ngân 2.500.000đ vào tài khoản cá nhân.' },
+  })
+  expect(created.ok()).toBe(true)
+  const { auditId } = await created.json()
+  const path = '/forensic/' + auditId
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.goto('/forensic')
+  const history = page.getByRole('region', { name: 'Lịch sử trò chuyện' })
+  await expect(page.getByRole('heading', { name: 'Lịch sử giám định' })).toHaveCount(0)
+  await history.locator('a[href="' + path + '"]').click()
+  await expect(page).toHaveURL(new RegExp(path + '$'))
+  await expect(page.getByRole('link', { name: 'Xuất báo cáo JSON' })).toBeVisible()
+  const composer = page.getByRole('textbox', { name: 'Câu hỏi tiếp theo' })
+  await expect(composer).toBeEnabled()
+  await expect(page.getByRole('button', { name: /^Đính kèm ảnh\/PDF/ })).toBeVisible()
+  const checklist = page.getByRole('complementary', { name: 'Hành động an toàn' })
+  await checklist.getByRole('checkbox').first().check()
+  await expect(checklist).toContainText(/1\/\d+ bước/)
+  await checklist.getByRole('button', { name: 'Đặt lại' }).click()
+  await expect(checklist.getByRole('checkbox').first()).not.toBeChecked()
+  await page.screenshot({ path: info.outputPath('unified-audit-light-desktop.png') })
+
+  const previous = 'Mình đã chuyển tiền rồi, giờ nên làm gì?'
+  const second = 'Tôi có nên chuyển thêm khoản phí này không?'
+  const sendFollowUp = async (question: string) => {
+    await composer.fill(question)
+    const requested = page.waitForResponse(response => response.url().endsWith('/audits/' + auditId + '/chat/stream'))
+    await page.getByRole('button', { name: 'Gửi câu hỏi' }).click()
+    expect((await requested).ok()).toBe(true)
+    await expect(composer).toBeEnabled()
+    await expect(page.getByText(question, { exact: true })).toBeVisible()
+  }
+  await sendFollowUp(previous)
+  await page.goto(path)
+  await expect(page.getByText(previous, { exact: true })).toBeVisible()
+  const list = await context.request.get('/api/v1/forensic/threads')
+  expect(list.ok()).toBe(true)
+  const { threads } = await list.json()
+  const linked = threads.filter((thread: { linkedAuditId: string }) => thread.linkedAuditId === auditId)
+  expect(linked).toHaveLength(1)
+  await page.goto('/forensic?threadId=' + linked[0].id)
+  await expect(page.getByText(previous, { exact: true })).toBeVisible()
+  await sendFollowUp(second)
+  await page.reload()
+  await expect(page.getByText(previous, { exact: true })).toBeVisible()
+  await expect(page.getByText(second, { exact: true })).toBeVisible()
+  for (const width of [320, 360, 390]) {
+    await page.setViewportSize({ width, height: 844 })
+    const box = await composer.boundingBox()
+    expect(box && box.y >= 0 && box.y + box.height <= 844).toBe(true)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  }
+  await page.getByRole('button', { name: 'Chuyển sang giao diện tối', exact: true }).click()
+  await page.screenshot({ path: info.outputPath('unified-audit-obsidian-mobile.png') })
+  await page.goto(path)
+  await expect(composer).toBeEnabled()
+  await page.getByLabel('Chọn tệp giám định').setInputFiles('apps/web/public/demo-qr/demo-lai-phang-hopdong.png')
+  await page.getByRole('textbox', { name: 'Nội dung cần giám định' }).fill('Kiểm tra thêm điều khoản lãi phẳng trong hợp đồng đính kèm.')
+  const uploading = page.waitForResponse(response => response.url().endsWith('/forensic/audit/stream'))
+  await page.getByRole('button', { name: 'Gửi giám định' }).click()
+  const upload = await uploading
+  expect(upload.ok()).toBe(true)
+  expect(upload.request().postData()).toContain(linked[0].id)
+  const newReport = page.getByRole('link', { name: 'Xuất báo cáo JSON' })
+  await expect(newReport).toHaveAttribute('href', /^\/api\/v1\/forensic\/audits\/[a-f0-9-]+\/export$/i)
+  await expect(newReport).not.toHaveAttribute('href', '/api/v1/forensic/audits/' + auditId + '/export')
+  const newest = (await newReport.getAttribute('href'))!.match(/\/audits\/(.+)\/export$/)![1]
+  const historyPath = '/forensic/' + newest
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.getByRole('button', { name: 'Cuộc trò chuyện mới' }).click()
+  await expect(page.getByRole('heading', { name: 'Hôm nay, bạn muốn hiểu rõ điều gì?' })).toBeVisible()
+  const row = history.getByRole('listitem').filter({ has: page.locator('a[href="' + historyPath + '"]') })
+  await row.hover()
+  await row.getByRole('button', { name: /^Đổi tên:/ }).click()
+  await history.getByRole('textbox', { name: 'Tên cuộc trò chuyện' }).fill('Giao dịch cần đối chiếu')
+  await history.getByRole('button', { name: 'Lưu tên' }).click()
+  await expect(row.getByRole('link', { name: /^Giao dịch cần đối chiếu/ })).toBeVisible()
+  await row.hover()
+  await row.getByRole('button', { name: /^Xóa:/ }).click()
+  await row.getByRole('button', { name: 'Xác nhận xóa' }).click()
+  await expect(history.locator('a[href="' + historyPath + '"]')).toHaveCount(0)
+  expect((await context.request.get('/api/v1/forensic/audits/' + auditId)).ok()).toBe(true)
+  expect(errors).toEqual([])
+})
+
 for (const width of [320, 360, 1280]) {
   test('Lưu tin, hỏi theo ngữ cảnh và chuyển bài báo sang Giám định ở ' + width, async ({ page }, info) => {
     const id = '11111111-1111-4111-8111-111111111111'
@@ -75,7 +210,7 @@ for (const width of [320, 360, 1280]) {
       await expect(page.getByRole('heading', { name })).toBeVisible()
     }
     await page.getByRole('link', { name: 'Đối chiếu dấu hiệu trong Giám định' }).click()
-    const preview = page.getByRole('complementary', { name: 'Tin Radar dùng để đối chiếu' })
+    const preview = page.getByRole('complementary', { name: 'Tin từ Bảng tin dùng để đối chiếu' })
     await expect(preview.getByText(summaryText, { exact: true })).toBeVisible()
     await expect(preview.getByRole('img', { name: 'Ảnh minh họa cảnh báo' })).toBeVisible()
     await expect(preview.getByRole('link', { name: 'Nguồn kiểm thử' })).toHaveAttribute('href', 'https://example.test/canh-bao')
@@ -104,7 +239,7 @@ for (const width of [320, 360, 1280]) {
   })
 }
 
-test('Spotlight waits for the digest to reveal it and stays absent in other Home tabs', async ({ page }) => {
+test('The unified briefing is available in both news tabs and hidden in other feeds', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'no-preference' })
   let releases!: () => void
   const delay = new Promise<void>(resolve => { releases = resolve })
@@ -116,7 +251,7 @@ test('Spotlight waits for the digest to reveal it and stays absent in other Home
       lead: 'Tin tài chính đáng chú ý trong ngày.', synthesis: [], personalSummary: null, items: [] } })
   })
   const spotlight = page.getByRole('complementary', { name: 'FinCopilot tổng hợp hôm nay' })
-  for (const path of ['/?tab=alerts', '/?feed=saved', '/?feed=history', '/radar']) {
+  for (const path of ['/?tab=alerts', '/?feed=saved', '/?feed=history', '/radar?tab=alerts', '/radar?feed=saved', '/radar?feed=history']) {
     await page.goto(path, { waitUntil: 'networkidle' })
     await expect(spotlight).toHaveCount(0)
   }
@@ -125,14 +260,26 @@ test('Spotlight waits for the digest to reveal it and stays absent in other Home
   const heading = spotlight.getByRole('heading')
   await expect(heading).toBeVisible()
   expect(await heading.evaluate(el => getComputedStyle(el).animationName)).toBe('none')
+  await expect(spotlight).toHaveAttribute('data-busy', 'true')
   releases()
   const lead = spotlight.getByText('Tin tài chính đáng chú ý trong ngày.')
   await expect(lead).toBeVisible()
-  expect(await lead.evaluate(el => getComputedStyle(el).animationName)).toBe('fincopilot-ink')
-  await expect.poll(() => lead.evaluate(el => {
-    const style = getComputedStyle(el)
-    return style.getPropertyValue('-webkit-text-fill-color') === style.color
-  })).toBe(true)
+  await expect(spotlight).toHaveAttribute('data-busy', 'false')
+  expect(await lead.evaluate(el => getComputedStyle(el).animationName)).toBe('none')
+  for (const path of ['/', '/radar']) {
+    await page.goto(path)
+    const tabs = page.getByRole('group', { name: 'Loại nội dung' })
+    for (const name of ['Dành cho bạn', 'Xu hướng']) {
+      const tab = tabs.getByRole('button', { name, exact: true })
+      await tab.click()
+      await expect(tab).toHaveAttribute('aria-pressed', 'true')
+      await expect(spotlight).toHaveCount(1)
+      await expect(spotlight).toBeVisible()
+    }
+  }
+  const beforeRefresh = requests
+  await spotlight.getByRole('button', { name: 'Làm mới tóm tắt' }).click()
+  await expect.poll(() => requests).toBe(beforeRefresh + 1)
 })
 
 test('Spotlight previews both categories and restores API order on expansion', async ({ page }) => {
@@ -234,9 +381,9 @@ for (const requestPath of ['demo-qr/demo-loi-102-vietqr.png', 'api/v1/forensic/a
       await page.getByRole('link', { name: 'Thử mẫu: Bẫy lỗi 102 (VietQR)' }).click()
       await started
       await expect(page).toHaveURL(/\/forensic$/)
-      await page.locator('summary').filter({ hasText: 'Lịch sử trò chuyện' }).click()
+      if ((page.viewportSize()?.width ?? 1280) <= 900) await page.getByRole('button', { name: 'Menu điều hướng' }).click()
       await page.getByRole('button', { name: 'Cuộc trò chuyện mới' }).click()
-      await expect(page.getByRole('heading', { name: 'Trò chuyện với FinCopilot' })).toBeVisible()
+      await expect(page.getByRole('heading', { name: 'Hôm nay, bạn muốn hiểu rõ điều gì?' })).toBeVisible()
       await expect(page.locator('html')).toHaveAttribute('data-home-sample-aborted', requestPath)
       expect(submissions).toBe(requestPath.endsWith('/stream') ? 1 : 0)
     } finally {
@@ -246,7 +393,7 @@ for (const requestPath of ['demo-qr/demo-loi-102-vietqr.png', 'api/v1/forensic/a
 }
 
 test('Ảnh chân dung còn sau đăng nhập lại và có thể xóa', async ({ context, baseURL }) => {
-  await context.addCookies([{ name: 'fincopilot_e2e_mode', value: 'phase-two', url: baseURL! }])
+  await context.addCookies([liveApiCookie(baseURL)])
   const api = context.request
   const credentials = { email: randomUUID() + '@example.test', password: 'avatar-test-password' }
   expect((await api.post('/api/v1/auth/register', { data: credentials })).ok()).toBe(true)
@@ -266,8 +413,33 @@ test('Ảnh chân dung còn sau đăng nhập lại và có thể xóa', async (
   expect((await api.get(avatarUrl)).status()).toBe(404)
 })
 
+test('Profile logout from every device revokes the second browser session', async ({ context, browser, page, baseURL }) => {
+  await context.addCookies([liveApiCookie(baseURL)])
+  const credentials = { email: randomUUID() + '@example.test', password: 'session-revocation-fixture' }
+  expect((await context.request.post('/api/v1/auth/register', { data: credentials })).ok()).toBe(true)
+  const otherDevice = await browser.newContext({ baseURL })
+  try {
+    await otherDevice.addCookies([liveApiCookie(baseURL)])
+    expect((await otherDevice.request.post('/api/v1/auth/login', { data: credentials })).ok()).toBe(true)
+    const session = '/api/v1/auth/session'
+    expect((await (await otherDevice.request.get(session)).json()).kind).toBe('user')
+    await page.goto('/profile')
+    await page.getByRole('button', { name: 'Cài đặt tài khoản' }).click()
+    await expect(page.getByRole('region', { name: 'Quản lý phiên' })).toBeVisible()
+    const logout = page.waitForResponse(response => response.url().endsWith('/api/v1/auth/logout-all') && response.request().method() === 'POST')
+    await page.getByRole('button', { name: 'Đăng xuất khỏi mọi thiết bị' }).click()
+    expect((await logout).status()).toBe(204)
+    await expect(page.getByRole('status').filter({ hasText: 'Đã đăng xuất.' })).toBeVisible()
+    expect((await (await otherDevice.request.get(session)).json()).kind).toBe('guest')
+    expect((await otherDevice.request.post('/api/v1/auth/login', { data: credentials })).ok()).toBe(true)
+    expect((await (await otherDevice.request.get(session)).json()).kind).toBe('user')
+  } finally {
+    await otherDevice.close()
+  }
+})
+
 test('Lời chào và nhu cầu vay dẫn tới hướng dẫn trong hội thoại', async ({ context, page, baseURL }) => {
-  await context.addCookies([{ name: 'fincopilot_e2e_mode', value: 'phase-two', url: baseURL! }])
+  await context.addCookies([liveApiCookie(baseURL)])
   await page.goto('/forensic')
   const composer = page.locator('#forensic-text')
   await composer.fill('bạn là ai')
@@ -301,6 +473,7 @@ test('Vận hành hiển thị bốn lịch và kết quả chạy từng luồn
       return route.fulfill({ json: { ...proposal, status: 'APPROVED', targetProductId, reviewedAt: '2026-11-30T00:00:00Z' } })
     }
     const json = path.endsWith('/schedulers') ? schedulerNames.map((name, i) => ({ name, intervalLabel: i === 0 ? '15 phút' : '24 giờ', scheduled: true, nextAt: '2026-11-28T00:00:00Z' })) :
+      path.endsWith('/presence/summary') ? { activeUsers5m: 3, activeGuests5m: 5, activeTotal5m: 8, windowMinutes: 5, storageMode: 'REDIS_BITMAP' } :
       path.endsWith('/hot-crawl-all') ? names.map((name, i) => ({ name, summary: ['Đã xếp hàng', null, 'Hoàn tất'][i], status: ['QUEUED', 'ERROR', 'SUCCESS'][i] })) :
       path.endsWith('/rnd/agent-summary') ? { availableCases: 57, lastRun: null } :
       path.endsWith('/rnd/summary') ? { total: 0, active: 0, byCategory: {} } :
@@ -315,6 +488,12 @@ test('Vận hành hiển thị bốn lịch và kết quả chạy từng luồn
     return route.fulfill({ json })
   })
   await page.goto('/admin')
+  const presence = page.locator('[aria-labelledby="admin-presence-title"]')
+  await expect(presence.getByTestId('activeUsers5m')).toHaveText('3')
+  await expect(presence.getByTestId('activeGuests5m')).toHaveText('5')
+  await expect(presence.getByTestId('activeTotal5m')).toHaveText('8')
+  await expect(presence.getByText('Redis Bitmap · ~12KB')).toBeVisible()
+  await page.screenshot({ path: info.outputPath('admin-presence.png') })
   await page.getByRole('tab', { name: 'Nguồn dữ liệu & Kho sản phẩm' }).click()
   await expect(page.getByRole('table', { name: 'Lịch tự động' }).getByRole('row')).toHaveCount(5)
   await expect(page.getByRole('rowheader', { name: 'Bảo trì dữ liệu' })).toBeVisible()

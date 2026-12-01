@@ -1,11 +1,14 @@
 import { expect, test } from '@playwright/test'
+import { randomUUID } from 'node:crypto'
+import { resolve } from 'node:path'
 import { ForensicAuditListResponseSchema, ForensicAuditResponseSchema, UserLoanAccountSchema } from '../../packages/shared-types/src'
+import { liveApiCookie } from './live-api'
 
 const userId = '11111111-1111-4111-8111-111111111111'
 const loanId = '22222222-2222-4222-8222-222222222222'
 
 test('the seeded judge can open both audits, read the portfolio and import the annual quote', async ({ page, context, baseURL }) => {
-  await context.addCookies([{ name: 'fincopilot_e2e_mode', value: 'phase-two', url: baseURL! }])
+  await context.addCookies([liveApiCookie(baseURL)])
   const login = await page.request.post('/api/v1/auth/login', { data: {
     email: process.env.DEMO_JUDGE_EMAIL ?? 'demo@fincopilot.vn',
     password: process.env.DEMO_JUDGE_PASSWORD ?? 'Demo@FinCopilot2026!',
@@ -32,6 +35,7 @@ test('the seeded judge can open both audits, read the portfolio and import the a
     if (audit.riskScore === 92) expect(audit.qrPayloads[0]?.qrScheme).toBe('VIETQR_NAPAS')
     else {
       expect(audit.mathBreakdown?.effectiveAprPct).toBe('40.2398')
+      await page.locator('details.forensic-report-scope > summary').click()
       await page.getByText('Soi kỹ điều khoản hợp đồng', { exact: true }).click()
       await expect(page.getByText('Câu hỏi cần làm rõ trước khi ký')).toBeVisible()
       await page.getByRole('link', { name: 'So sánh hợp đồng này với ngân hàng' }).click()
@@ -99,8 +103,10 @@ test('shows the loan portfolio and personal summary at 320px, 360px and 1280px',
     await expect(income).toHaveAttribute('aria-selected', 'true')
     const finance = page.getByRole('tabpanel', { name: 'Tài chính của tôi' })
     await expect(finance).toHaveAttribute('id', (await income.getAttribute('aria-controls'))!)
-    await expect(page.getByLabel('Thu nhập thực nhận mỗi tháng (VNĐ)')).toBeVisible()
-    await expect(page.getByLabel('Chi tiêu cố định mỗi tháng (VNĐ)')).toBeVisible()
+    await expect(page.locator('#profile-number-editor')).toBeHidden()
+    await page.getByRole('button', { name: 'Chỉnh sửa thông số' }).click()
+    await expect(page.getByLabel('Thu nhập hằng tháng (thực nhận) (VNĐ)', { exact: true })).toBeVisible()
+    await expect(page.getByLabel('Chi phí sinh hoạt hằng tháng (VNĐ)', { exact: true })).toBeVisible()
     await expect(page.getByLabel('Trả nợ hằng tháng (VNĐ)')).toBeVisible()
     await expect(page.getByLabel('Khoản tiết kiệm / dự phòng hiện có (VNĐ)')).toBeVisible()
     await income.focus()
@@ -108,13 +114,9 @@ test('shows the loan portfolio and personal summary at 320px, 360px and 1280px',
     await expect(page.getByRole('tab', { name: 'Trí nhớ & Riêng tư' })).toBeFocused()
     await page.keyboard.press('ArrowLeft')
     await expect(income).toBeFocused()
-    const activity = page.getByRole('tab', { name: 'Lịch sử giám định' })
-    await activity.focus()
-    await page.keyboard.press('End')
-    const survey = page.getByRole('tab', { name: 'Lịch sử khảo sát' })
-    await expect(survey).toBeFocused()
-    const surveyPanel = page.getByRole('tabpanel', { name: 'Lịch sử khảo sát' })
-    await expect(surveyPanel).toHaveAttribute('id', (await survey.getAttribute('aria-controls'))!)
+    await expect(page.getByRole('complementary', { name: 'Hoạt động gần đây' })).toBeVisible()
+    await expect(finance.getByRole('heading', { name: 'Dự phóng Dư nợ & Tích lũy 12 tháng tới' })).toBeVisible()
+    await expect(finance.getByText(/Nhập thu nhập, chi phí và thêm một khoản vay/)).toBeVisible()
     await expect(page.getByRole('heading', { name: 'Vay mua nhà', exact: true })).toBeVisible()
     await expect(page.getByLabel('Tên khoản vay / ngân hàng')).toBeVisible()
     await expect(page.getByLabel('Phí trả trước tối thiểu (VNĐ)')).toBeHidden()
@@ -132,4 +134,57 @@ test('shows the loan portfolio and personal summary at 320px, 360px and 1280px',
     await page.goto(target)
     await expect(page.getByRole('complementary', { name: 'FinCopilot tổng hợp hôm nay' })).toHaveCount(0)
   }
+})
+
+test('Projects saved loans and goals and reads the projection with arrow keys', async ({ page, context, baseURL }, info) => {
+  await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' })
+  await context.addCookies([liveApiCookie(baseURL)])
+  const api = context.request
+  expect((await api.post('/api/v1/auth/register', {
+    data: { email: randomUUID() + '@example.test', password: 'profile-projection-fixture' },
+  })).ok()).toBe(true)
+  expect((await api.put('/api/v1/profile', {
+    data: { monthlyIncomeVnd: '18000000', monthlyExpenseVnd: '8000000', existingDebtPaymentVnd: '2000000', liquidSavingsVnd: '12000000' },
+  })).ok()).toBe(true)
+  expect((await api.post('/api/v1/profile/loans', {
+    data: { label: 'Khoản vay kiểm thử', loanCategory: 'UNSECURED_LOAN', remainingPrincipalVnd: '12000000',
+      remainingTermMonths: 12, annualRatePct: '12', rateType: 'FIXED', calcMethod: 'DECLINING_PRINCIPAL', interestBasis: 'MONTHLY_12' },
+  })).ok()).toBe(true)
+  expect((await api.post('/api/v1/profile/goals', {
+    data: { title: 'Quỹ dự phòng', goalType: 'EMERGENCY', targetAmountVnd: '6000000', currentSavedVnd: '3000000',
+      monthlyContributionVnd: '250000', targetMonths: 12, expectedReturnPct: '0' },
+  })).ok()).toBe(true)
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.goto('/profile')
+  const plot = page.getByRole('group', { name: 'Dự phóng Dư nợ & Tích lũy 12 tháng tới' })
+  await expect(plot).toBeVisible()
+  await plot.hover({ position: { x: 40, y: 60 } })
+  await expect(plot.locator('.financial-svg-tooltip').getByText('Hiện tại', { exact: true })).toBeVisible()
+  await plot.press('Home')
+  await expect(plot.getByText(/Dư nợ 12\.000\.000/)).toBeVisible()
+  await expect(plot.getByText(/Tích lũy 3\.000\.000/)).toBeVisible()
+  await plot.press('ArrowRight')
+  await expect(plot.getByText(/Dư nợ 11\.000\.000/)).toBeVisible()
+  await expect(plot.getByText(/Tích lũy 3\.250\.000/)).toBeVisible()
+  await plot.press('End')
+  await expect(plot.getByText(/Tích lũy 6\.000\.000/)).toBeVisible()
+  const horizons = page.getByRole('group', { name: 'Kỳ dự phóng' })
+  await expect(horizons.getByRole('button', { name: '1N' })).toHaveAttribute('aria-pressed', 'true')
+  await horizons.getByRole('button', { name: '6T' }).click()
+  const sixMonth = page.getByRole('group', { name: 'Dự phóng Dư nợ & Tích lũy 6 tháng tới' })
+  await sixMonth.press('End')
+  await expect(sixMonth.getByText(/Dư nợ 6\.000\.000/)).toBeVisible()
+  await expect(sixMonth.getByText(/Tích lũy 4\.500\.000/)).toBeVisible()
+  await horizons.getByRole('button', { name: '2N' }).click()
+  const twoYear = page.getByRole('group', { name: 'Dự phóng Dư nợ & Tích lũy 24 tháng tới' })
+  await twoYear.press('End')
+  await expect(twoYear.getByText('Tháng 24')).toBeVisible()
+  await expect(twoYear.getByText(/Tích lũy 6\.000\.000/)).toBeVisible()
+  await horizons.getByRole('button', { name: '1N' }).click()
+  await page.locator('.desk-workspace-content').evaluate(element => { element.scrollTop = 0 })
+  await page.screenshot({ path: resolve('test-results/v6-fix-verify/profile-populated-light.png') })
+  await page.getByRole('button', { name: 'Chuyển sang giao diện tối', exact: true }).click()
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+  await page.screenshot({ path: info.outputPath('profile-projection-obsidian.png') })
+  await page.screenshot({ path: resolve('test-results/v6-fix-verify/profile-populated-dark.png') })
 })

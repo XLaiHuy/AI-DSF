@@ -1,9 +1,10 @@
 import { readFile } from 'node:fs/promises'
 import { expect, test } from '@playwright/test'
+import { liveApiCookie } from './live-api'
 
 for (const width of [1280, 390, 320]) {
   test('Báo cáo FERS và tải hồ sơ ở ' + width + 'px', async ({ page, context, baseURL }, info) => {
-    await context.addCookies([{ name: 'fincopilot_e2e_mode', value: 'phase-two', url: baseURL! }])
+    await context.addCookies([liveApiCookie(baseURL)])
     await page.setViewportSize({ width, height: width === 1280 ? 800 : 844 })
     const errors: string[] = []
     page.on('pageerror', error => errors.push(error.message))
@@ -22,6 +23,7 @@ for (const width of [1280, 390, 320]) {
     const help = page.locator('summary[aria-label="Cách FinCopilot đánh giá"]')
     await help.click()
     await expect(help.locator('..').getByRole('listitem')).toHaveCount(4)
+    await page.locator('details.forensic-report-scope > summary').click()
     const ledger = page.getByText('Sổ bằng chứng & Chuẩn đối chiếu', { exact: true })
     await ledger.click()
     await expect(page.getByRole('table', { name: 'Dữ kiện dẫn đến đánh giá' })).toBeVisible()

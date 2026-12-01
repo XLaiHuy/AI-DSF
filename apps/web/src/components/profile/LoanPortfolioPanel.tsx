@@ -1,12 +1,12 @@
 'use client'
 
 import { ContractXRayResponseSchema, ManualFromAuditResponseSchema, UserLoanAccountInputSchema, UserLoanAccountSchema,
-  UserLoanAccountsSchema, type ManualFromAuditResponse, type UserLoanAccount, type UserLoanAccountInput } from '@fincopilot/shared-types'
+  type ManualFromAuditResponse, type UserLoanAccount, type UserLoanAccountInput } from '@fincopilot/shared-types'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import { Button, Card } from '@/components/ui'
 import { apiClient } from '@/lib/api-client'
-import { formatVnd, profileQuery, requestError } from '@/lib/workspace-data'
+import { formatVnd, profileLoansQuery, profileQuery, requestError } from '@/lib/workspace-data'
 import { DebtPayoffOptimizerCard, PortfolioStressCard } from './PortfolioCalculators'
 import { formMoney, formMonths, formText, portfolioFieldStyle, portfolioLabelStyle, PortfolioItemActions, PortfolioMoneyField } from './PortfolioFields'
 
@@ -152,8 +152,9 @@ export function LoanPortfolioPanel({ userId, auditId }: { userId: string; auditI
       ])
       return { manual, tiers: report.terms.earlySettlementFeeTiers?.value }
     }, retry: false })
-  const queryKey = ['portfolio', userId, 'loans']
-  const query = useQuery({ queryKey, queryFn: () => apiClient.get('/profile/loans', { schema: UserLoanAccountsSchema }) })
+  const options = profileLoansQuery(userId)
+  const queryKey = options.queryKey
+  const query = useQuery(options)
   const refresh = () => {
     void cache.invalidateQueries({ queryKey, exact: true })
     void cache.invalidateQueries({ queryKey: ['portfolio', userId, 'alerts'] })

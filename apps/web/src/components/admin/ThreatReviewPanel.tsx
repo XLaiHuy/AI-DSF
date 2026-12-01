@@ -17,6 +17,11 @@ import { adminClient, adminField, type AdminCredentials } from './admin-client'
 const originLabel = { RADAR_AUTO: 'Radar', ADMIN_INGEST: 'Vận hành', FORENSIC_COMMUNITY: 'Cộng đồng' }
 const mutationsError = 'Không thể lưu thay đổi. Kiểm tra quyền quản trị và thử lại.'
 type Client = ReturnType<typeof adminClient>
+const presenceSummary = z.object({
+  activeUsers5m: z.number().int().nonnegative(), activeGuests5m: z.number().int().nonnegative(),
+  activeTotal5m: z.number().int().nonnegative(), windowMinutes: z.literal(5),
+  storageMode: z.enum(['REDIS_BITMAP', 'MEMORY_FALLBACK']),
+})
 
 export function ThreatReviewPanel({ credentials }: { credentials: AdminCredentials }) {
   const client = adminClient(credentials)
@@ -31,8 +36,23 @@ export function ThreatReviewPanel({ credentials }: { credentials: AdminCredentia
   const list = useQuery({ queryKey: [...stem, 'alerts'], queryFn: () => client.get('/alerts', z.array(ThreatAlertReviewSchema)), retry: false, gcTime: 0 })
   const schedule = useQuery({ queryKey: [...stem, 'crawl-status'], queryFn: () => client.get('/crawl-status',
     z.object({ scheduled: z.boolean(), nextAt: z.string().nullable() })), retry: false, gcTime: 0 })
+  const presence = useQuery({ queryKey: [...stem, 'presence'], queryFn: () => client.get('/presence/summary', presenceSummary),
+    refetchInterval: 30_000, retry: false, gcTime: 0 })
   const crawl = useMutation({ mutationFn: () => client.post('/crawl-now', {}, ThreatCrawlStatsSchema), onSettled: refresh })
   return <div className="space-y-5">
+    <Card className="space-y-2 p-4" aria-labelledby="admin-presence-title">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 id="admin-presence-title" className="font-semibold">Người dùng đang trực tuyến (5 phút qua)</h2>
+        {presence.data && <Badge variant="outline">{presence.data.storageMode === 'REDIS_BITMAP' ? 'Redis Bitmap · ~12KB' : 'Bộ nhớ tạm của API'}</Badge>}
+      </div>
+      {presence.data ? <dl className="profile-kpis">
+        {([['Tài khoản', 'activeUsers5m'], ['Khách', 'activeGuests5m'], ['Tổng cộng', 'activeTotal5m']] as const).map(([label, key]) =>
+          <div key={key}><dt>{label}</dt><dd className="tabular-nums" data-testid={key}>{presence.data[key]}</dd></div>)}
+      </dl> : <p role="status" className="text-sm text-muted-foreground">
+        {presence.isPending ? 'Đang đếm phiên gần đây…' : 'Chưa lấy được số phiên trực tuyến.'}
+      </p>}
+      {presence.isError && <Button type="button" variant="outline" size="sm" onClick={() => void presence.refetch()}>Tải lại số phiên trực tuyến</Button>}
+    </Card>
     <ContinualLearning credentials={credentials} client={client} refresh={refresh} />
     <AgentEvaluation client={client} revision={credentials.revision} />
     <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card p-4">

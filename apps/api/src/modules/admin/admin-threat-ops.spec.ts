@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Queue } from 'bullmq'
 import { homeMarketCacheKey, radarHighlightsCacheKey, radarSpotlightCacheKey } from '../../common/public-cache-keys'
 import type { PrismaService } from '../../common/prisma.service'
+import type { PresenceService } from '../../common/presence.service'
 import type { AiGatewayService } from '../ai-gateway/ai-gateway.service'
 import type { ThreatMemoryService } from '../forensic/threat-memory.service'
 import { AdminController } from './admin.controller'
@@ -203,7 +204,7 @@ describe('admin threat operations', () => {
     const scheduler = async () => ({ next: 1000 })
     const admin = new AdminController({ scheduler, fetch: vi.fn().mockResolvedValue({ jobId: 'manual' }), syncProducts: vi.fn().mockResolvedValue({ productsUpserted: 1, sourcesReachable: 1, sourcesChecked: 1 }) } as unknown as AdminService,
       { scheduler, hotCrawlNow: vi.fn().mockRejectedValue(new Error('offline')) } as unknown as ThreatIntakeService,
-      {} as ThreatReviewService, { scheduler } as unknown as ProductScheduler, { scheduler } as unknown as MaintenanceScheduler)
+      {} as ThreatReviewService, { scheduler } as unknown as ProductScheduler, { scheduler } as unknown as MaintenanceScheduler, {} as PresenceService)
     expect(await admin.schedulers()).toEqual(['15 phút', '24 giờ', '24 giờ', '24 giờ'].map(intervalLabel =>
       expect.objectContaining({ scheduled: true, intervalLabel, nextAt: new Date(1000).toISOString() })))
     expect((await admin.hotCrawlAll()).map(row => row.status)).toEqual(['QUEUED', 'ERROR', 'SUCCESS'])
@@ -215,7 +216,7 @@ describe('admin threat operations', () => {
       id: 'alias', feedbackType: 'TEENCODE_ALIAS', highlightedSpan: 'dvc', adminNote: 'dịch vụ công',
     }] } } as unknown as PrismaService
     const controller = new AdminController({} as AdminService, {} as ThreatIntakeService, new ThreatReviewService(prisma, memory),
-      {} as ProductScheduler, {} as MaintenanceScheduler)
+      {} as ProductScheduler, {} as MaintenanceScheduler, {} as PresenceService)
     expect(await controller.runEval()).toMatchObject({
       cleanPassed: 12, cleanTotal: 12, feedbackPassed: 1, feedbackTotal: 1,
       cases: expect.arrayContaining([{ id: 'alias', kind: 'TEENCODE_ALIAS', expected: 'dich vu cong',
@@ -226,7 +227,7 @@ describe('admin threat operations', () => {
   it('runs the separate agent suite offline and exposes the latest result', async () => {
     const { memory } = mockMemory()
     const controller = new AdminController({} as AdminService, {} as ThreatIntakeService,
-      new ThreatReviewService({} as PrismaService, memory), {} as ProductScheduler, {} as MaintenanceScheduler)
+      new ThreatReviewService({} as PrismaService, memory), {} as ProductScheduler, {} as MaintenanceScheduler, {} as PresenceService)
     expect(controller.agentSummary()).toEqual({ availableCases: 57, lastRun: null })
     const result = await controller.runAgentEval()
     expect(result).toMatchObject({ total: 57, passed: 57 })

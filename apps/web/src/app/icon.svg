@@ -1,9 +1,13 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
-  <rect width="32" height="32" rx="7" fill="#185c48"/>
-  <g fill="none" stroke="#fff" stroke-width="1.5">
-    <rect x="9" y="9" width="5" height="5" rx="1"/>
-    <rect x="18" y="9" width="5" height="5" rx="1"/>
-    <rect x="9" y="18" width="5" height="5" rx="1"/>
-    <rect x="18" y="18" width="5" height="5" rx="1"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="terracotta" x1="0" x2="1" y1="0" y2="1">
+      <stop stop-color="#b8513c"/>
+      <stop offset="1" stop-color="#ac4837"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="14" fill="url(#terracotta)"/>
+  <g transform="translate(8 8) scale(.75)" fill="none" stroke="#fff" stroke-width="3.25" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M17 7h30l10 10v27L45 57H19L7 44V17Z"/>
+    <path d="M15 25h9m-4.5 0v17 M27 19v19m0-8h10m0-11v19 M40 25h9m-4.5 0v17 M32 39v6"/>
   </g>
 </svg>

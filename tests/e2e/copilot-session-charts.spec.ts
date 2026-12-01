@@ -1,5 +1,6 @@
 import { resolve } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
+import { liveApiCookie } from './live-api'
 import { qrFile } from './test-qr'
 
 const screenshotDir = resolve('test-results/copilot-upgrade-verified')
@@ -39,9 +40,8 @@ async function ask(page: Page, question: string) {
 }
 
 test.beforeEach(async ({ page, baseURL }) => {
-  if (!baseURL) throw new Error('The Copilot tests need the Playwright base URL.')
-  await page.context().addCookies([{ name: 'fincopilot_e2e_mode', value: 'phase-two', url: baseURL }])
-  // Establish a signed guest per test before audits share the proxy IP.
+  await page.context().addCookies([liveApiCookie(baseURL)])
+  // Establish a signed guest before audit requests.
   expect((await page.request.post('/api/v1/auth/session/guest')).ok()).toBe(true)
   await page.emulateMedia({ reducedMotion: 'reduce' })
 })
@@ -117,7 +117,7 @@ test('giữ báo cáo, kết quả bốn tab và bản nháp khi chuyển phân 
   await nav(page, 'Bảng tin & Thị trường')
   const search = page.getByRole('searchbox', { name: 'Tìm tin theo tiêu đề' })
   await search.fill('lãi suất')
-  await nav(page, 'Giám định lừa đảo & QR')
+  await nav(page, 'Trợ lý & Giám định')
   await expect(report).toHaveAttribute('href', reportHref ?? '')
   await expect(page.getByText(question, { exact: true })).toBeVisible()
   await expect(followUp).toHaveValue('Bản nháp hỏi về khoản phí')
@@ -143,7 +143,7 @@ test('giữ báo cáo, kết quả bốn tab và bản nháp khi chuyển phân 
   await expect(page.getByLabel('Số tiền cần vay (VNĐ)')).toHaveValue('60 000 000')
   await expect(loanResult).toBeVisible()
 
-  await nav(page, 'Giám định lừa đảo & QR')
+  await nav(page, 'Trợ lý & Giám định')
   await page.reload()
   await expect(report).toHaveAttribute('href', reportHref ?? '')
   await expect(page.getByText(question, { exact: true })).toBeVisible()
@@ -184,7 +184,7 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 320, height: 844 
       await page.goto('/survey?mode=manual')
       await expect(page.getByLabel('Gói A · Lãi suất năm (%)')).toHaveValue('14.5')
       await calculate(page)
-      const plot = page.getByRole('heading', { name: 'Lãi suất nhập và APR thực tế' }).locator('xpath=ancestor::section')
+      const plot = page.getByRole('heading', { name: 'Lãi suất nhập và chi phí thực tế (EAR)' }).locator('xpath=ancestor::section')
       await expect(plot.getByText(/Các gói này tính theo dư nợ giảm dần/)).toBeVisible()
       await expect(plot.getByText(/EAR hiệu dụng/).first()).toBeVisible()
       await expect(plot).not.toContainText('Gói A · Gói A')
@@ -216,7 +216,7 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 320, height: 844 
       await loanLink.click()
       await expect(page.getByLabel('Số tiền cần vay (VNĐ)')).toHaveValue(principal.replace(/\B(?=(\d{3})+(?!\d))/g, ' '))
       await expect(page.getByLabel('Kỳ hạn (tháng)')).toHaveValue('36')
-      await nav(page, 'Giám định lừa đảo & QR')
+      await nav(page, 'Trợ lý & Giám định')
 
       await ask(page, goalPrompt)
       const goal = page.getByRole('article', { name: 'Câu trả lời của FinCopilot' }).last()
@@ -314,14 +314,22 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 320, height: 844 
       await expect(skip).toBeVisible({ timeout: 30_000 })
       const visualBlocks = page.locator('.forensic-report .scr-report-block')
       // Bottom cards join the same animation wave as the verdict, while the narrative is still revealing.
-      await expect(page.locator('[data-report-section="privacy"].scr-report-block')).toBeAttached()
-      await expect(page.locator('[data-report-narrative] [data-scr-streaming]')).toBeAttached()
-      const timing = await visualBlocks.evaluateAll(blocks => blocks.map(block => [
-        getComputedStyle(block).animationName, getComputedStyle(block).animationDuration, getComputedStyle(block).animationDelay,
-      ]))
+      const state = await skip.evaluate(button => {
+        const report = button.closest('.forensic-report')!
+        const timing = [...report.querySelectorAll('.scr-report-block')].map(block => {
+          const animation = getComputedStyle(block)
+          return [animation.animationName, animation.animationDuration, animation.animationDelay]
+        })
+        const animatingScope = report.querySelector('.forensic-report-scope')?.parentElement?.classList.contains('scr-report-block')
+        const streaming = Boolean(report.querySelector('[data-report-narrative] [data-scr-streaming]'))
+        button.click()
+        return { timing, animatingScope, streaming }
+      })
+      expect(state.animatingScope).toBe(true)
+      expect(state.streaming).toBe(true)
+      const { timing } = state
       expect(timing.length).toBeGreaterThanOrEqual(6)
       expect(timing).toEqual(timing.map((_, i) => ['forensic-report-enter', '0.2s', (i * 45 / 1000).toString() + 's']))
-      await skip.click()
       await expect(visualBlocks).toHaveCount(0)
 
       const followUp = page.getByRole('textbox', { name: 'Câu hỏi tiếp theo' })
@@ -353,7 +361,7 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 320, height: 844 
       await expect.poll(() => transcript.evaluate(element => element.scrollTop)).toBe(probe)
       await nav(page, 'Khảo sát & Tính toán')
       await nav(page, 'Bảng tin & Thị trường')
-      await nav(page, 'Giám định lừa đảo & QR')
+      await nav(page, 'Trợ lý & Giám định')
       await expect(verdict).toHaveText(originalVerdict ?? '')
       await expect(page.locator('[data-report-section="privacy"]')).toBeAttached()
       await expect(loan.getByRole('heading', { name: 'Kế hoạch vay · Vay tín chấp' })).toBeAttached()
@@ -383,7 +391,7 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 320, height: 844 
       })
       expect(fullNarrative).toMatch(/\S/u)
       await expect(page).toHaveURL(url => url.pathname === '/survey')
-      await nav(page, 'Giám định lừa đảo & QR')
+      await nav(page, 'Trợ lý & Giám định')
       await expect(page.locator('[data-verdict-heading]')).toBeVisible()
       await expect(page.locator('[data-report-narrative] p')).toHaveText(fullNarrative ?? '')
       await expect(page.locator('[data-report-section="privacy"]')).toBeAttached()
@@ -409,6 +417,7 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 320, height: 844 
 
     test('Copilot đối chiếu hồ sơ, khoản vay và tin Radar', async ({ page }) => {
       await page.goto('/forensic')
+      await page.getByText('Tình huống mẫu và câu hỏi khác', { exact: true }).click()
       await page.getByRole('button', { name: loanPrompt, exact: true }).click()
       const loan = page.getByRole('article', { name: 'Câu trả lời của FinCopilot' })
       const trace = loan.locator('summary', { hasText: /Đã đối chiếu 2 công cụ xác thực/ })
@@ -433,16 +442,16 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 320, height: 844 
       await expect(page.getByLabel('Kỳ hạn (tháng)')).toHaveValue('36')
       await expect(page.getByRole('heading', { name: 'Phương án từ danh mục' })
         .or(page.getByText(/Danh mục hiện chưa có sản phẩm|Chưa có gói phù hợp/))).toBeVisible()
-      await nav(page, 'Giám định lừa đảo & QR')
+      await nav(page, 'Trợ lý & Giám định')
       await expect(loan.getByRole('heading', { name: /Kế hoạch vay/ })).toBeVisible()
       await ask(page, radarPrompt)
       const radar = page.getByRole('article', { name: 'Câu trả lời của FinCopilot' }).last()
-      await expect(radar.getByRole('heading', { name: 'Bản tin Radar' })).toBeVisible({ timeout: 25_000 })
+      await expect(radar.getByRole('heading', { name: 'Bảng tin & Thị trường' })).toBeVisible({ timeout: 25_000 })
       await radar.locator('summary').click()
       await expect(radar.getByText('Radar cảnh báo đã xác minh', { exact: true })).toBeVisible()
-      await expect(radar.getByRole('link', { name: 'Mở Radar cảnh báo' })).toHaveAttribute('href', '/radar?tab=alerts')
+      await expect(radar.getByRole('link', { name: 'Mở Bảng tin & Thị trường' })).toHaveAttribute('href', '/radar?tab=alerts')
       if (viewport.width === 1280) await radar.screenshot({ path: resolve(screenshotDir, 'copilot-radar-brief-1280.png') })
-      await radar.getByRole('link', { name: 'Mở Radar cảnh báo' }).click()
+      await radar.getByRole('link', { name: 'Mở Bảng tin & Thị trường' }).click()
       await expect(page.getByRole('heading', { name: 'Cảnh báo lừa đảo', exact: true })).toBeVisible()
     })
   })

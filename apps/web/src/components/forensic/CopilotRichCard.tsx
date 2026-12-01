@@ -171,7 +171,7 @@ function CardBody({ card, surveyActionLabel }: { card: CardData; surveyActionLab
       </>
     case 'RADAR_BRIEF':
       return <>
-        <h3 className="font-semibold">Bản tin Radar</h3>
+        <h3 className="font-semibold">Bảng tin &amp; Thị trường</h3>
         <p className="text-xs text-muted-foreground">{card.windowLabel} · {card.totalVerified} cảnh báo đã xác minh</p>
         {!!card.alerts.length && <ul className="divide-y divide-border text-xs [overflow-wrap:anywhere]">
           {card.alerts.map(alert => <li key={alert.id} className="space-y-1 py-2">
@@ -189,7 +189,7 @@ function CardBody({ card, surveyActionLabel }: { card: CardData; surveyActionLab
             </li>)}
           </ul>
         </div>}
-        <CardAction href={card.openRadarHref}>Mở Radar cảnh báo</CardAction>
+        <CardAction href={card.openRadarHref}>Mở Bảng tin &amp; Thị trường</CardAction>
       </>
     case 'SAFE_LOAN_LIMIT':
       return <>

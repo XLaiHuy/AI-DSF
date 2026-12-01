@@ -2,17 +2,19 @@
 
 import { handoffRoutes, ROUTES } from '@fincopilot/shared-types'
 import { useQuery } from '@tanstack/react-query'
-import { ArrowRight, CircleUserRound, ScanLine, ShieldAlert } from 'lucide-react'
+import { Activity, ArrowRight, CircleUserRound, MessageSquare, ScanLine, ShieldAlert, ShieldCheck, TrendingUp } from 'lucide-react'
 import Image from 'next/image'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { Button, buttonVariants, Card, Input, Label } from '@/components/ui'
-import { auditHref, auditListQuery, dailyBriefQuery, formatVietnamTime, formatVnd, marketOverviewQuery,
+import { auditHref, dailyBriefQuery, formatVietnamTime, formatVnd, marketOverviewQuery,
   profileQuery, sessionQuery, surveyHistoryQuery, surveySessionHref, surveySessionLabel } from '@/lib/workspace-data'
 import { cn } from '@/lib/utils'
 import { MoneyInput, stripSpacedAmount } from '@/components/ui/money-input'
 import { verdictLabels } from '@/components/forensic/verdict'
+import { threadListQuery } from '@/components/forensic/CopilotDrawer'
+import { useWorkspaceSession } from '@/components/layout/WorkspaceSessionContext'
 import { CategoryArtwork } from '@/components/radar/CategoryArtwork'
 
 export function ProfileStatus() {
@@ -139,7 +141,7 @@ function MorningBrief() {
     {items.length > 0 && <Card className="gap-3 p-4 sm:px-6">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-base font-semibold">Tóm tắt ngày {daily.data?.dateLabel ? `· ${daily.data.dateLabel}` : ''}</h2>
-        <Link className="py-1 text-sm font-medium text-primary hover:underline" href={ROUTES.radar}>Xem đầy đủ trên Radar</Link>
+        <Link className="py-1 text-sm font-medium text-primary hover:underline" href={ROUTES.radar}>Xem đầy đủ trên Bảng tin &amp; Thị trường</Link>
       </div>
       <ul className="space-y-2 text-sm">
         {items.slice(0, 4).map((item) => {
@@ -170,8 +172,8 @@ function MorningBrief() {
     </section>}
     {market.data && market.data.articles.length > 0 && <section aria-labelledby="recent-radar-title" className="space-y-2">
       <div className="flex items-center justify-between gap-3">
-        <h2 id="recent-radar-title" className="text-base font-semibold">Tin Radar gần đây</h2>
-        <Link className="py-2 text-sm font-medium text-primary hover:underline" href={ROUTES.radar}>Xem Radar</Link>
+        <h2 id="recent-radar-title" className="text-base font-semibold">Tin thị trường gần đây</h2>
+        <Link className="py-2 text-sm font-medium text-primary hover:underline" href={ROUTES.radar}>Xem Bảng tin</Link>
       </div>
       <ul className="grid grid-cols-2 gap-2 lg:grid-cols-4">
         {market.data.articles.map((article) => (
@@ -187,19 +189,54 @@ function MorningBrief() {
   </div>
 }
 
-export function RecentActivity() {
-  const audits = useQuery(auditListQuery)
+export function RecentActivity({ inProfile = false, onManagePrivacy }: { inProfile?: boolean; onManagePrivacy?: () => void }) {
+  const { viewerKey } = useWorkspaceSession()
+  const threads = useQuery({ ...threadListQuery(viewerKey), enabled: Boolean(viewerKey) })
   const survey = useQuery(surveyHistoryQuery)
   const entries = [
-    ...(audits.data?.audits ?? []).map((audit) => ({ id: audit.auditId, kind: 'Giám định', date: audit.createdAt, href: auditHref(audit.auditId),
-      title: audit.claimedEntityName || 'Giám định tài chính', summary: verdictLabels[audit.verdictLevel] })),
+    ...(threads.data?.threads ?? []).map(thread => ({ id: thread.id, kind: thread.linkedAuditId ? 'Giám định' : 'Trò chuyện',
+      date: thread.lastMessageAt, href: thread.linkedAuditId ? auditHref(thread.linkedAuditId) : ROUTES.forensic + '?threadId=' + thread.id,
+      title: thread.title, summary: thread.verdictLevel ? verdictLabels[thread.verdictLevel] : '' })),
     ...(survey.data?.sessions ?? []).map((item) => ({ id: item.id, kind: 'Khảo sát', date: item.createdAt, href: surveySessionHref(item.sessionMode, item.id),
       title: surveySessionLabel(item.sessionMode), summary: item.dtiRatioPct ? `DTI ${item.dtiRatioPct}%` : 'Khảo sát' })),
-  ].sort((a, b) => Date.parse(b.date) - Date.parse(a.date)).slice(0, 6)
-  return <Card className="gap-3 rounded-md border-0 p-4 shadow-none sm:px-6">
+  ].sort((a, b) => Date.parse(b.date) - Date.parse(a.date)).slice(0, inProfile ? 5 : 6)
+  const empty = threads.isPending || survey.isPending ? 'Đang tải hoạt động…'
+    : threads.isError || survey.isError ? 'Chưa tải được lịch sử hoạt động.' : 'Các cuộc trò chuyện và lần khảo sát đã lưu sẽ xuất hiện ở đây.'
+
+  if (inProfile) return <Card className="grid content-start gap-3 rounded-[14px] p-4 sm:p-5">
+    <header className="flex items-center justify-between gap-2">
+      <h2 className="text-base font-semibold">Hoạt động gần đây</h2>
+      <Activity size={17} className="text-muted-foreground" aria-hidden="true" />
+    </header>
+    {entries.length ? <ul className="divide-y divide-border">
+      {entries.map(entry => {
+        const Icon = entry.kind === 'Khảo sát' ? TrendingUp : entry.kind === 'Giám định' ? ShieldCheck : MessageSquare
+        return <li key={`${entry.kind}-${entry.id}`} className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2.5 py-2.5">
+          <span className="grid size-9 place-items-center rounded-lg bg-muted text-muted-foreground"><Icon size={16} aria-hidden="true" /></span>
+          <div className="min-w-0">
+            <p className="text-sm font-semibold wrap-anywhere">{entry.title}</p>
+            <p className="text-xs text-muted-foreground">
+              {entry.summary || entry.kind} · <time dateTime={entry.date}>{formatVietnamTime(entry.date)}</time>
+            </p>
+          </div>
+          <Link href={entry.href} aria-label={`Xem ${entry.title}`}
+            className="inline-flex min-h-11 items-center rounded px-1 text-sm font-semibold text-primary hover:underline focus-visible:outline-2 focus-visible:outline-ring">Xem</Link>
+        </li>
+      })}
+    </ul> : <p className="text-sm text-muted-foreground" role="status">{empty}</p>}
+    <div className="space-y-1.5 border-t border-border pt-3">
+      <h3 className="text-sm font-semibold">Quyền riêng tư</h3>
+      <p className="text-xs leading-relaxed text-muted-foreground">Kiểm soát dữ liệu được ghi nhớ và các cảnh báo khoản vay.</p>
+      <Button variant="outline" type="button" className="h-auto min-h-11 whitespace-normal" onClick={onManagePrivacy}>
+        Quản lý trí nhớ &amp; cảnh báo
+      </Button>
+    </div>
+  </Card>
+
+  return <Card className="gap-2 rounded-xl p-4 shadow-none">
     <div className="flex flex-wrap items-end justify-between gap-2 border-b pb-4">
-      <div><p className="mb-1 text-[10px] font-bold tracking-[.12em] text-muted-foreground">TIẾP TỤC CÔNG VIỆC</p><h2 className="font-serif text-2xl text-primary">Hoạt động gần đây</h2></div>
-      <Link href={ROUTES.profile + '?returnTo=%2F'} className="min-h-9 py-2 text-sm font-semibold text-primary underline underline-offset-4">Xem lịch sử đầy đủ</Link>
+      <h2 className="text-base font-semibold">Hoạt động gần đây</h2>
+      <Link href={ROUTES.profile + '?returnTo=%2F'} className="min-h-9 py-2 text-sm font-semibold text-primary underline underline-offset-4">Xem hồ sơ</Link>
     </div>
     {entries.length > 0 ? <ul className="divide-y">
       {entries.map((entry) => <li key={entry.id}>
@@ -209,9 +246,6 @@ export function RecentActivity() {
           <span className="text-xs text-muted-foreground">{entry.summary}</span>
         </Link>
       </li>)}
-    </ul> : <p className="text-sm text-muted-foreground" role="status">
-      {audits.isPending || survey.isPending ? 'Đang tải hoạt động…'
-        : audits.isError || survey.isError ? 'Chưa tải được lịch sử hoạt động.' : 'Các lần giám định và khảo sát đã lưu sẽ xuất hiện ở đây.'}
-    </p>}
+    </ul> : <p className="text-sm text-muted-foreground" role="status">{empty}</p>}
   </Card>
 }

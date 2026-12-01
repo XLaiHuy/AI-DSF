@@ -10,7 +10,7 @@ export default defineConfig({
     {
       command: 'pnpm -C ../.. --filter api exec nest start',
       url: `http://127.0.0.1:${phaseTwoApiPort}/api/v1/health`,
-      env: { API_PORT: phaseTwoApiPort, AI_PROVIDER_CHAIN: '' },
+      env: { API_PORT: phaseTwoApiPort, APP_BASE_URL: baseURL, AI_PROVIDER_CHAIN: '' },
       timeout: 120_000,
       reuseExistingServer: process.env.PLAYWRIGHT_REUSE_EXISTING === '1',
     },
@@ -21,11 +21,11 @@ export default defineConfig({
       reuseExistingServer: process.env.PLAYWRIGHT_REUSE_EXISTING === '1',
     },
     {
-      command: 'pnpm -C ../.. --filter web build && pnpm -C ../.. --filter web start',
+      command: 'node start-web.mjs',
       url: baseURL,
       timeout: 180_000,
       reuseExistingServer: process.env.PLAYWRIGHT_REUSE_EXISTING === '1',
-      env: { API_PORT: '4400' },
+      env: { API_PORT: '4400', API_INTERNAL_URL: 'http://127.0.0.1:4400' },
     },
   ],
 })

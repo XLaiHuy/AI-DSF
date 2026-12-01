@@ -9,7 +9,7 @@ export type InvestmentFilter = keyof typeof investmentLabels | 'ALL'
 export type InvestmentNeed = 'reserve' | 'fixed' | 'monthly' | 'long-term' | 'custom'
 export type SurveyTab = 'loan' | 'invest' | 'manual' | 'refinance' | 'goal'
 export type SurveyResult =
-  | { tab: 'loan'; data: SurveyLoanResponse; amount: string; term: number }
+  | { tab: 'loan'; data: SurveyLoanResponse; amount: string; term: number; cashflow?: SurveyLoanRequest['dtiOverride'] }
   | { tab: 'invest'; data: SurveyInvestResponse; queriedFilter: InvestmentFilter; initial: string; term: number }
   | { tab: 'manual'; data: ManualCompareResponse; inputs: ManualCompareRequest['offers'] }
 

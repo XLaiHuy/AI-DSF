@@ -4,7 +4,7 @@ import type { SurveyRefinanceResponse } from '@fincopilot/shared-types'
 import { CartesianGrid, Line, LineChart, ReferenceLine, Tooltip, XAxis, YAxis } from 'recharts'
 import { formatVnd } from '@/lib/workspace-data'
 import { ChartCard } from './ChartCard'
-import { chartAxis, chartColors, chartTooltip, compactValue, FinancialChartFrame } from './FinancialChartFrame'
+import { chartAxis, chartColors, chartCrosshair, chartGridDash, chartTooltip, FinancialChartFrame, millionsTick } from './FinancialChartFrame'
 
 const series = [
   { key: 'current', label: 'Giữ hợp đồng', color: chartColors.navy },
@@ -19,15 +19,15 @@ export function RefinanceBreakEvenChart({ points, month }: {
     month: point.month, current: Number(point.currentCumulativeVnd), refinance: Number(point.refinanceCumulativeVnd),
   }))
   const exact = new Map(points.map((point) => [point.month, point]))
-  return <ChartCard title="Điểm hòa vốn theo thời gian" unit="VNĐ" className="min-w-0" legend={[...series]}
+  return <ChartCard title="Điểm hòa vốn theo thời gian" unit="triệu ₫" className="min-w-0" legend={[...series]}
     subtitle="Cộng dồn các khoản đã trả. Đường đổi khoản vay tính phí chuyển đổi ngay từ đầu.">
     <FinancialChartFrame height={220}>
       <LineChart data={plot} accessibilityLayer margin={{ top: 8, right: 10, left: 0, bottom: 4 }}>
-        <CartesianGrid vertical={false} stroke={chartColors.grid} />
+        <CartesianGrid vertical={false} stroke={chartColors.grid} strokeDasharray={chartGridDash} />
         <XAxis type="number" dataKey="month" domain={['dataMin', 'dataMax']} tick={chartAxis} tickLine={false}
           tickFormatter={(value: number) => 'T' + value} minTickGap={16} />
-        <YAxis tick={chartAxis} tickLine={false} axisLine={false} width={43} tickFormatter={compactValue} />
-        <Tooltip contentStyle={chartTooltip} labelFormatter={(label) => 'Tháng ' + String(label)}
+        <YAxis tick={chartAxis} tickLine={false} axisLine={false} width={46} tickFormatter={millionsTick} />
+        <Tooltip cursor={chartCrosshair} contentStyle={chartTooltip} labelFormatter={(label) => 'Tháng ' + String(label)}
           formatter={(_value, name, item) => {
             const point = exact.get(item.payload?.month)
             return [formatVnd(item.dataKey === 'current' ? point?.currentCumulativeVnd : point?.refinanceCumulativeVnd), name]

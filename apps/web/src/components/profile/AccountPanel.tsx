@@ -164,11 +164,11 @@ export function AccountStatus({ session }: { session: AuthSessionResponse }) {
 
   const { clearAllWorkspaceSessions } = useWorkspaceSession()
 
-  async function logout() {
+  async function logout(all = false) {
     setBusy(true)
     setError('')
     try {
-      await apiClient.post('/auth/logout')
+      await apiClient.post(all ? '/auth/logout-all' : '/auth/logout')
       clearAllWorkspaceSessions()
       window.location.replace(ROUTES.profile + '?logout=success')
     } catch (cause) {
@@ -225,6 +225,12 @@ export function AccountStatus({ session }: { session: AuthSessionResponse }) {
             {session.user.avatarUrl && <Button type="button" className="min-h-11" disabled={busy} variant="outline" onClick={() => void changeAvatar()}>Xóa ảnh</Button>}
             <p className="text-sm text-muted-foreground" id="avatar-help">JPG, PNG, WebP · tối đa 5 MB</p>
           </div>}
+        {user && <section className="mt-4 space-y-2 border-t border-border pt-4" aria-labelledby="account-sessions">
+          <h3 id="account-sessions" className="font-semibold">Quản lý phiên</h3>
+          <Button type="button" variant="outline" className="h-auto min-h-11 whitespace-normal" disabled={busy} onClick={() => void logout(true)}>
+            <LogOut size={16} aria-hidden="true" /> Đăng xuất khỏi mọi thiết bị
+          </Button>
+        </section>}
         <AuthError error={error} />
       </section>
     </Card>

@@ -3,12 +3,14 @@ import type { ForensicGuidance } from '@fincopilot/shared-types'
 import { describe, expect, it, vi } from 'vitest'
 import type { FastifyReply } from 'fastify'
 import type { PrismaService } from '../../common/prisma.service'
+import type { Prisma } from '@prisma/client'
 import type { CopilotActions } from './copilot-actions'
 import { streamCopilotThread } from './copilot-thread.controller'
 import { CopilotThreadService } from './copilot-thread.service'
 import { ForensicController } from './forensic.controller'
 import type { ForensicService } from './forensic.service'
 import type { UserMemoryService } from './user-memory.service'
+import { attachAuditToConversation } from './forensic-history'
 
 const session = { kind: 'guest', guestSessionId: 'bb10c2e5-6bf3-4543-9570-f496bf1754d1' } as const
 const id = 'e4cf669f-cf14-40bd-a65d-6fea4d0e2de2'
@@ -18,9 +20,15 @@ function fixture() {
     guestSessionId: session.guestSessionId, userId: null }
   let locked = false
   const prisma = {
-    copilotThread: { findFirst: vi.fn().mockResolvedValue(thread), findUnique: vi.fn().mockResolvedValue(thread), update: vi.fn(),
-      delete: vi.fn(), upsert: vi.fn() },
-    copilotMessage: { findMany: vi.fn().mockResolvedValue([]), createMany: vi.fn() },
+    copilotThread: {
+      findFirst: vi.fn().mockImplementation(async ({ where }) => where.messages ? null : thread),
+      findMany: vi.fn().mockResolvedValue([]), findUnique: vi.fn().mockResolvedValue(thread), update: vi.fn(),
+      delete: vi.fn(), upsert: vi.fn(),
+    },
+    forensicAudit: { findMany: vi.fn().mockResolvedValue([]), findFirst: vi.fn().mockResolvedValue(null), create: vi.fn() },
+    copilotMessage: {
+      findMany: vi.fn().mockResolvedValue([]), findFirst: vi.fn(), create: vi.fn(), createMany: vi.fn(), deleteMany: vi.fn(),
+    },
     $queryRaw: vi.fn().mockResolvedValue([{ id }]),
     $executeRaw: vi.fn(),
     $transaction: vi.fn(async (run: (client: unknown) => unknown) => {
@@ -36,10 +44,68 @@ function fixture() {
   const forensic = { screenAudit, conversationClosed: vi.fn().mockResolvedValue(false), deleteConversation: vi.fn() }
   const service = new CopilotThreadService(prisma as unknown as PrismaService, forensic as unknown as ForensicService,
     memory as unknown as UserMemoryService, { propose: vi.fn().mockResolvedValue(undefined) } as unknown as CopilotActions)
-  return { prisma, service, memory, screenAudit, forensic }
+  return { prisma, service, memory, screenAudit, forensic, thread }
 }
 
 describe('Copilot thread persistence and transport', () => {
+  it('merges conversations, linked reports and older unlinked audits in activity order without exposing their prompts', async () => {
+    const { prisma, service, thread } = fixture()
+    const a = '0e995090-834e-4dd1-b668-72c0161a0ac3'
+    const b = '0baa742c-a4cd-4e7b-bf4f-98bb357eecd8'
+    const linked = '2f9a23e2-51ea-44d0-a356-933995292356'
+    prisma.copilotThread.findMany.mockResolvedValueOnce([
+      { ...thread, lastMessageAt: new Date(100), linkedAuditId: linked, linkedAudit: { verdictLevel: 'CAUTION', riskScore: 40 } },
+      { ...thread, id: b, lastMessageAt: new Date(300) },
+    ])
+    prisma.forensicAudit.findMany.mockResolvedValueOnce([{
+      id: a, createdAt: new Date(200), claimedEntityName: null, rawTextMasked: 'TK: 1234567',
+      verdictLevel: 'SAFE', riskScore: 0,
+    }])
+    const { threads } = await service.list(session)
+    expect(threads).toMatchObject([
+      { id: b, linkedAuditId: null }, { id: a, linkedAuditId: a, verdictLevel: 'SAFE', riskScore: 0 },
+      { id, linkedAuditId: linked, verdictLevel: 'CAUTION', riskScore: 40 },
+    ])
+    expect(threads[1]?.title).not.toContain('1234567')
+    expect(prisma.forensicAudit.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ guestSessionId: session.guestSessionId, userId: null,
+        OR: expect.arrayContaining([{ copilotThread: null }]),
+        copilotMessages: { none: expect.objectContaining({ intent: 'AUDIT_RESULT' }) } }),
+    }))
+  })
+
+  it('denies another session rename and masks the new title for its owner', async () => {
+    const { prisma, service, thread } = fixture()
+    const another = { kind: 'user', userId: 'cebfb858-ee46-4315-88b1-a89e03d944a9' } as const
+    prisma.copilotThread.findFirst.mockResolvedValueOnce(null)
+    await expect(service.rename(another, id, 'Tên khác')).rejects.toMatchObject({ status: 404 })
+    expect(prisma.copilotThread.update).not.toHaveBeenCalled()
+
+    prisma.copilotThread.update.mockImplementation(async ({ data }) => ({ ...thread, ...data }))
+    const renamed = await service.rename(session, id, 'TK: 1234567')
+    expect(renamed.title).not.toContain('1234567')
+    expect(prisma.copilotThread.update).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id }, data: { title: renamed.title },
+    }))
+  })
+
+  it('keeps the previous report in the same timeline when another audit completes', async () => {
+    const { prisma, thread } = fixture()
+    const previous = '29a3d589-44b7-45dd-a661-8856daf950a8'
+    const next = '180c502a-dcfc-49ff-8c9b-f2c1bbe3dc81'
+    const createdAt = new Date()
+    prisma.copilotThread.findFirst.mockResolvedValueOnce({ ...thread, linkedAuditId: previous,
+      linkedAudit: { createdAt: new Date(100) } })
+    await attachAuditToConversation(prisma as unknown as Prisma.TransactionClient, session, id,
+      { id: next } as Prisma.ForensicAuditUncheckedCreateInput, 'Giám định: Ngân hàng', createdAt)
+
+    expect(prisma.forensicAudit.create).toHaveBeenCalledWith({ data: { id: next } })
+    expect(prisma.copilotMessage.create.mock.calls.map(([input]) => input.data.auditId)).toEqual([previous, next])
+    expect(prisma.copilotThread.update).toHaveBeenCalledWith({
+      where: { id }, data: { linkedAuditId: next, lastMessageAt: expect.any(Date), title: 'Giám định: Ngân hàng' },
+    })
+  })
+
   it.each(['chat', 'chatStream'] as const)('limits durable Copilot turns through the audit %s route', handler => {
     const route = ForensicController.prototype[handler]
     expect(Reflect.getMetadataKeys(route).some(key => Reflect.getMetadata(key, route) === 'forensic')).toBe(true)
@@ -112,7 +178,7 @@ describe('Copilot thread persistence and transport', () => {
     const { prisma, service } = fixture()
     await service.assertOwned(session, id)
     const owner = { guestSessionId: session.guestSessionId, userId: null }
-    expect(prisma.copilotThread.findFirst).toHaveBeenCalledWith({ where: { id, ...owner,
+    expect(prisma.copilotThread.findFirst).toHaveBeenCalledWith({ where: { id, ...owner, deletedAt: null,
       OR: [{ linkedAuditId: null }, { linkedAudit: owner }] } })
   })
 
