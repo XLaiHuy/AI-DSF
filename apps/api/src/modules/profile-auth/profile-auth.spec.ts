@@ -7,6 +7,8 @@ import cookie from '@fastify/cookie'
 import Fastify from 'fastify'
 import { authCookie, guestCookie, GuestSessionGuard, sessionCookieOptions } from '../../common/guest-session.guard'
 import type { PrismaService } from '../../common/prisma.service'
+import { PresenceService } from '../../common/presence.service'
+import { RedisService } from '../../common/redis.service'
 import { OAuthProviderSchema, OAuthService } from './oauth.service'
 import { hashPassword, verifyPassword } from './password'
 import { ProfileAuthController } from './profile-auth.controller'
@@ -162,6 +164,55 @@ describe('OAuth state', () => {
 })
 
 describe('session cookies', () => {
+  it('logs out every signed device, accepts legacy tokens at version zero, and tracks only returning guests', async () => {
+    const secret = 'logout-all-test-signing'
+    const jwt = new JwtService({ secret })
+    let sessionVersion = 0
+    const update = vi.fn(async () => { sessionVersion++; return { id: userId } })
+    const prisma = { user: { findUnique: async () => ({ sessionVersion, presenceIndex: 9 }), update } } as unknown as PrismaService
+    const presence = new PresenceService(prisma, new RedisService(new ConfigService()))
+    const guard = new GuestSessionGuard(jwt, presence)
+    const auth = new ProfileAuthController(new ProfileAuthService(prisma, undefined, presence), {} as OAuthService, jwt)
+    const app = Fastify()
+    await app.register(cookie, { secret })
+    app.addHook('preHandler', async (request, response) => {
+      const context = { switchToHttp: () => ({ getRequest: () => request, getResponse: () => response }) }
+      await guard.canActivate(context as unknown as ExecutionContext)
+    })
+    app.get('/session', async request => request.session)
+    app.post('/auth/logout-all', async (request, reply) => {
+      await auth.logoutAll(request, reply)
+      return reply.code(204).send()
+    })
+    try {
+      await app.ready()
+      const makeCookies = (sv?: number) => ({ [authCookie]: app.signCookie(jwt.sign({ sv }, { subject: userId })) })
+      const legacy = makeCookies()
+      const current = makeCookies(0)
+      expect((await app.inject({ url: '/session', cookies: legacy })).json()).toEqual({ kind: 'user', userId })
+      expect((await app.inject({ url: '/session', cookies: current })).json()).toEqual({ kind: 'user', userId })
+      expect((await app.inject({ url: '/session', cookies: { [guestCookie]: guestSessionId } })).json()).toMatchObject({ kind: 'guest' })
+      expect((await app.inject({ method: 'POST', url: '/auth/logout-all' })).statusCode).toBe(401)
+      await expect(presence.getSummary()).resolves.toMatchObject({ activeUsers5m: 1, activeGuests5m: 0 })
+      await app.inject({ url: '/session', cookies: { [guestCookie]: app.signCookie(guestSessionId) } })
+      await expect(presence.getSummary()).resolves.toMatchObject({ activeGuests5m: 1 })
+      const logout = await app.inject({ method: 'POST', url: '/auth/logout-all', cookies: current })
+      expect(logout.statusCode).toBe(204)
+      expect(logout.cookies).toEqual([expect.objectContaining({ name: authCookie, value: '' })])
+      expect(update).toHaveBeenCalledExactlyOnceWith({
+        where: { id: userId }, data: { sessionVersion: { increment: 1 } }, select: { id: true },
+      })
+      for (const cookies of [legacy, current]) {
+        expect((await app.inject({ url: '/session', cookies })).json()).toMatchObject({ kind: 'guest' })
+      }
+      expect((await app.inject({ url: '/session', cookies: makeCookies(1) })).json()).toEqual({ kind: 'user', userId })
+      expect((await app.inject({ url: '/session', headers: { Authorization: 'Bearer ' + jwt.sign({}, { subject: userId }) } })).statusCode)
+        .toBe(401)
+    } finally {
+      await app.close()
+    }
+  })
+
   it('lets parallel reads stay cookie-free and creates the guest cookie on the first write', async () => {
     const secret = 'generated-for-this-test-only'
     const guard = new GuestSessionGuard(new JwtService({ secret }))

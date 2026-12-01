@@ -196,7 +196,7 @@ export class ForensicController {
   ) {
     if (!this.threads) return this.service.followUp(request.session, id, body)
     const thread = await this.threads.linkAudit(request.session, id)
-    return this.threads.chat(request.session, thread.id, body)
+    return this.threads.chat(request.session, thread.id, body, undefined, undefined, id)
   }
 
   @Post('audits/:id/chat/stream')
@@ -210,7 +210,7 @@ export class ForensicController {
   ) {
     if (this.threads) {
       const thread = await this.threads.linkAudit(request.session, id)
-      streamCopilotThread(this.threads, request.session, thread.id, body, reply)
+      streamCopilotThread(this.threads, request.session, thread.id, body, reply, id)
       return
     }
     const controller = new AbortController()

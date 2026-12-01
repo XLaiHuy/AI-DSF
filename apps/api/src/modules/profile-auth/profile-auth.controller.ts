@@ -84,6 +84,14 @@ export class ProfileAuthController {
     reply.clearCookie(authCookie, sessionCookieOptions)
   }
 
+  @Post('auth/logout-all')
+  @HttpCode(204)
+  async logoutAll(@Req() request: FastifyRequest, @Res({ passthrough: true }) reply: FastifyReply) {
+    if (request.session.kind !== 'user') throw new UnauthorizedException()
+    await this.profiles.logoutAll(request.session.userId)
+    reply.clearCookie(authCookie, sessionCookieOptions)
+  }
+
   @Get('auth/:provider/url')
   oauthUrl(
     @Param('provider', new ZodValidationPipe(OAuthProviderSchema)) provider: OAuthProvider,
@@ -169,13 +177,17 @@ export class ProfileAuthController {
   }
 
   private describeSession(user: SessionUser | null) {
+    const publicUser = user && {
+      id: user.id, email: user.email, displayName: user.displayName, avatarUrl: user.avatarUrl,
+      authProvider: user.authProvider, role: user.role,
+    }
     return AuthSessionResponseSchema.parse({
-      kind: user ? 'user' : 'guest', user, oauthProviders: this.oauth.availableProviders,
+      kind: publicUser ? 'user' : 'guest', user: publicUser, oauthProviders: this.oauth.availableProviders,
     })
   }
 
-  private async setAuthCookie(reply: FastifyReply, user: SessionUser) {
-    const token = await this.jwt.signAsync({}, { subject: user.id, algorithm: 'HS256', expiresIn: authLifetimeSeconds })
+  private async setAuthCookie(reply: FastifyReply, user: SessionUser & { sessionVersion: number }) {
+    const token = await this.jwt.signAsync({ sv: user.sessionVersion }, { subject: user.id, algorithm: 'HS256', expiresIn: authLifetimeSeconds })
     reply.setCookie(authCookie, token, { ...sessionCookieOptions, maxAge: authLifetimeSeconds })
     reply.clearCookie(guestCookie, sessionCookieOptions)
   }

@@ -59,6 +59,29 @@ export class RedisService implements OnModuleDestroy {
     return this.client?.ping() ?? Promise.resolve('PONG')
   }
 
+  async recordPresence(key: string, member: number | string, ttlSeconds: number) {
+    if (!this.client) return
+    const batch = this.client.multi()
+    if (typeof member === 'number') batch.setbit(key, member, 1)
+    else batch.pfadd(key, member)
+    const results = await batch.expire(key, ttlSeconds).exec()
+    if (!results || results.some(([error]) => error)) throw new Error('Presence write failed')
+  }
+
+  async countPresence(userKeys: string[], guestKeys: string[]) {
+    if (!this.client) return null
+    // MULTI keeps the scratch bitmap private to this operation even across API replicas.
+    const merged = 'fincopilot:online:users'
+    const results = await this.client.multi()
+      .bitop('OR', merged, ...userKeys).expire(merged, 360).bitcount(merged)
+      .pfcount(...guestKeys).del(merged).exec()
+    if (!results || results.some(([error]) => error)) throw new Error('Presence read failed')
+    const users = results[2]?.[1]
+    const guests = results[3]?.[1]
+    if (typeof users !== 'number' || typeof guests !== 'number') throw new Error('Invalid presence counts')
+    return { users, guests }
+  }
+
   async get(key: string) {
     if (this.client) return this.client.get(key)
     const value = this.localValue(key)

@@ -183,6 +183,8 @@ model User {
   providerUserId      String?              @map("provider_user_id") @db.VarChar(255)
   passwordHash        String?              @map("password_hash") @db.Text
   copilotMemoryRevision Int                @default(0) @map("copilot_memory_revision")
+  presenceIndex       Int                  @unique @default(autoincrement()) @map("presence_index")
+  sessionVersion      Int                  @default(0) @map("session_version")
   createdAt           DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt           DateTime             @default(now()) @map("updated_at") @db.Timestamptz(6)
   financialProfile    FinancialProfile?
@@ -478,6 +480,7 @@ model CopilotThread {
   lastMessageAt  DateTime         @default(now()) @map("last_message_at") @db.Timestamptz(6)
   createdAt      DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt      DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt      DateTime?        @map("deleted_at") @db.Timestamptz(6)
   user           User?            @relation(fields: [userId], references: [id], onDelete: Cascade)
   linkedAudit    ForensicAudit?   @relation(fields: [linkedAuditId], references: [id], onDelete: Cascade)
   messages       CopilotMessage[]

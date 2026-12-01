@@ -34,6 +34,7 @@ import { extractThreatIocs } from './threat-iocs'
 import { communityProposalQueue } from './community-proposal.processor'
 import { CopilotToolsService } from './copilot-tools.service'
 import { ConversationSessionStore } from './conversation-session.store'
+import { attachAuditToConversation, auditTimelineEntry, auditThreadTitle } from './forensic-history'
 import type { PreAuditTurn } from './context-compressor'
 import { abstentionNarrative, abstentionVerdict, buildForensicRiskAssessment } from './risk-assessment.engine'
 import { routeForensicConversation, type ConversationThreadContext } from './forensic-conversation'
@@ -446,8 +447,7 @@ export class ForensicService {
         ...(degradedMode ? { errorCode: 'ERR_AI_DEGRADED_FALLBACK' } : {}) },
     })
     const apr = response.mathBreakdown?.effectiveAprPct
-    await this.prisma.forensicAudit.create({
-      data: {
+    const data: Prisma.ForensicAuditUncheckedCreateInput = {
         id: response.auditId, ...ownerFilter(session), sourceFilesPurgedAt, createdAt,
         profileId: profile?.id, sourceAlertId: sourceAlert?.id,
         claimedEntityName: response.claimedEntityName,
@@ -472,8 +472,22 @@ export class ForensicService {
         aiExplanationText: response.aiNarrative, llmProvider: response.meta.llmProvider ?? 'deterministic',
         qrPayloads: { create: savedQrs.map(({ id, rawQrString, base }) => ({ id, rawQrString, ...base })) },
         findings: { createMany: { data: findings.map((finding) => ({ id: randomUUID(), ...finding })) } },
-      },
-    })
+    }
+    const title = auditThreadTitle(response.claimedEntityName, response.privacyProof.rawTextMasked)
+    const { conversationId } = fields
+    if (conversationId) {
+      await this.prisma.$transaction(tx => attachAuditToConversation(tx, session, conversationId, data, title, createdAt))
+    } else {
+      await this.prisma.forensicAudit.create({
+        data: {
+          ...data,
+          copilotThread: { create: {
+            ...ownerFilter(session), title, lastMessageAt: createdAt,
+            messages: { create: auditTimelineEntry(response.auditId, createdAt) },
+          } },
+        },
+      })
+    }
     if (verdictLevel === 'HIGH_RISK' && !degradedMode && iocs.length && this.threatMemory && this.communityQueue) {
       try {
         const proposal = await this.threatMemory.prepareProposal(session, iocs, redact(evidenceText))

@@ -425,8 +425,10 @@ export const CopilotThreadChatSchema = ForensicFollowUpRequestSchema.extend({ pa
 export type CopilotThreadChat = z.infer<typeof CopilotThreadChatSchema>
 export type CopilotPageContext = z.infer<typeof CopilotPageContextSchema>
 export const CopilotThreadCreateSchema = z.strictObject({ title: z.string().trim().min(1).max(120).optional(), linkedAuditId: z.uuid().optional() })
+export const CopilotThreadRenameSchema = z.strictObject({ title: z.string().trim().min(1).max(120) })
 export const CopilotThreadSummarySchema = z.strictObject({
   id: z.uuid(), title: z.string(), linkedAuditId: z.uuid().nullable(), lastMessageAt: z.iso.datetime(),
+  verdictLevel: VerdictLevel.nullable().optional(), riskScore: z.number().int().nullable().optional(),
 })
 export type CopilotThreadSummary = z.infer<typeof CopilotThreadSummarySchema>
 export const CopilotThreadListSchema = z.strictObject({ threads: z.array(CopilotThreadSummarySchema) })

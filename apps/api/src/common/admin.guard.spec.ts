@@ -11,7 +11,7 @@ const jwt = new JwtService({ secret: 'admin-guard-test-signing-secret' })
 const token = jwt.sign({ sub: userId })
 
 function fixture(role = 'USER', apiKey = 'test-admin-key') {
-  const findUnique = vi.fn(async () => ({ role }))
+  const findUnique = vi.fn(async () => ({ role, sessionVersion: 0, presenceIndex: 1 }))
   const prisma = { user: { findUnique } } as unknown as PrismaService
   const guard = new AdminGuard(new ConfigService({ ADMIN_API_KEY: apiKey, NODE_ENV: 'development' }), jwt, prisma)
   return { guard, findUnique }
@@ -34,7 +34,9 @@ describe('AdminGuard', () => {
     const claimedAdmin = jwt.sign({ sub: userId, role: 'ADMIN' })
     const { guard, findUnique } = fixture()
     await expect(guard.canActivate(context({ authorization: `Bearer ${claimedAdmin}` }))).rejects.toBeInstanceOf(ForbiddenException)
-    expect(findUnique).toHaveBeenCalledWith({ where: { id: userId }, select: { role: true } })
+    expect(findUnique).toHaveBeenCalledWith({
+      where: { id: userId }, select: { role: true, sessionVersion: true, presenceIndex: true },
+    })
   })
 
   it('accepts an ADMIN with a signed session cookie', async () => {
@@ -43,6 +45,12 @@ describe('AdminGuard', () => {
 
   it('accepts an ADMIN bearer token without an API key', async () => {
     await expect(fixture('ADMIN', '').guard.canActivate(context({ authorization: `Bearer ${token}` }))).resolves.toBe(true)
+  })
+
+  it('rejects a revoked admin cookie even when the owner still has the admin role', async () => {
+    const { guard, findUnique } = fixture('ADMIN', '')
+    findUnique.mockResolvedValue({ role: 'ADMIN', presenceIndex: 1, sessionVersion: 1 })
+    await expect(guard.canActivate(context({}, { valid: true, value: token }))).rejects.toMatchObject({ status: 403 })
   })
 
   it('accepts a configured matching API key', async () => {

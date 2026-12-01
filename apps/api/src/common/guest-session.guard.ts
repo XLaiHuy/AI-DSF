@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto'
-import { CanActivate, ExecutionContext, Injectable, UnauthorizedException } from '@nestjs/common'
+import { CanActivate, ExecutionContext, Injectable, Optional, UnauthorizedException } from '@nestjs/common'
 import { JwtService } from '@nestjs/jwt'
 import type { SessionContext } from '@fincopilot/shared-types'
 import type { FastifyReply, FastifyRequest } from 'fastify'
 import { z } from 'zod'
+import { PresenceService } from './presence.service'
 
 declare module 'fastify' {
   interface FastifyRequest {
@@ -23,10 +24,11 @@ export const sessionCookieOptions = {
 } as const
 const uuid = z.uuid()
 
-export async function verifySessionUserId(jwt: JwtService, token: string): Promise<string | null> {
+const sessionClaims = z.object({ sub: uuid, sv: z.number().int().nonnegative().max(2_147_483_647).default(0) })
+
+export async function verifySessionClaims(jwt: JwtService, token: string) {
   try {
-    const claims = await jwt.verifyAsync<{ sub?: unknown }>(token, { algorithms: ['HS256'] })
-    return uuid.parse(claims.sub)
+    return sessionClaims.parse(await jwt.verifyAsync(token, { algorithms: ['HS256'] }))
   } catch {
     return null
   }
@@ -34,7 +36,17 @@ export async function verifySessionUserId(jwt: JwtService, token: string): Promi
 
 @Injectable()
 export class GuestSessionGuard implements CanActivate {
-  constructor(private readonly jwt: JwtService) {}
+  constructor(private readonly jwt: JwtService, @Optional() private readonly presence?: PresenceService) {}
+
+  private async signedInUser(token: string) {
+    const claims = await verifySessionClaims(this.jwt, token)
+    if (!claims) return null
+    if (!this.presence) return claims.sub
+    const identity = await this.presence.verifyUser(claims.sub, claims.sv)
+    if (!identity) return null
+    void this.presence.touchUser(identity.presenceIndex)
+    return claims.sub
+  }
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest<FastifyRequest>()
@@ -49,7 +61,7 @@ export class GuestSessionGuard implements CanActivate {
     const signedAuth = request.cookies[authCookie]
     if (signedAuth) {
       const auth = request.unsignCookie(signedAuth)
-      const userId = auth.valid ? await verifySessionUserId(this.jwt, auth.value) : null
+      const userId = auth.valid ? await this.signedInUser(auth.value) : null
       if (userId) {
         request.session = { kind: 'user', userId }
         return true
@@ -59,7 +71,7 @@ export class GuestSessionGuard implements CanActivate {
 
     if (request.headers.authorization !== undefined) {
       const token = /^Bearer ([^\s]+)$/i.exec(request.headers.authorization)?.[1]
-      const userId = token ? await verifySessionUserId(this.jwt, token) : null
+      const userId = token ? await this.signedInUser(token) : null
       if (!userId) throw new UnauthorizedException()
       request.session = { kind: 'user', userId }
       return true
@@ -68,6 +80,7 @@ export class GuestSessionGuard implements CanActivate {
     const guestSessionId = request.guestSessionId ?? randomUUID()
     request.guestSessionId = guestSessionId
     request.session = { kind: 'guest', guestSessionId }
+    if (parsed.success) void this.presence?.touchGuest(parsed.data)
 
     // Parallel reads can use an ephemeral guest ID. Only writes establish a new guest cookie.
     if ((!parsed.success && request.method !== 'GET' && request.method !== 'HEAD') || unsigned?.renew) {
