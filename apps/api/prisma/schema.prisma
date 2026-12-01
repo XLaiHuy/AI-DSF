@@ -41,6 +41,7 @@ model MarketArticle {
   title               String                  @db.Text
   summaryText         String?                 @map("summary_text") @db.Text
   imageUrl            String?                 @map("image_url") @db.Text
+  imageSourceId       String?                 @map("image_source_id") @db.Uuid
   publishedAt         DateTime?               @map("published_at") @db.Timestamptz(6)
   contentHash         String                  @map("content_hash") @db.VarChar(64)
   threatScannedAt     DateTime?               @map("threat_scanned_at") @db.Timestamptz(6)
