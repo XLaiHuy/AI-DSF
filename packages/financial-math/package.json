@@ -14,7 +14,8 @@
     "build": "tsc -p tsconfig.json",
     "lint": "eslint src",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "benchmark": "vitest run src/benchmark.spec.ts"
   },
   "dependencies": {
     "decimal.js": "^10.6.0"

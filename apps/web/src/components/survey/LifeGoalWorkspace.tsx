@@ -64,7 +64,7 @@ export function LifeGoalWorkspace() {
   const plan = result?.plan
   return <section className="survey-two-column" aria-label="Lập kế hoạch mục tiêu">
     <Card>
-      <CardHeader><CardTitle>Lập kế hoạch mục tiêu</CardTitle></CardHeader>
+      <CardHeader><CardTitle className="font-sans text-base">Lập kế hoạch mục tiêu</CardTitle></CardHeader>
       <CardContent>
         <form onSubmit={submit}>
           <fieldset disabled={calculate.isPending || save.isPending} className="grid gap-4 sm:grid-cols-2">

@@ -37,7 +37,7 @@ export async function bootstrap() {
     app.setGlobalPrefix('api/v1')
     app.useGlobalFilters(new ApiExceptionFilter())
     app.enableShutdownHooks()
-    await app.listen(port.parse(config.get('API_PORT', '4000')), '::')
+    await app.listen(port.parse(config.get('API_PORT') ?? config.get('PORT', '4000')), '::')
     return app
   } catch (error) {
     await app.close()

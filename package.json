@@ -10,6 +10,7 @@
     "lint": "turbo run lint",
     "typecheck": "turbo run typecheck",
     "test": "turbo run test",
+    "benchmark:financial-math": "corepack pnpm --filter @fincopilot/financial-math benchmark",
     "db:migrate": "pnpm --filter api db:migrate",
     "db:seed": "pnpm --filter api db:seed",
     "test:e2e": "playwright test --config tests/e2e/playwright.config.ts",

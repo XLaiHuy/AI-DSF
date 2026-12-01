@@ -7,10 +7,10 @@ export const chartColors = {
   green: 'var(--chart-positive)', navy: 'var(--chart-principal)', amber: 'var(--chart-interest)',
   red: 'var(--chart-risk)', ink: 'var(--foreground)', slate: 'var(--chart-neutral)', grid: 'var(--chart-grid)',
 }
-export const chartAxis = { fontSize: 11, fill: 'var(--muted-foreground)', fontFamily: 'var(--font-mono)' }
+export const chartAxis = { fontFamily: 'var(--font-sans), Arial, sans-serif', fontSize: 12, fill: 'var(--muted-foreground)' }
 export const chartTooltip: CSSProperties = {
   backgroundColor: 'var(--chart-tip-bg)', color: 'var(--chart-tip-ink)', border: 0, borderRadius: 8,
-  fontSize: 11, fontFamily: 'var(--font-mono)', fontVariantNumeric: 'tabular-nums', padding: '8px 10px',
+  fontFamily: 'var(--font-sans), Arial, sans-serif', fontSize: 12, fontVariantNumeric: 'tabular-nums', padding: '8px 10px',
 }
 export const chartCrosshair = { stroke: 'var(--foreground)', strokeWidth: 1, strokeDasharray: '3 3' }
 export const chartGridDash = '3 4'
@@ -21,7 +21,7 @@ const decimal = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 2 })
 export const millionsTick = (value: number) => decimal.format(value / 1_000_000)
 
 export function FinancialChartFrame({ height, children }: { height: number; children: ReactNode }) {
-  return <div className="financial-chart-canvas min-w-0 tabular-nums" style={{ height }}>
+  return <div className="financial-chart-canvas min-w-0 overflow-hidden font-sans tabular-nums" style={{ height }}>
     <ResponsiveContainer width="100%" height={height} minWidth={0} initialDimension={{ width: 280, height }}>
       {children}
     </ResponsiveContainer>
