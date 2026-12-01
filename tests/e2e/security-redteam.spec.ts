@@ -40,7 +40,7 @@ test('Headers bảo mật trên Next.js và API', async ({ page, playwright }) =
 
 for (const viewport of viewports) {
   test('Hội thoại tự nhiên và phiên mới ở ' + viewport.width + 'px', async ({ page, baseURL }, info) => {
-    await page.context().addCookies([{ name: 'fincopilot_e2e_mode', value: 'phase-two', url: baseURL! }])
+    await page.context().addCookies([liveApiCookie(baseURL)])
     await page.setViewportSize(viewport)
     const errors = consoleErrors(page)
     await page.goto('/forensic')

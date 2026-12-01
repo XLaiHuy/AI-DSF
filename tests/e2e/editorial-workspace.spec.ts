@@ -439,7 +439,7 @@ test('Profile logout from every device revokes the second browser session', asyn
 })
 
 test('Lời chào và nhu cầu vay dẫn tới hướng dẫn trong hội thoại', async ({ context, page, baseURL }) => {
-  await context.addCookies([{ name: 'fincopilot_e2e_mode', value: 'phase-two', url: baseURL! }])
+  await context.addCookies([liveApiCookie(baseURL)])
   await page.goto('/forensic')
   const composer = page.locator('#forensic-text')
   await composer.fill('bạn là ai')

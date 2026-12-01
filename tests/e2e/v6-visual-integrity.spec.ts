@@ -133,6 +133,9 @@ for (const route of routes) {
           await expect(page.locator('.desk-sidebar svg[data-brand="fincopilot-tht"][data-variant="compact"]')).toBeVisible()
           await expectReadable(page.locator('.desk-crumb-name, .desk-online, .desk-sidebar :is(.desk-brand, .desk-profile-copy, .desk-new-chat, .desk-nav-label, .desk-nav-item, .desk-history-note)'))
         }
+        if (width === 360) {
+          await expectReadable(page.locator('.desk-bottom-nav a'))
+        }
         if (route.name === 'home') {
           await expectReadable(page.locator('.desk-search input, .desk-quick-check input'), '::placeholder')
         }

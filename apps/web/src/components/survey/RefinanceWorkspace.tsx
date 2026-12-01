@@ -17,6 +17,7 @@ import { decimal, Field, fieldStyle, methodLabels, MoneyField } from './SurveyFi
 
 import { refinanceDraft } from './survey-session'
 import { ContractFeeTiers, ContractMissingFields } from './ContractMissingFields'
+import { useSurveyResultScroll } from './useSurveyResultScroll'
 
 const RefinanceBreakEvenChart = dynamic(() => import('@/components/charts/RefinanceBreakEvenChart').then((module) => module.RefinanceBreakEvenChart), { ssr: false })
 const categories = { UNSECURED_LOAN: 'Vay tín chấp', SECURED_LOAN: 'Vay có tài sản bảo đảm' } as const
@@ -31,6 +32,7 @@ export function RefinanceWorkspace({ sourceAuditId, restored, review }: {
   const [error, setError] = useState('')
   const [selected, setSelected] = useState('')
   const [loaded, setLoaded] = useState<SurveyRefinanceHandoff>()
+  const { resultsRef, submittedResult } = useSurveyResultScroll(restored)
   const request = useRef<AbortController | null>(null)
   const queryClient = useQueryClient()
   const source = restored?.currentContract ?? (loaded?.sourceAuditId === sourceAuditId ? loaded : undefined)
@@ -38,13 +40,14 @@ export function RefinanceWorkspace({ sourceAuditId, restored, review }: {
   const offer = restored?.offers.find((item) => item.productId === selected) ?? restored?.offers[0]
   const edit = <K extends keyof typeof form>(key: K) => (value: typeof form[K]) => setForm((previous) => ({ ...previous, [key]: value }))
 
-  const calculate = useCallback(async (input: SurveyRefinanceRequest, controller: AbortController) => {
+  const calculate = useCallback(async (input: SurveyRefinanceRequest, controller: AbortController, submitted = false) => {
     request.current = controller
     setLoading(true)
     setError('')
     try {
       const result = await apiClient.post('/survey/refinance', input, { schema: SurveyRefinanceResponseSchema, signal: controller.signal })
       if (controller.signal.aborted) return
+      if (submitted) submittedResult.current = result
       setResults(old => ({ ...old, refinance: result }))
       setForm(refinanceDraft(result.currentContract))
       setSelected('')
@@ -57,7 +60,7 @@ export function RefinanceWorkspace({ sourceAuditId, restored, review }: {
         setLoading(false)
       }
     }
-  }, [queryClient, setForm, setResults])
+  }, [queryClient, setForm, setResults, submittedResult])
 
   const loadedSource = restored?.currentContract.sourceAuditId
   useEffect(() => {
@@ -117,7 +120,7 @@ export function RefinanceWorkspace({ sourceAuditId, restored, review }: {
       return
     }
     const sourceAuditId = source?.sourceAuditId
-    void calculate(sourceAuditId ? { ...checked.data, sourceAuditId } : checked.data, new AbortController())
+    void calculate(sourceAuditId ? { ...checked.data, sourceAuditId } : checked.data, new AbortController(), true)
   }
 
   return <section className="survey-two-column" aria-label="Đổi khoản vay / Đảo nợ">
@@ -185,7 +188,7 @@ export function RefinanceWorkspace({ sourceAuditId, restored, review }: {
       </CardContent>
     </Card>
     </div>
-    <div className="survey-results-column">
+    <div ref={resultsRef} className="survey-results-column">
     {loading && <p role="status" className="text-sm text-muted-foreground">Đang tính chi phí giữ và đổi khoản vay.</p>}
     {error && <p role="alert" className="rounded-xl border border-verdict-danger-border bg-verdict-danger-bg p-4 text-sm text-verdict-danger">{error}</p>}
     {restored && <Card>

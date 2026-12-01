@@ -1,5 +1,6 @@
 import { resolve } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
+import { liveApiCookie } from './live-api'
 import { qrFile } from './test-qr'
 
 const screenshotDir = resolve('test-results/copilot-upgrade-verified')
@@ -39,9 +40,8 @@ async function ask(page: Page, question: string) {
 }
 
 test.beforeEach(async ({ page, baseURL }) => {
-  if (!baseURL) throw new Error('The Copilot tests need the Playwright base URL.')
-  await page.context().addCookies([{ name: 'fincopilot_e2e_mode', value: 'phase-two', url: baseURL }])
-  // Establish a signed guest per test before audits share the proxy IP.
+  await page.context().addCookies([liveApiCookie(baseURL)])
+  // Establish a signed guest before audit requests.
   expect((await page.request.post('/api/v1/auth/session/guest')).ok()).toBe(true)
   await page.emulateMedia({ reducedMotion: 'reduce' })
 })

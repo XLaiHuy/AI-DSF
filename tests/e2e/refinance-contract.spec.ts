@@ -1,9 +1,19 @@
 import { expect, test } from '@playwright/test'
+import { liveApiCookie } from './live-api'
 
 for (const width of [1280, 390, 360, 320]) {
   test('Đối chiếu hợp đồng lãi phẳng ở ' + width + 'px', async ({ page, context, baseURL }, info) => {
-    await context.addCookies([{ name: 'fincopilot_e2e_mode', value: 'phase-two', url: baseURL! }])
+    await context.addCookies([liveApiCookie(baseURL)])
     await page.setViewportSize({ width, height: width === 1280 ? 800 : 844 })
+    await page.addInitScript(() => {
+      const scrollIntoView = Element.prototype.scrollIntoView
+      Element.prototype.scrollIntoView = function (options) {
+        if (this.matches('.survey-results-column') && typeof options === 'object') {
+          document.documentElement.dataset.refinanceScroll = options.behavior
+        }
+        scrollIntoView.call(this, options)
+      }
+    })
     const errors: string[] = []
     page.on('pageerror', error => errors.push(error.message))
     page.on('console', message => { if (message.type() === 'error') errors.push(message.text()) })
@@ -14,6 +24,9 @@ for (const width of [1280, 390, 360, 320]) {
     const { auditId, mathBreakdown } = await audit.json()
     expect(mathBreakdown).toMatchObject({ principalNominalVnd: '50000000', termMonths: 24 })
     await page.goto('/forensic/' + auditId)
+    if (width < 901) {
+      await expect(page.locator('.desk-bottom-nav [aria-current="page"]')).toHaveText('Trợ lý')
+    }
     const cta = page.getByRole('link', { name: 'So sánh hợp đồng này với ngân hàng' })
     await expect(cta).toHaveAttribute('href', '/survey?mode=refinance&auditId=' + auditId + '&from=forensic')
     const report = page.waitForResponse((response) => response.url().endsWith('/survey/refinance') && response.request().method() === 'POST')
@@ -31,6 +44,7 @@ for (const width of [1280, 390, 360, 320]) {
     await expect(heading).toBeVisible()
     await expect(page.locator('.recharts-line-curve')).toHaveCount(2)
     await expect(page.getByText(/Hòa vốn sau \d+ tháng/)).toBeVisible()
+    await expect(page.locator('html')).not.toHaveAttribute('data-refinance-scroll')
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
     await page.getByRole('region', { name: 'Đổi khoản vay / Đảo nợ' }).screenshot({
       path: info.outputPath('refinance-comparison.png'), style: '.desk-nav { visibility: hidden !important; }',
@@ -38,6 +52,11 @@ for (const width of [1280, 390, 360, 320]) {
     await page.goto('/survey?mode=refinance&sessionId=' + sessionId)
     await expect(page.getByTestId('refinance-bank')).toHaveCount(3)
     await expect(heading).toBeVisible()
+    await expect(page.locator('html')).not.toHaveAttribute('data-refinance-scroll')
+    if (width === 390) {
+      await page.getByRole('button', { name: 'So sánh khoản vay', exact: true }).click()
+      await expect(page.locator('html')).toHaveAttribute('data-refinance-scroll', 'smooth')
+    }
     expect(errors).toEqual([])
   })
 }

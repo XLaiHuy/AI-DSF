@@ -5,7 +5,7 @@ import { liveApiCookie } from './live-api'
 
 for (const width of [1280, 390, 320]) {
   test('Hội thoại giám định giữ số tiền và kỳ hạn ở ' + width + 'px', async ({ context, page, baseURL }, info) => {
-    await context.addCookies([{ name: 'fincopilot_e2e_mode', value: 'phase-two', url: baseURL! }])
+    await context.addCookies([liveApiCookie(baseURL)])
     await page.setViewportSize({ width, height: width === 1280 ? 800 : 844 })
     const errors: string[] = []
     page.on('pageerror', error => errors.push(error.message))

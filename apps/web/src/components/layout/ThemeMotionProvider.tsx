@@ -1,7 +1,7 @@
 'use client'
 
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
-import { darkPreference, motionKey, motionPreference, themeKey } from '@/lib/theme-preferences'
+import { darkPreference, motionKey, motionPreference, syncThemeColor, themeKey } from '@/lib/theme-preferences'
 
 type Theme = 'light' | 'dark'
 type Preferences = { theme?: Theme; motion: boolean; darkSystem: boolean; reduceSystem: boolean }
@@ -61,6 +61,7 @@ export function ThemeMotionProvider({ children }: { children: ReactNode }) {
     document.documentElement.dataset.theme = theme
     document.documentElement.style.colorScheme = theme
     document.documentElement.dataset.motion = reducedMotion ? 'off' : 'on'
+    syncThemeColor(theme)
   }, [preferences, theme, reducedMotion])
 
   function toggleTheme() {
@@ -71,6 +72,7 @@ export function ThemeMotionProvider({ children }: { children: ReactNode }) {
     root.dataset.themeSwitching = 'true'
     root.dataset.theme = next
     root.style.colorScheme = next
+    syncThemeColor(next)
     void root.offsetHeight
     switchingFrame.current = requestAnimationFrame(() => {
       switchingFrame.current = null

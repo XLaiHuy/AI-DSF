@@ -27,6 +27,7 @@ import { investmentLabels, refinanceDraft, type InvestmentFilter, type Investmen
 import { RefinanceWorkspace } from './RefinanceWorkspace'
 import { ContractFeeTiers, ContractMissingFields } from './ContractMissingFields'
 import { LifeGoalWorkspace } from './LifeGoalWorkspace'
+import { useSurveyResultScroll } from './useSurveyResultScroll'
 
 const InvestmentGrowthChart = dynamic(() => import('@/components/charts/InvestmentGrowthChart').then(module => module.InvestmentGrowthChart), { ssr: false })
 const LoanAmortizationChart = dynamic(() => import('@/components/charts/LoanAmortizationChart').then(module => module.LoanAmortizationChart), { ssr: false })
@@ -120,6 +121,7 @@ export default function SurveyWorkspace({ handoff }: { handoff: Handoff }) {
   const queryClient = useQueryClient()
   const profile = useQuery(profileQuery).data?.profile
   const result = tab === 'refinance' || tab === 'goal' ? undefined : resultsByTab[tab]
+  const { resultsRef, submittedResult } = useSurveyResultScroll(result)
   const [ignoredManualAuditId, setIgnoredManualAuditId] = useState<string>()
   const manualAuditId = handoff.mode === 'manual' && !handoff.sessionId && handoff.auditId !== ignoredManualAuditId ? handoff.auditId : undefined
   const [manualLoadError, setManualLoadError] = useState<string>()
@@ -256,6 +258,7 @@ export default function SurveyWorkspace({ handoff }: { handoff: Handoff }) {
 
   function changeTab(next: Tab) {
     if (next === tab) return
+    submittedResult.current = null
     request.current?.abort()
     request.current = null
     setTab(next)
@@ -308,6 +311,7 @@ export default function SurveyWorkspace({ handoff }: { handoff: Handoff }) {
       }, { schema: SurveyLoanResponseSchema, signal })
       if (request.current !== controller || signal.aborted) return
       const next: Result = { tab: 'loan', data, amount, term, cashflow }
+      if (!overrides) submittedResult.current = next
       setResult(next)
       if (next.data.meta?.savedToHistory) void queryClient.invalidateQueries({ queryKey: surveyHistoryQuery.queryKey })
     } catch (failure) {
@@ -360,6 +364,7 @@ export default function SurveyWorkspace({ handoff }: { handoff: Handoff }) {
         next = { tab, data, inputs: input.data.offers }
       }
       if (request.current !== controller || signal.aborted) return
+      submittedResult.current = next
       setResult(next)
       if (next.data.meta?.savedToHistory) void queryClient.invalidateQueries({ queryKey: surveyHistoryQuery.queryKey })
     } catch (failure) {
@@ -521,7 +526,7 @@ export default function SurveyWorkspace({ handoff }: { handoff: Handoff }) {
           </Card>
           </fieldset>
         </form>}
-        <div className="survey-results-column">
+        <div ref={resultsRef} className="survey-results-column">
         {tab === 'invest' && <div role="group" aria-label="Nhóm đầu tư" className="flex flex-wrap gap-2">
           {investmentFilters.map(([value, label]) => <Button key={value} type="button" size="sm" className="rounded-full"
             variant={investmentFilter === value ? 'default' : 'outline'} aria-pressed={investmentFilter === value}

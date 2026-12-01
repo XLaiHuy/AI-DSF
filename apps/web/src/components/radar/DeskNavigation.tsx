@@ -34,12 +34,12 @@ const subscribeConnection = (listener: () => void) => {
 }
 
 const destinations = [
-  { label: 'Trợ lý & Giám định', href: ROUTES.forensic, icon: Sparkles },
-  { label: 'Bảng tin & Thị trường', href: ROUTES.home, icon: Newspaper },
-  { label: 'Khảo sát & Tính toán', href: ROUTES.survey, icon: Calculator },
-  { label: 'Hồ sơ tài chính', href: ROUTES.profile, icon: Wallet },
-  { label: 'Lịch sử đọc tin', href: '/?feed=history', icon: Clock3 },
-  { label: 'Vận hành', href: ROUTES.admin, icon: Settings2 },
+  { label: 'Trợ lý & Giám định', mobileLabel: 'Trợ lý', href: ROUTES.forensic, icon: Sparkles },
+  { label: 'Bảng tin & Thị trường', mobileLabel: 'Bảng tin', href: ROUTES.home, icon: Newspaper },
+  { label: 'Khảo sát & Tính toán', mobileLabel: 'Khảo sát', href: ROUTES.survey, icon: Calculator },
+  { label: 'Hồ sơ tài chính', mobileLabel: 'Hồ sơ', href: ROUTES.profile, icon: Wallet },
+  { label: 'Lịch sử đọc tin', mobileLabel: null, href: '/?feed=history', icon: Clock3 },
+  { label: 'Vận hành', mobileLabel: null, href: ROUTES.admin, icon: Settings2 },
 ] as const
 
 export function DeskMark() {
@@ -68,9 +68,9 @@ export function DeskNavigation({ collapsed, setCollapsed }: { collapsed: boolean
   const { theme, toggleTheme } = useThemeMotion()
   const { viewerKey, startFreshForensic } = useWorkspaceSession()
   const user = session.data?.kind === 'user' ? session.data.user : undefined
-  const market = pathname === ROUTES.home || pathname.startsWith('/radar')
-  const destination = market ? destinations[1] : destinations.find(({ href }) => href !== '/' && !href.includes('?') &&
-    (pathname === href || pathname.startsWith(href + '/')))
+  const market = pathname === ROUTES.home || pathname === ROUTES.radar || pathname.startsWith(ROUTES.radar + '/')
+  const activePath = market ? ROUTES.home : pathname
+  const destination = destinations.find(({ href }) => activePath === href || activePath.startsWith(href + '/'))
   const profile = pathname === ROUTES.profile ? ROUTES.profile : ROUTES.profile + '?returnTo=' + encodeURIComponent(pathname)
   const themeLabel = theme === 'dark' ? 'Chuyển sang giao diện sáng' : 'Chuyển sang giao diện tối'
   const ThemeIcon = theme === 'dark' ? Sun : Moon
@@ -81,6 +81,10 @@ export function DeskNavigation({ collapsed, setCollapsed }: { collapsed: boolean
   function prefetchProfile() {
     void queryClient.prefetchQuery(profileQuery)
     void queryClient.prefetchQuery(surveyHistoryQuery)
+  }
+
+  function prefetchMarket() {
+    void queryClient.prefetchQuery(marketOverviewQuery)
   }
 
   function newConversation() {
@@ -111,7 +115,7 @@ export function DeskNavigation({ collapsed, setCollapsed }: { collapsed: boolean
       {destinations.filter(item => item.href !== ROUTES.admin || user?.role === 'ADMIN').map(({ label, href, icon: Icon }) =>
         <Link className="desk-nav-item" key={href} href={href} title={label} aria-current={destination?.href === href ? 'page' : undefined}
           onNavigate={close}
-          onPointerEnter={href === ROUTES.home ? () => void queryClient.prefetchQuery(marketOverviewQuery) : href === ROUTES.profile ? prefetchProfile : undefined}>
+          onPointerEnter={href === ROUTES.home ? prefetchMarket : href === ROUTES.profile ? prefetchProfile : undefined}>
           <Icon aria-hidden="true" /><span>{label}</span>
         </Link>)}
       {market && controls && <button className="desk-nav-item" aria-label="Chủ đề & thời gian" title="Chủ đề & thời gian"
@@ -127,7 +131,8 @@ export function DeskNavigation({ collapsed, setCollapsed }: { collapsed: boolean
     </div>
   </>
 
-  return <nav className="desk-nav" aria-label="Điều hướng chính">
+  return <>
+  <nav className="desk-nav" aria-label="Điều hướng chính">
     <div className="desk-topbar">
       <div className="desk-topbar-crumb">
         <button type="button" className="desk-icon-button desk-menu" ref={menuButton} aria-label="Menu điều hướng"
@@ -161,4 +166,15 @@ export function DeskNavigation({ collapsed, setCollapsed }: { collapsed: boolean
       <div className="desk-sidebar">{sidebar}</div>
     </dialog> : <div id="desk-destinations" className="desk-sidebar">{sidebar}</div>}
   </nav>
+  {mobile && <nav className="desk-bottom-nav print-hidden" aria-label="Điều hướng nhanh di động">
+    {destinations.map(({ mobileLabel, href, icon: Icon }) => {
+      if (!mobileLabel) return null
+      const prefetch = href === ROUTES.home ? prefetchMarket : href === ROUTES.profile ? prefetchProfile : undefined
+      return <Link key={href} href={href} aria-current={destination?.href === href ? 'page' : undefined}
+        onPointerEnter={prefetch} onFocus={prefetch}>
+        <Icon size={18} aria-hidden="true" /><span>{mobileLabel}</span>
+      </Link>
+    })}
+  </nav>}
+  </>
 }

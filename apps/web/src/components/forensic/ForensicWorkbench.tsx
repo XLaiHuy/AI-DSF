@@ -5,7 +5,7 @@ import {
   type ForensicAuditFields, type ForensicAuditStage, type ForensicGuidance, type ForensicHandoff,
 } from '@fincopilot/shared-types'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowUp, Bot, ChartNoAxesCombined, Check, FileText, LoaderCircle, Newspaper, Plus, QrCode, RotateCcw, ShieldAlert, ShieldCheck, Wallet, X } from 'lucide-react'
+import { ArrowUp, Bot, Camera, ChartNoAxesCombined, Check, FileText, LoaderCircle, Newspaper, Plus, QrCode, RotateCcw, ShieldAlert, ShieldCheck, Wallet, X } from 'lucide-react'
 import { FinCopilotSignatureMark } from '@/components/brand/FinCopilotSignatureMark'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
@@ -199,6 +199,7 @@ export function ForensicWorkbench({ handoff, uploadMaxMb, pdfMaxPages, threadId,
   const [conversationSession, setConversationSession] = useWorkspaceField('forensic', 'conversationSession')
   const [dragging, setDragging] = useState(false)
   const input = useRef<HTMLInputElement>(null)
+  const cameraInput = useRef<HTMLInputElement>(null)
   const attach = useRef<HTMLButtonElement>(null)
   const textarea = useRef<HTMLTextAreaElement>(null)
   const [scrollRoot, setScrollRoot] = useState<HTMLDivElement | null>(null)
@@ -849,8 +850,14 @@ export function ForensicWorkbench({ handoff, uploadMaxMb, pdfMaxPages, threadId,
               if (event.currentTarget.files) addFiles(event.currentTarget.files)
               event.currentTarget.value = ''
             }} />
+          <input ref={cameraInput} aria-label="Chụp ảnh tài liệu hoặc mã QR" type="file" accept="image/*" capture="environment"
+            hidden disabled={Boolean(pending)}
+            onChange={(event) => {
+              if (event.currentTarget.files) addFiles(event.currentTarget.files)
+              event.currentTarget.value = ''
+            }} />
           <Label htmlFor="forensic-text" className="sr-only">{promptLabel}</Label>
-          <div className="forensic-input-mirror min-w-0 flex-1 self-center text-sm leading-6 sm:text-base" data-value={pending ? '' : draft}>
+          <div className="forensic-input-mirror min-w-0 flex-1 self-center text-base leading-6" data-value={pending ? '' : draft}>
             <textarea id="forensic-text" ref={textarea} value={pending ? '' : draft} rows={1}
               aria-label={promptLabel}
               maxLength={followingUp ? 2000 : 50000} disabled={Boolean(pending) || loadingDemo || restoringReport || !conversationSession || !session.isSuccess}
@@ -872,12 +879,16 @@ export function ForensicWorkbench({ handoff, uploadMaxMb, pdfMaxPages, threadId,
               disabled={Boolean(pending) || loadingDemo || !conversationSession} aria-label={attachmentLabel} title={attachmentLabel} onClick={() => input.current?.click()} type="button">
               <Plus size={16} aria-hidden="true" /> <span>Đính kèm</span>
             </Button>
+            <Button variant="ghost" className="forensic-composer-tool forensic-camera-tool" type="button"
+              disabled={Boolean(pending) || loadingDemo || !conversationSession} onClick={() => cameraInput.current?.click()}>
+              <Camera size={16} aria-hidden="true" /> <span>Chụp ảnh</span>
+            </Button>
             <Button variant="ghost" className="forensic-composer-tool" type="button" disabled={Boolean(pending) || loadingDemo || !conversationSession}
               aria-label={examples[0].label} onClick={() => void selectDemo(examples[0])}><QrCode size={16} aria-hidden="true" /> <span>QR mẫu</span></Button>
             <Button variant="ghost" className="forensic-composer-tool" type="button" disabled={Boolean(pending) || loadingDemo || !conversationSession}
               aria-label={examples[1].label} onClick={() => void selectDemo(examples[1])}><FileText size={16} aria-hidden="true" /> <span>Hợp đồng mẫu</span></Button>
           </div>
-          <Button type="submit" className="size-10 shrink-0 rounded-full p-0" aria-label={submitLabel}
+          <Button type="submit" className="forensic-send-button size-10 shrink-0 rounded-full p-0" aria-label={submitLabel}
             disabled={Boolean(pending) || loadingDemo || restoringReport || !conversationSession || !session.isSuccess || !(draft.trim() || files.length || entity)}>
             <ArrowUp size={18} aria-hidden="true" />
           </Button>

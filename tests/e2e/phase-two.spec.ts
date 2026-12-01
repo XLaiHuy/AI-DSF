@@ -116,7 +116,7 @@ for (const [name, viewport] of Object.entries(viewports)) {
     expect(chat.status()).toBe(200)
     await expect(page.getByRole('article', { name: 'Câu trả lời của FinCopilot' })).toContainText('95/100')
     await expect(page.getByRole('textbox', { name: 'Câu hỏi tiếp theo' }).locator('xpath=ancestor::form'))
-      .toHaveCSS('position', 'static')
+      .toHaveCSS('position', /^(static|relative)$/)
     await verifyLayout(page, info, 'forensic-report')
 
     const [download] = await Promise.all([

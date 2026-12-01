@@ -1,8 +1,9 @@
 import { expect, test } from '@playwright/test'
+import { liveApiCookie } from './live-api'
 
 test('reviews quoted terms and hands them off to comparison at 320px and 360px', async ({ page, context, request, baseURL }) => {
   test.setTimeout(60_000)
-  await context.addCookies([{ name: 'fincopilot_e2e_mode', value: 'phase-two', url: baseURL! }])
+  await context.addCookies([liveApiCookie(baseURL)])
   await context.grantPermissions(['clipboard-read', 'clipboard-write'])
   const audit = await context.request.post('/api/v1/forensic/audit', { data: {
     claimedEntityName: 'Home Credit',
@@ -15,8 +16,9 @@ test('reviews quoted terms and hands them off to comparison at 320px and 360px',
   expect(await report.json()).not.toHaveProperty('extractedContractTerms')
   const xray = await context.request.get(path + '/contract-xray')
   expect((await xray.json()).terms.disbursementDate).toEqual({ value: '2024-01-31', evidenceQuote: 'ngày giải ngân: 31/01/2024' })
+  const outsiderMode = liveApiCookie(baseURL)
   for (const privatePath of [path + '/contract-xray', '/api/v1/calculator/manual-from-audit/' + auditId]) {
-    expect((await request.get(privatePath, { headers: { cookie: 'fincopilot_e2e_mode=phase-two' } })).status()).toBe(404)
+    expect((await request.get(privatePath, { headers: { cookie: `${outsiderMode.name}=${outsiderMode.value}` } })).status()).toBe(404)
   }
   const fee = await context.request.get('/api/v1/survey/refinance/from-audit/' + auditId)
   expect(await fee.json()).toMatchObject({ earlySettlementFeePct: '2',
@@ -81,7 +83,7 @@ test('reviews quoted terms and hands them off to comparison at 320px and 360px',
 })
 
 test('calculates an AUTO savings-and-loan plan on mobile and saves the calculated goal', async ({ page, context, baseURL }) => {
-  await context.addCookies([{ name: 'fincopilot_e2e_mode', value: 'phase-two', url: baseURL! }])
+  await context.addCookies([liveApiCookie(baseURL)])
   const userId = '15111111-1111-4111-8111-111111111111'
   await page.route('**/api/v1/auth/session', route => route.fulfill({ json: {
     kind: 'user', user: { id: userId, email: 'goal@example.test', displayName: 'Người lập kế hoạch', authProvider: 'EMAIL', role: 'USER' },

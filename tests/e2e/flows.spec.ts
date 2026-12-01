@@ -177,6 +177,20 @@ const source = {
 for (const viewport of [...viewports, { width: 320, height: 844 }]) {
   test('Survey offers, charts and history at ' + viewport.width + 'px', async ({ page }, info) => {
     await page.setViewportSize(viewport)
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await page.addInitScript(() => {
+      const scrollIntoView = Element.prototype.scrollIntoView
+      Element.prototype.scrollIntoView = function (options) {
+        if (this.matches('.survey-results-column') && typeof options === 'object') {
+          const { dataset } = document.documentElement
+          dataset.surveyScrollCount = String(Number(dataset.surveyScrollCount ?? 0) + 1)
+          dataset.surveyScrollBehavior = options.behavior
+        }
+        scrollIntoView.call(this, options)
+      }
+    })
+    const expectResultScrolls = (count: number) => expect.poll(() => page.evaluate(() =>
+      Number(document.documentElement.dataset.surveyScrollCount ?? 0))).toBe(viewport.width <= 1020 ? count : 0)
     const errors: string[] = []
     page.on('pageerror', (error) => errors.push(error.message))
     page.on('console', (message) => {
@@ -261,6 +275,7 @@ for (const viewport of [...viewports, { width: 320, height: 844 }]) {
       await expect(page.getByText('Phù hợp hồ sơ 62/100')).toBeVisible()
       await expect(chart('Lịch trả nợ theo dòng tiền').locator('svg.recharts-surface')).toBeVisible()
     }
+    await expectResultScrolls(useCases.length)
     expect(casesSeen.map(({ loanUseCase }) => loanUseCase)).toEqual(useCases.map(([loanUseCase]) => loanUseCase))
     await expect(chart('Lãi công bố và chi phí thực tế (EAR)').locator('svg.recharts-surface')).toBeVisible()
     await expect(chart('Tỷ lệ trả nợ (DTI)').locator('svg.recharts-surface')).toBeVisible()
@@ -301,6 +316,7 @@ for (const viewport of [...viewports, { width: 320, height: 844 }]) {
     await page.getByLabel('Gói A · Phí tất toán (% dư nợ)').fill('2')
     await submit.click()
     await expect(page.getByRole('heading', { name: 'Tất toán vào tháng 6' })).toBeVisible()
+    await expectResultScrolls(useCases.length + 1)
     await page.getByRole('heading', { name: 'Tất toán vào tháng 6' }).scrollIntoViewIfNeeded()
     await page.screenshot({ path: info.outputPath('manual.png') })
     expect(savedManual?.inputParams.offers).toHaveLength(3)
@@ -317,11 +333,15 @@ for (const viewport of [...viewports, { width: 320, height: 844 }]) {
     await expect(page.getByLabel('Gói A · Tháng tất toán trước hạn')).toHaveValue('6')
     await expect(chart('Lịch trả nợ theo dòng tiền').locator('svg.recharts-surface')).toBeVisible()
     await noOverflow()
+    await expectResultScrolls(0)
 
     await page.getByRole('tab', { name: 'Tích lũy & Mục tiêu' }).click()
     await page.getByRole('button', { name: 'Đầu tư / tích lũy' }).click()
+    await expectResultScrolls(0)
     await submit.click()
     await expect(page.getByRole('heading', { name: /Tiết kiệm kỳ hạn/ })).toBeVisible()
+    await expectResultScrolls(1)
+    if (viewport.width <= 1020) await expect(page.locator('html')).toHaveAttribute('data-survey-scroll-behavior', 'auto')
     await expect(page.getByRole('heading', { name: /Tích lũy định kỳ/ })).toBeVisible()
     await page.getByRole('button', { name: 'Quỹ mở', exact: true }).click()
     await expect(page.getByRole('heading', { name: /Tiết kiệm kỳ hạn/ })).toHaveCount(0)
