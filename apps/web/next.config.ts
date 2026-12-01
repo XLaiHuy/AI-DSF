@@ -35,7 +35,7 @@ const config: NextConfig = {
     }]
   },
   devIndicators: false,
-  experimental: { optimizePackageImports: ['lucide-react', 'recharts'] },
+  experimental: { optimizePackageImports: ['lucide-react', 'recharts'], proxyTimeout: 120_000 },
   onDemandEntries: { maxInactiveAge: 15 * 60_000, pagesBufferLength: 10 },
   async rewrites() {
     const apiOrigin = (process.env.API_INTERNAL_URL || `http://localhost:${process.env.API_PORT ?? '4000'}`).replace(/\/+$/, '')

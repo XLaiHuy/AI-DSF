@@ -80,6 +80,9 @@ const loanDefaults = {
 } satisfies Record<LoanUseCase, { label: string; amount: string; term: string }>
 const rateLabels = { FIXED: 'Cố định', FLOATING: 'Thả nổi', PROMO_THEN_FLOATING: 'Ưu đãi rồi thả nổi', VARIABLE_NAV: 'Biến động theo NAV' }
 const percent = (value: string) => value.includes('.') ? value.replace(/0+$/, '').replace(/\.$/, '') : value
+const normalizeEntityLabel = (value: string) =>
+  value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replaceAll('đ', 'd').replace(/\s+/g, ' ').trim()
+
 const hasHighApr = (value: string) => {
   if (!validChartAmount(value)) return false
   const [whole, fraction = ''] = value.split('.')
@@ -258,25 +261,76 @@ export default function SurveyWorkspace({ handoff }: { handoff: Handoff }) {
     setError('')
   }
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    if (request.current || restoring || tab === 'refinance' || tab === 'goal' || (tab === 'manual' && importingManual)) return
-    const term = Number(tab === 'invest' ? form.invest : form.loan)
-    if (tab !== 'manual' && !SurveyTermMonthsSchema.safeParse(term).success) {
+  async function executeLoanQuery(overrides?: { productCategory?: SurveyLoanRequest['productCategory']; loanUseCase?: LoanUseCase | '' }) {
+    if (request.current || restoring) return
+    const term = Number(form.loan)
+    if (!SurveyTermMonthsSchema.safeParse(term).success) {
       setError('Nhập kỳ hạn nguyên từ 1 đến 600 tháng.')
       return
     }
-    if (tab === 'loan' && [income, expense, debt].some(Boolean) && ![income, expense, debt].every(Boolean)) {
+    if ([income, expense, debt].some(Boolean) && ![income, expense, debt].every(Boolean)) {
       setError('Nhập đủ thu nhập, chi phí và khoản trả nợ để tính tỷ lệ trả nợ trên thu nhập (DTI). Nhập 0 nếu không phát sinh.')
       return
     }
     const gracePeriodMonths = form.gracePeriodMonths.trim() ? Number(form.gracePeriodMonths) : undefined
-    if (tab === 'loan' && gracePeriodMonths != null && (!Number.isInteger(gracePeriodMonths) || gracePeriodMonths < 0 || gracePeriodMonths >= term)) {
+    if (gracePeriodMonths != null && (!Number.isInteger(gracePeriodMonths) || gracePeriodMonths < 0 || gracePeriodMonths >= term)) {
       setError('Thời gian ân hạn gốc phải là số nguyên từ 0 và nhỏ hơn kỳ hạn vay.')
       return
     }
-    if (tab === 'loan' && form.firstPaymentDate && form.disbursementDate && form.firstPaymentDate <= form.disbursementDate) {
+    if (form.firstPaymentDate && form.disbursementDate && form.firstPaymentDate <= form.disbursementDate) {
       setError('Ngày trả kỳ đầu phải sau ngày giải ngân.')
+      return
+    }
+    const nextCategory = overrides?.productCategory ?? category
+    const nextUseCase = overrides?.loanUseCase !== undefined ? overrides.loanUseCase : loanUseCase
+    const controller = new AbortController()
+    request.current = controller
+    setLoading(true)
+    setError('')
+    const { signal } = controller
+    try {
+      const amount = stripSpacedAmount(form.principal)
+      const data = await apiClient.post('/survey/loan', {
+        principalVnd: amount, termMonths: term, productCategory: nextCategory, loanUseCase: nextUseCase || undefined, priority,
+        customPurposeNote: nextUseCase === '' ? form.customPurposeNote.trim() || undefined : undefined,
+        checkEntityName: form.entity.trim() || undefined, rateShockDeltaPct: decimal(form.shock) || undefined,
+        disbursementDate: form.disbursementDate || undefined,
+        firstPaymentDate: form.firstPaymentDate || undefined,
+        gracePeriodMonths,
+        ...source,
+        dtiOverride: income && expense && debt ? {
+          monthlyIncomeVnd: stripSpacedAmount(income), monthlyExpenseVnd: stripSpacedAmount(expense),
+          existingDebtPaymentVnd: stripSpacedAmount(debt),
+        } : undefined,
+      }, { schema: SurveyLoanResponseSchema, signal })
+      if (request.current !== controller || signal.aborted) return
+      const next: Result = { tab: 'loan', data, amount, term }
+      setResult(next)
+      if (next.data.meta?.savedToHistory) void queryClient.invalidateQueries({ queryKey: surveyHistoryQuery.queryKey })
+    } catch (failure) {
+      if (request.current !== controller || signal.aborted) return
+      if (failure instanceof ApiError && failure.errorCode === 'ERR_TRUST_FILTER_BLOCKED' && form.entity.trim()) {
+        window.location.assign(handoffRoutes.trustFilterToForensic({ claimedEntity: form.entity.trim() }))
+      }
+      setError(failure instanceof ApiError ? failure.message : 'Không thể tải kết quả tính toán.')
+    } finally {
+      if (request.current === controller) {
+        request.current = null
+        setLoading(false)
+      }
+    }
+  }
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (request.current || restoring || tab === 'refinance' || tab === 'goal' || (tab === 'manual' && importingManual)) return
+    if (tab === 'loan') {
+      await executeLoanQuery()
+      return
+    }
+    const term = Number(form.invest)
+    if (tab === 'invest' && !SurveyTermMonthsSchema.safeParse(term).success) {
+      setError('Nhập kỳ hạn nguyên từ 1 đến 600 tháng.')
       return
     }
     const controller = new AbortController()
@@ -286,23 +340,7 @@ export default function SurveyWorkspace({ handoff }: { handoff: Handoff }) {
     const { signal } = controller
     try {
       let next: Result
-      if (tab === 'loan') {
-        const amount = stripSpacedAmount(form.principal)
-        const data = await apiClient.post('/survey/loan', {
-          principalVnd: amount, termMonths: term, productCategory: category, loanUseCase: loanUseCase || undefined, priority,
-          customPurposeNote: loanUseCase === '' ? form.customPurposeNote.trim() || undefined : undefined,
-          checkEntityName: form.entity.trim() || undefined, rateShockDeltaPct: decimal(form.shock) || undefined,
-          disbursementDate: form.disbursementDate || undefined,
-          firstPaymentDate: form.firstPaymentDate || undefined,
-          gracePeriodMonths,
-          ...source,
-          dtiOverride: income && expense && debt ? {
-            monthlyIncomeVnd: stripSpacedAmount(income), monthlyExpenseVnd: stripSpacedAmount(expense),
-            existingDebtPaymentVnd: stripSpacedAmount(debt),
-          } : undefined,
-        }, { schema: SurveyLoanResponseSchema, signal })
-        next = { tab, data, amount, term }
-      } else if (tab === 'invest') {
+      if (tab === 'invest') {
         const initial = stripSpacedAmount(form.initial)
         const data = await apiClient.post('/survey/investment', {
           productCategory: investmentFilter === 'ALL' ? undefined : investmentFilter,
@@ -323,9 +361,6 @@ export default function SurveyWorkspace({ handoff }: { handoff: Handoff }) {
       if (next.data.meta?.savedToHistory) void queryClient.invalidateQueries({ queryKey: surveyHistoryQuery.queryKey })
     } catch (failure) {
       if (request.current !== controller || signal.aborted) return
-      if (failure instanceof ApiError && failure.errorCode === 'ERR_TRUST_FILTER_BLOCKED' && form.entity.trim()) {
-        window.location.assign(handoffRoutes.trustFilterToForensic({ claimedEntity: form.entity.trim() }))
-      }
       setError(failure instanceof ApiError ? failure.message : 'Không thể tải kết quả tính toán.')
     } finally {
       if (request.current === controller) {
@@ -431,7 +466,8 @@ export default function SurveyWorkspace({ handoff }: { handoff: Handoff }) {
                 <MoneyField id="survey-expense" label="Chi phí sinh hoạt (VNĐ)" value={expense} onChange={(v) => setDtiEdits((old) => ({ ...old, expense: v }))} />
                 <MoneyField id="survey-debt" label="Nợ phải trả hiện tại (VNĐ)" value={debt} onChange={(v) => setDtiEdits((old) => ({ ...old, debt: v }))} />
                 <Field id="survey-shock" label="Cú sốc lãi suất từ Radar (điểm phần trăm)" value={form.shock} onChange={(v) => set('shock', v)} />
-                <div className="sm:col-span-2"><Field id="survey-entity" label="Tên ngân hàng / tổ chức cần kiểm tra" value={form.entity} onChange={(v) => set('entity', v)} freeText /></div>
+                <div className="sm:col-span-2"><Field id="survey-entity" label="Tên ngân hàng / tổ chức cần kiểm tra" value={form.entity} onChange={(v) => set('entity', v)}
+                  hint="Chỉ dùng để kiểm tra tổ chức có giấy phép NHNN trước khi tính; không lọc bớt danh sách gói vay bên dưới." freeText /></div>
               </>}
               {tab === 'invest' && <>
                 <MoneyField id="survey-initial" label="Vốn ban đầu (VNĐ)" value={form.initial} onChange={(v) => set('initial', v)} />
@@ -476,7 +512,12 @@ export default function SurveyWorkspace({ handoff }: { handoff: Handoff }) {
         {error && <p role="alert" className="rounded-xl border border-verdict-danger-border bg-verdict-danger-bg p-4 text-sm text-verdict-danger">{error}</p>}
         {result?.data.meta?.savedToHistory === false && <p role="status" className="text-sm text-muted-foreground">Kết quả chưa lưu được vào lịch sử.</p>}
         {result?.tab === 'loan' && result.data.meta?.catalogMatchNote && <p className="text-sm text-muted-foreground">{result.data.meta.catalogMatchNote}</p>}
-        {result && <Results key={result.data.sessionId} result={result} investmentFilter={investmentFilter} />}
+        {result && <Results key={result.data.sessionId} result={result} investmentFilter={investmentFilter} loading={loading}
+          onSwitchCategory={(nextCategory) => {
+            setLoanUseCase('')
+            setCategory(nextCategory)
+            void executeLoanQuery({ productCategory: nextCategory, loanUseCase: '' })
+          }} />}
         </div>
       </div>
       <aside className="min-w-0 self-start lg:sticky lg:top-4" aria-label="Hướng dẫn đọc phương án">
@@ -506,17 +547,31 @@ export default function SurveyWorkspace({ handoff }: { handoff: Handoff }) {
   </main>
 }
 
-function Results({ result, investmentFilter }: { result: Result; investmentFilter: InvestmentFilter }) {
+function Results({ result, investmentFilter, loading, onSwitchCategory }: {
+  result: Result
+  investmentFilter: InvestmentFilter
+  loading?: boolean
+  onSwitchCategory?: (category: SurveyLoanRequest['productCategory']) => void
+}) {
   if (result.tab === 'invest' && result.queriedFilter !== 'ALL' && result.queriedFilter !== investmentFilter) {
     return <p role="status" className="text-sm text-muted-foreground">Bấm “Tính và xem phương án” để tra danh mục cho nhóm vừa chọn.</p>
   }
   if (!result.data.offers.length) {
     const status = result.tab === 'manual' ? undefined : result.data.meta?.catalogStatus
+    const alt = result.tab === 'loan' ? result.data.meta?.alternativeCategory : undefined
+    const noMatchReason = result.tab === 'loan' ? result.data.meta?.noMatchReason : undefined
+    const checkedInstitution = result.tab === 'loan' ? result.data.meta?.checkedInstitution : undefined
     const message = status === 'CATALOG_UNAVAILABLE' ? 'Kho sản phẩm tạm thời không kết nối được.'
       : status === 'EMPTY_CATALOG' ? 'Danh mục hiện chưa có sản phẩm đang dùng trong nhóm này.'
-        : status === 'NO_MATCH' ? 'Chưa có gói phù hợp. Hãy điều chỉnh số tiền, kỳ hạn hoặc chọn nhóm sản phẩm khác rồi tính lại.'
-        : 'Chưa có gói phù hợp với số tiền và kỳ hạn đã nhập.'
-    return <p role="status" className="rounded-xl border border-border bg-card p-5 text-sm">{message}</p>
+        : noMatchReason ?? (status === 'NO_MATCH' ? 'Chưa có gói phù hợp. Hãy điều chỉnh số tiền, kỳ hạn hoặc chọn nhóm sản phẩm khác rồi tính lại.'
+          : 'Chưa có gói phù hợp với số tiền và kỳ hạn đã nhập.')
+    return <div role="status" className="space-y-3 rounded-xl border border-border bg-card p-5 text-sm">
+      {checkedInstitution && <p className="text-xs font-medium text-muted-foreground">Đã xác minh giấy phép NHNN: {checkedInstitution.name}.</p>}
+      <p>{message}</p>
+      {alt && onSwitchCategory && <Button type="button" size="sm" disabled={loading} onClick={() => onSwitchCategory(alt.productCategory)}>
+        Chuyển sang {alt.productCategory === 'SECURED_LOAN' ? 'Vay có tài sản bảo đảm' : 'Vay tín chấp'} (có {alt.matchingCount} gói phù hợp)
+      </Button>}
+    </div>
   }
   if (result.tab === 'invest') return <InvestmentResults result={result} filter={investmentFilter} />
   if (result.tab === 'manual') return <ManualResults result={result} />
@@ -541,9 +596,17 @@ function LoanResults({ result }: { result: Extract<Result, { tab: 'loan' }> }) {
   const { data, amount, term } = result
   const offer = data.offers[open]
   const dti = offer.dtiAssessment
+  const checkedInstitution = data.meta?.checkedInstitution
+  const matchesChecked = (institutionName: string) => {
+    if (!checkedInstitution) return false
+    const left = normalizeEntityLabel(institutionName)
+    return left === normalizeEntityLabel(checkedInstitution.name) || left === normalizeEntityLabel(checkedInstitution.code)
+  }
   return <div className="space-y-4">
     <Card><CardHeader><CardTitle>Phương án từ danh mục</CardTitle>
-      <CardDescription>Ưu tiên độ tin cậy của nguồn, sau đó xếp theo tiêu chí chi phí bạn chọn.</CardDescription></CardHeader>
+      <CardDescription>Ưu tiên độ tin cậy của nguồn, sau đó xếp theo tiêu chí chi phí bạn chọn.</CardDescription>
+      {checkedInstitution && <p className="text-xs font-medium text-primary">Đã xác minh giấy phép NHNN: {checkedInstitution.name}.</p>}
+    </CardHeader>
       <CardContent className="space-y-3">{data.offers.map((item, index) => <div key={item.productId}
         className={`relative rounded-xl border p-4 [&_a]:relative [&_button:not([aria-pressed])]:relative ${open === index ? 'border-primary bg-accent/50' : 'border-border'}`}>
         <button type="button" aria-pressed={open === index} onClick={() => setOpen(index)} className="flex w-full flex-wrap justify-between gap-2 rounded text-left after:absolute after:inset-0 after:rounded-xl">
@@ -551,6 +614,7 @@ function LoanResults({ result }: { result: Extract<Result, { tab: 'loan' }> }) {
           <strong className="text-xl text-primary">{formatVnd(item.monthlyPaymentFirstVnd)} <span className="text-xs font-normal">/tháng</span></strong>
         </button>
         <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+          {matchesChecked(item.institutionName) && <Badge variant="secondary">Khớp tổ chức bạn kiểm tra</Badge>}
           <Badge variant={item.trustScore >= 90 ? 'safe' : 'warning'}>Uy tín {item.trustScore}/100</Badge>
           {item.fitScore != null && <Badge variant="outline">Phù hợp hồ sơ {item.fitScore}/100</Badge>}
           <span>Chi phí vay mỗi năm (APR) <TermInfo term="APR" /> <strong>{percent(item.effectiveAprPct)}%</strong></span>

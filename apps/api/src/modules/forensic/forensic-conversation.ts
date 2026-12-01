@@ -21,6 +21,7 @@ type ConversationAi = Pick<AiGatewayService, 'generateStructured'> & Partial<Pic
 export type ConversationThreadContext = { rollingSummary?: string; userMemory?: readonly string[]; pageContext?: Record<string, unknown> }
 
 const loanGoal = /^(?:(?:toi|minh|em|anh|chi) )?(?:(?:muon|can|tu van|hoi ve|tim hieu) )*vay(?: tien| von(?: kinh doanh)?| kinh doanh| mua nha| mua xe| tieu dung| tra gop| the chap| tin chap)?$/
+const loanWhere = /^(?:(?:toi|minh|em|anh|chi) )?(?:(?:muon|can|nen|tu van|hoi|tim hieu) )*(?:(?:ve )?(?:noi|cho|dia chi|kenh|ngan hang) vay(?: tien| von)?|vay(?: tien| von)? (?:thi )?(?:o dau|tai dau|ngan hang nao|ben nao))$/
 const investmentGoal = /^(?:(?:toi|minh|em|anh|chi) )?(?:(?:muon|can|nen|tu van|tim hieu) )*(?:dau tu(?: gi| the nao)?|quy mo)$/
 const savingsGoal = /^(?:(?:toi|minh|em|anh|chi) )?(?:(?:muon|can|nen|tu van|tim hieu) )*(?:gui tiet kiem|tiet kiem|tich luy)$/
 const question = /[?？]/u
@@ -76,9 +77,9 @@ export function surveyDomain(raw: string): SurveyDomain | undefined {
   raw = normalizeColloquialMoney(raw)
   const plain = stripVietnameseParticles(raw)
   const remainder = normalizeVietnamese(raw.replace(amountToken, ' ').replace(termToken, ' '))
-  if (loanComparison.test(plain) || loanGoal.test(plain) || /^(?:(?:toi|minh|em) )?vay bao nhieu(?: thi an toan| thi phu hop)?$/.test(plain) ||
-    loanGoal.test(remainder.replace(/(?: trong| ky han)? (?:co )?duoc khong$/, '')) ||
-    loanGoal.test(remainder.replace(/ (?:trong|ky han)$/, ''))) return 'LOAN'
+  const trimmedRemainder = remainder.replace(/(?: trong| ky han)? (?:co )?duoc khong$/, '').replace(/ (?:trong|ky han)$/, '')
+  if (loanComparison.test(plain) || loanGoal.test(plain) || loanWhere.test(plain) || /^(?:(?:toi|minh|em) )?vay bao nhieu(?: thi an toan| thi phu hop)?$/.test(plain) ||
+    loanGoal.test(trimmedRemainder) || loanWhere.test(trimmedRemainder)) return 'LOAN'
   if (investmentGoal.test(plain) || /^(?:(?:toi|minh|em) )?co .*\bnen dau tu gi$/.test(plain)) return 'INVEST'
   if (savingsGoal.test(plain) || savingsGoal.test(remainder.replace(/ (?:trong|ky han)$/, '')) ||
     /\b(?:muon|can|nen) (?:gui tiet kiem|tiet kiem|tich luy)\b/.test(plain)) return 'SAVINGS'
@@ -107,7 +108,7 @@ function updatesSurveySlots(raw: string) {
   raw = normalizeColloquialMoney(raw)
   const remainder = normalizeVietnamese(raw.replace(amountToken, ' ').replace(termToken, ' '))
   const qualifiers = remainder.replace(/^(?:neu )?(?:vay )?/, '').replace(/(?:^| )(?:co )?(?:duoc khong|thi sao|co phu hop khong)$/, '')
-  return /^(?:(?:toi|minh|em|doi|lai|sua|thanh|muon|can|khoang|so|tien|la|trong|voi|ky|han|them|luong|giu|nguyen|thoi|nhe|nha|a)\b\s*)*$/.test(qualifiers) &&
+  return /^(?:(?:toi|minh|em|doi|lai|sua|thanh|muon|can|khoang|so|tien|la|trong|vong|voi|ky|thoi|han|tra|gop|them|luong|giu|nguyen|thoi|nhe|nha|a)\b\s*)*$/.test(qualifiers) &&
     Boolean(raw.match(amountToken) || raw.match(termToken))
 }
 
@@ -116,13 +117,15 @@ function surveyContext(history: History) {
   for (const { role, content, intent } of history.slice(-6)) {
     // The first user turn can fall outside the six-turn window. Restore its summarized slots
     // only for survey navigation, after the current turn has passed evidence screening.
-    if (!slots.domain && role === 'assistant' && intent === 'NEEDS_DETAILS') {
+    if (!slots.domain && role === 'assistant' && (!intent || intent === 'NEEDS_DETAILS')) {
       const summary = content.match(/^Thông số (vay|đầu tư|tích lũy) bạn đã nhập là ([^.]+)\./u)
       const domain = (Object.keys(surveyLabels) as SurveyDomain[]).find(key => surveyLabels[key] === summary?.[1])
       if (domain && summary) slots = { domain, ...explicitSlots(summary[2]) }
     }
     if (role !== 'user' || !guidanceEligible(content)) continue
-    const domain = surveyDomain(content)
+    const detectedIntent = copilotIntent(content)
+    const domain = surveyDomain(content) ??
+      (detectedIntent === 'LOAN' || detectedIntent === 'INVEST' || detectedIntent === 'SAVINGS' ? detectedIntent : undefined)
     if (domain) {
       slots = { ...(slots.domain === domain ? slots : {}), domain, ...explicitSlots(content) }
     } else if ((slots.domain && updatesSurveySlots(content)) || personalCapital.test(stripVietnameseParticles(content))) {
@@ -357,12 +360,16 @@ export async function routeForensicConversation(
   }
   const hasCapital = Boolean(stated.amountVnd) && (personalCapital.test(plain) || updatesSurveySlots(rawText))
   const hasFinance = hasFinancialDomain(rawText, aliases)
+  const preservedSurvey = (previous.domain === 'LOAN' || previous.domain === 'INVEST' || previous.domain === 'SAVINGS') &&
+    (previous.amountVnd || previous.termMonths)
+    ? surveyGuide(previous.domain, previous) : undefined
   const fallback: Guidance | null = hasCapital ? {
     intent: 'NEEDS_DETAILS',
     message: 'Bạn muốn dùng khoản này để tiết kiệm, đầu tư hay lên kế hoạch cho một mục tiêu cụ thể?',
     suggestedPrompts: ['Tôi muốn tích lũy', 'Tôi muốn tìm hiểu cách đầu tư'],
     extractedSlots: { ...previous, ...stated },
   } : education ? { intent: 'FINANCIAL_EDUCATION', message: education }
+    : preservedSurvey ? preservedSurvey
     : (hasFinance && (lookingUp || ambiguousQuestion.test(plain))) || planningLanguage.test(plain) || previous.domain
       ? { intent: 'NEEDS_DETAILS', message: 'Bạn muốn tìm hiểu khái niệm nào hoặc đang cân nhắc quyết định tài chính gì?' }
       : null

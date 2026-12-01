@@ -479,4 +479,30 @@ describe('Verified Copilot tools', () => {
     await expect(routeForensicConversation({ rawText: 'Cần vay 100 triệu trong 36 tháng?' }, true, ai, undefined, undefined, copilot)).resolves.toBeNull()
     expect(copilot).not.toHaveBeenCalled()
   })
+
+  it('falls back to SECURED_LOAN for unspecified 800M loans while keeping explicit unsecured requests on UNSECURED_LOAN', async () => {
+    const { prisma, run } = setup()
+    prisma.financialProduct.findMany
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{ ...bank, productCategory: 'SECURED_LOAN', institution: { name: 'ACB' } }])
+    prisma.financialProduct.count.mockResolvedValueOnce(6)
+    const fallbackResult = await run('Vay 800tr trong 12 tháng')
+    expect(fallbackResult.richCard).toMatchObject({
+      kind: 'LOAN_PLAN',
+      principalVnd: '800000000',
+      termMonths: 12,
+      categoryLabel: 'Vay thế chấp',
+      topOffers: [expect.objectContaining({ institutionName: 'ACB' })],
+    })
+    expect(fallbackResult.message).toContain('Vay thế chấp')
+
+    prisma.financialProduct.findMany.mockResolvedValueOnce([])
+    prisma.financialProduct.count.mockResolvedValueOnce(6)
+    const explicitResult = await run('Vay tín chấp 800tr trong 12 tháng')
+    expect(explicitResult.richCard).toMatchObject({
+      kind: 'LOAN_PLAN',
+      categoryLabel: 'Vay tín chấp',
+      topOffers: [],
+    })
+  })
 })

@@ -148,6 +148,19 @@ export const SurveyLoanResponseSchema = z.strictObject({
     errorCode: z.literal('ERR_AI_DEGRADED_FALLBACK').optional(),
     catalogStatus: catalogStatus.optional(),
     catalogMatchNote: z.string().optional(),
+    noMatchReason: z.string().optional(),
+    alternativeCategory: z.strictObject({
+      productCategory: LoanCategory,
+      matchingCount: z.number().int().positive(),
+      minAmountVnd: nonnegativeDecimal,
+      maxAmountVnd: nonnegativeDecimal,
+      minTermMonths: SurveyTermMonthsSchema,
+      maxTermMonths: SurveyTermMonthsSchema,
+    }).optional(),
+    checkedInstitution: z.strictObject({
+      code: z.string(),
+      name: z.string(),
+    }).optional(),
     ...savedMetadata,
   }).optional(),
 })

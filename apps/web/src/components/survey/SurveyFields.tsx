@@ -13,13 +13,15 @@ export const methodLabels = {
 export const fieldStyle = 'min-h-11 w-full min-w-0 rounded-lg border border-input bg-background px-3 py-2 text-sm'
 export const decimal = (value: string) => value.trim().replace(',', '.')
 
-export function Field({ id, label, value, onChange, term, optional, freeText, date, min }: {
-  id: string; label: string; value: string; onChange: (value: string) => void; term?: boolean; optional?: boolean; freeText?: boolean; date?: boolean; min?: number
+export function Field({ id, label, value, onChange, term, optional, freeText, date, min, hint }: {
+  id: string; label: string; value: string; onChange: (value: string) => void; term?: boolean; optional?: boolean; freeText?: boolean; date?: boolean; min?: number; hint?: string
 }) {
   return <div className="min-w-0 space-y-1.5"><Label htmlFor={id}>{label}</Label>
     <Input id={id} value={value} onChange={(event) => onChange(event.target.value)}
+      aria-describedby={hint ? `${id}-hint` : undefined}
       type={date ? 'date' : term ? 'number' : 'text'} inputMode={date ? undefined : term ? 'numeric' : freeText ? 'text' : 'decimal'}
       min={term ? (min ?? 1) : undefined} max={term ? 600 : undefined} step={term ? 1 : undefined} required={term && !optional} />
+    {hint && <p id={`${id}-hint`} className="text-xs text-muted-foreground">{hint}</p>}
   </div>
 }
 

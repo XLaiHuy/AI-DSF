@@ -13,7 +13,9 @@ const port = z.coerce.number().int().min(1).max(65535)
 const mib = 1024 * 1024
 
 export async function bootstrap() {
-  const app = await NestFactory.create<NestFastifyApplication>(AppModule, new FastifyAdapter())
+  const app = await NestFactory.create<NestFastifyApplication>(AppModule, new FastifyAdapter({
+    trustProxy: ['127.0.0.1', '::1', '10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16'],
+  }))
 
   try {
     const config = app.get(ConfigService)

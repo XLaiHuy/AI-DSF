@@ -133,4 +133,39 @@ describe('pre-audit context and routing', () => {
       })
     }
   })
+
+  it('preserves loan slots across where-to-borrow follow-ups and repayment terms even without Redis', async () => {
+    const { redis, store } = localStore()
+    const ai = { generateStructured: vi.fn().mockRejectedValue(new Error('offline')) } as unknown as AiGatewayService
+    const service = new ForensicService({} as PrismaService, ai, new ConfigService(), undefined, undefined, store)
+    const conversationId = randomUUID()
+    const send = (rawText: string) => service.screenAudit({ conversationId, rawText }, [], owner)
+
+    const turn1 = await send('Vay 800tr thì ở đâu')
+    expect(turn1).toMatchObject({ intent: 'NEEDS_DETAILS', extractedSlots: { domain: 'LOAN', amountVnd: '800000000' } })
+    const turn2 = await send('Tư vấn về nơi vay')
+    expect(turn2).toMatchObject({ intent: 'NEEDS_DETAILS', extractedSlots: { domain: 'LOAN', amountVnd: '800000000' } })
+    const turn3 = await send('Trả trong 12 tháng')
+    expect(turn3).toMatchObject({
+      intent: 'NEEDS_DETAILS',
+      extractedSlots: { domain: 'LOAN', amountVnd: '800000000', termMonths: 12 },
+      cta: { href: '/survey?mode=loan&amount=800000000&term=12' },
+    })
+
+    const statelesReply = await routeForensicConversation({
+      rawText: 'Trả trong 12 tháng',
+      preAuditHistory: [
+        { role: 'user', content: 'Vay 800tr thì ở đâu' },
+        { role: 'assistant', content: 'Thông số vay bạn đã nhập là 800 000 000 đ. Bạn muốn trả trong bao lâu?', intent: 'NEEDS_DETAILS' },
+        { role: 'user', content: 'Tư vấn về nơi vay' },
+        { role: 'assistant', content: 'Thông số vay bạn đã nhập là 800 000 000 đ. Bạn muốn trả trong bao lâu?', intent: 'NEEDS_DETAILS' },
+      ],
+    }, false, ai)
+    expect(statelesReply).toMatchObject({
+      intent: 'NEEDS_DETAILS',
+      extractedSlots: { domain: 'LOAN', amountVnd: '800000000', termMonths: 12 },
+      cta: { href: '/survey?mode=loan&amount=800000000&term=12' },
+    })
+    redis.onModuleDestroy()
+  })
 })

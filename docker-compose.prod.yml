@@ -71,7 +71,9 @@ services:
       AI_FAST_MODEL: ${AI_FAST_MODEL:-}
       AI_JEV_MODEL: ${AI_JEV_MODEL:-}
       UPLOAD_MAX_MB: ${UPLOAD_MAX_MB:-20}
-      PDF_MAX_PAGES: ${PDF_MAX_PAGES:-5}
+      PDF_MAX_PAGES: ${PDF_MAX_PAGES:-25}
+    ports:
+      - '127.0.0.1:${API_PORT:-4000}:4000'
     depends_on:
       postgres:
         condition: service_healthy
@@ -85,13 +87,13 @@ services:
       args:
         API_INTERNAL_URL: ${API_INTERNAL_URL:-http://api:4000}
         UPLOAD_MAX_MB: ${UPLOAD_MAX_MB:-20}
-        PDF_MAX_PAGES: ${PDF_MAX_PAGES:-5}
+        PDF_MAX_PAGES: ${PDF_MAX_PAGES:-25}
     mem_limit: 1g
     logging: *bounded-logs
     restart: unless-stopped
     environment:
       UPLOAD_MAX_MB: ${UPLOAD_MAX_MB:-20}
-      PDF_MAX_PAGES: ${PDF_MAX_PAGES:-5}
+      PDF_MAX_PAGES: ${PDF_MAX_PAGES:-25}
     ports:
       - '127.0.0.1:${WEB_PORT:-3000}:3000'
     depends_on:

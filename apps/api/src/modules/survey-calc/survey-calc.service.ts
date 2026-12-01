@@ -2,7 +2,7 @@ import { BadRequestException, Injectable, Optional, Logger, InternalServerErrorE
 import { Prisma, type FinancialProduct } from '@prisma/client'
 import { randomUUID } from 'node:crypto'
 import {
-  AI_TASK_SCHEMAS, DataProvenance, InterestBasis, InvestmentCategory, LoanFormulaVerificationStatus, LoanUseCase, RateType,
+  AI_TASK_SCHEMAS, DataProvenance, InterestBasis, InvestmentCategory, LoanCategory, LoanFormulaVerificationStatus, LoanUseCase, RateType,
   SurveyRefinanceHandoffSchema, SurveyRefinanceTermsSchema, SurveySessionDetailResponseSchema, handoffRoutes,
   type LifeGoalPlanRequest, type ManualCompareRequest, type ManualCompareResponse, type SessionContext,
   type SurveyInvestRequest, type SurveyInvestResponse, type SurveyLoanRequest, type SurveyLoanResponse, type SurveySessionDetailResponse,
@@ -144,6 +144,15 @@ function dtiAssessment(input: SurveyLoanRequest['dtiOverride'], payment: string)
   }
 }
 
+const loanCategoryLabels: Record<z.infer<typeof LoanCategory>, string> = {
+  UNSECURED_LOAN: 'Vay tín chấp',
+  SECURED_LOAN: 'Vay có tài sản bảo đảm',
+}
+
+function formatVndSpaced(value: Prisma.Decimal | string) {
+  return new D(value).toFixed(0).replace(/\B(?=(\d{3})+(?!\d))/g, ' ') + ' đ'
+}
+
 function highestScheduledPayment(schedule: readonly { paymentVnd: string }[]) {
   return D.max(...schedule.map(({ paymentVnd }) => paymentVnd)).toFixed(0)
 }
@@ -215,9 +224,84 @@ export class SurveyCalcService {
       MBB: ['mb', 'ngan hang tmcp quan doi'], ACB: ['ngan hang tmcp a chau'],
       CTG: ['ngan hang tmcp cong thuong viet nam'], AGR: ['ngan hang nong nghiep va phat trien nong thon viet nam'],
     }
-    if (!institutions.some(({ name: registeredName, code }) =>
+    const matched = institutions.find(({ name: registeredName, code }) =>
       [normalizeVietnamese(registeredName), normalizeVietnamese(code), ...(aliases[code] ?? [])].includes(normalized),
-    )) block()
+    )
+    if (!matched) block()
+    return matched
+  }
+
+  private async noMatchDiagnostics(
+    input: SurveyLoanRequest,
+    principal: Prisma.Decimal,
+    calcMethod: Prisma.StringFilter,
+    options: { verifiedBanksOnly?: boolean; institutionCodes?: readonly string[]; excludedInstitutionCodes?: readonly string[] },
+  ) {
+    if (!this.prisma.financialProduct?.aggregate) return {}
+    const purpose = LoanUseCase.safeParse(input.loanUseCase).data
+    const compatible = purpose && compatibleCatalogUseCases[purpose]
+    const institution = {
+      trustStatus: 'LICENSED' as const,
+      ...(options.verifiedBanksOnly ? { licenseIssuer: 'NHNN', institutionType: 'BANK' } : {}),
+      ...(options.institutionCodes?.length || options.excludedInstitutionCodes?.length ? {
+        code: {
+          ...(options.institutionCodes?.length ? { in: [...options.institutionCodes] } : {}),
+          ...(options.excludedInstitutionCodes?.length ? { notIn: [...options.excludedInstitutionCodes] } : {}),
+        },
+      } : {}),
+    }
+    const common = {
+      ...activeCatalogRates(), calcMethod, institution,
+      dataProvenance: { in: input.enableWebFallback === false ? ['CATALOG_VERIFIED'] : [...DataProvenance.options] },
+    } satisfies Prisma.FinancialProductWhereInput
+    const altCategory = input.productCategory === 'UNSECURED_LOAN' ? 'SECURED_LOAN' : 'UNSECURED_LOAN'
+    const [currentAgg, altAgg] = await Promise.all([
+      this.prisma.financialProduct.aggregate({
+        where: { ...common, productCategory: input.productCategory, ...(compatible && { loanUseCase: { in: [...compatible] } }) },
+        _min: { minAmountVnd: true, minTermMonths: true },
+        _max: { maxAmountVnd: true, maxTermMonths: true },
+      }).catch(() => null),
+      this.prisma.financialProduct.aggregate({
+        where: {
+          ...common, productCategory: altCategory,
+          minAmountVnd: { lte: principal }, maxAmountVnd: { gte: principal },
+          minTermMonths: { lte: input.termMonths }, maxTermMonths: { gte: input.termMonths },
+        },
+        _count: { _all: true },
+        _min: { minAmountVnd: true, minTermMonths: true },
+        _max: { maxAmountVnd: true, maxTermMonths: true },
+      }).catch(() => null),
+    ])
+
+    let noMatchReason: string | undefined
+    const label = loanCategoryLabels[input.productCategory]
+    const minAmt = currentAgg?._min.minAmountVnd
+    const maxAmt = currentAgg?._max.maxAmountVnd
+    const minTerm = currentAgg?._min.minTermMonths
+    const maxTerm = currentAgg?._max.maxTermMonths
+    if (minAmt != null && maxAmt != null && minTerm != null && maxTerm != null) {
+      if (principal.gt(maxAmt)) {
+        noMatchReason = `Các gói ${label} trong danh mục hiện hỗ trợ tối đa ${formatVndSpaced(maxAmt)} (kỳ hạn ${minTerm}–${maxTerm} tháng). Khoản vay ${formatVndSpaced(principal)} vượt hạn mức ${label.toLowerCase()}.`
+      } else if (principal.lt(minAmt)) {
+        noMatchReason = `Các gói ${label} trong danh mục áp dụng từ ${formatVndSpaced(minAmt)} (kỳ hạn ${minTerm}–${maxTerm} tháng).`
+      } else if (input.termMonths > maxTerm || input.termMonths < minTerm) {
+        noMatchReason = `Các gói ${label} trong danh mục hỗ trợ kỳ hạn ${minTerm}–${maxTerm} tháng (khoản vay ${formatVndSpaced(minAmt)}–${formatVndSpaced(maxAmt)}).`
+      } else {
+        noMatchReason = `Chưa có gói ${label.toLowerCase()} khớp đồng thời số tiền ${formatVndSpaced(principal)} và kỳ hạn ${input.termMonths} tháng.`
+      }
+    }
+
+    const matchingCount = altAgg?._count._all ?? 0
+    const alternativeCategory = matchingCount > 0 && altAgg?._min.minAmountVnd != null && altAgg?._max.maxAmountVnd != null &&
+      altAgg._min.minTermMonths != null && altAgg._max.maxTermMonths != null ? {
+      productCategory: altCategory as z.infer<typeof LoanCategory>,
+      matchingCount,
+      minAmountVnd: altAgg._min.minAmountVnd.toFixed(0),
+      maxAmountVnd: altAgg._max.maxAmountVnd.toFixed(0),
+      minTermMonths: altAgg._min.minTermMonths,
+      maxTermMonths: altAgg._max.maxTermMonths,
+    } : undefined
+    return { noMatchReason, alternativeCategory }
   }
 
   private async profile(session: SessionContext) {
@@ -267,7 +351,7 @@ export class SurveyCalcService {
     verifiedBanksOnly?: boolean; deterministic?: boolean; persistDtiOverride?: boolean
     institutionCodes?: readonly string[]; excludedInstitutionCodes?: readonly string[]
   } = {}): Promise<SurveyLoanResponse> {
-    await this.checkTrust(input.checkEntityName)
+    const checkedInstitution = await this.checkTrust(input.checkEntityName)
     const shock = new D(input.rateShockDeltaPct ?? 0).toDecimalPlaces(3)
     if (shock.abs().gt(200)) invalid('Mức điều chỉnh lãi suất nằm ngoài phạm vi mô phỏng.')
     const principal = new D(input.principalVnd).toDecimalPlaces(0)
@@ -385,6 +469,9 @@ export class SurveyCalcService {
     })
     if (!offers.length && rateOutOfRange) invalid('Lãi suất hằng năm sau điều chỉnh phải từ 0% đến 200%.')
     const catalogStatus = catalog.catalogStatus === 'AVAILABLE' && !offers.length ? 'NO_MATCH' as const : catalog.catalogStatus
+    const noMatchInfo = !offers.length && catalogStatus === 'NO_MATCH'
+      ? await this.noMatchDiagnostics(input, principal, { in: [...loanMethods] }, options)
+      : {}
     const priorityField = {
       LOWEST_APR: 'effectiveAprPct', LOWEST_MONTHLY_PAYMENT: 'monthlyPaymentFirstVnd', LOWEST_TOTAL_COST: 'totalInterestAndFeesVnd',
     } as const
@@ -413,6 +500,9 @@ export class SurveyCalcService {
       trustFilterSummary: { totalLicensedFound: offers.length, blockedEntities: [] },
     }
     const meta = { degradedMode, catalogStatus, savedToHistory: true,
+      ...(checkedInstitution && { checkedInstitution }),
+      ...(noMatchInfo.noMatchReason && { noMatchReason: noMatchInfo.noMatchReason }),
+      ...(noMatchInfo.alternativeCategory && { alternativeCategory: noMatchInfo.alternativeCategory }),
       ...(input.loanUseCase && compatibleCatalogUseCases[input.loanUseCase] && { catalogMatchNote:
         'Kết quả có thể gồm gói vay tương đương để tham khảo. Hãy xác nhận với bên cho vay xem mục đích của bạn có được chấp nhận.' }),
       ...(degradedMode ? { errorCode: 'ERR_AI_DEGRADED_FALLBACK' as const } : {}) }

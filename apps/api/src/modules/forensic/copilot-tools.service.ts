@@ -292,8 +292,12 @@ export class CopilotToolsService {
     const { includeBanks, excludeBanks } = copilotBankCodes(input.rawText)
     const requestedFinanceCompany = includeBanks.some(code => ['FEC', 'HMC', 'MCR'].includes(code))
     const loanUseCase = copilotLoanUseCase(goalNote ?? '') ?? (requestedFinanceCompany ? 'CONSUMER_FLAT_INSTALLMENT' : undefined)
-    const category = loanUseCase ? loanUseCaseCategory[loanUseCase] : /\bthe chap\b/.test(normalizeVietnamese(input.rawText))
+    const plain = normalizeVietnamese(input.rawText)
+    const category = loanUseCase ? loanUseCaseCategory[loanUseCase] : /\bthe chap\b/.test(plain)
       ? 'SECURED_LOAN' : 'UNSECURED_LOAN'
+    const explicitUnsecured = Boolean(loanUseCase && loanUseCaseCategory[loanUseCase] === 'UNSECURED_LOAN')
+      || requestedFinanceCompany
+      || /\btin chap\b/.test(plain)
     const checked = SurveyLoanRequestSchema.safeParse({
       principalVnd: amount, termMonths: term, loanUseCase, productCategory: category,
       priority: 'LOWEST_APR', enableWebFallback: true,
@@ -306,15 +310,32 @@ export class CopilotToolsService {
     const debt = profile?.values.existingDebtPaymentVnd
     const dtiOverride = income != null && expense != null && debt != null
       ? { monthlyIncomeVnd: income, monthlyExpenseVnd: expense, existingDebtPaymentVnd: debt } : undefined
+    const loanOptions = {
+      verifiedBanksOnly: !requestedFinanceCompany, deterministic: true, persistDtiOverride: !profile?.inline,
+      ...(includeBanks.length ? { institutionCodes: includeBanks } : {}),
+      ...(excludeBanks.length ? { excludedInstitutionCodes: excludeBanks } : {}),
+    }
+    let effectiveCategory: 'UNSECURED_LOAN' | 'SECURED_LOAN' = category
+    let switchedToSecured = false
     const result = await this.step(trace, 'LOAN_SURVEY', async () => {
-      const data = await this.survey.loan({ ...terms, dtiOverride }, input.session, {
-        verifiedBanksOnly: !requestedFinanceCompany, deterministic: true, persistDtiOverride: !profile?.inline,
-        ...(includeBanks.length ? { institutionCodes: includeBanks } : {}),
-        ...(excludeBanks.length ? { excludedInstitutionCodes: excludeBanks } : {}),
-      })
+      let data = await this.survey.loan({ ...terms, dtiOverride }, input.session, loanOptions)
       if (data.meta?.catalogStatus === 'CATALOG_UNAVAILABLE') throw new Error('Catalog unavailable')
+      if (!data.offers.length && data.meta?.catalogStatus === 'NO_MATCH' && category === 'UNSECURED_LOAN' && !explicitUnsecured) {
+        const secured = await this.survey.loan(
+          { ...terms, productCategory: 'SECURED_LOAN', loanUseCase: undefined, dtiOverride },
+          input.session,
+          loanOptions,
+        )
+        if (secured.offers.length) {
+          data = secured
+          effectiveCategory = 'SECURED_LOAN'
+          switchedToSecured = true
+        }
+      }
       return { data, empty: !data.offers.length, summary: data.offers.length
-        ? 'Đã đối chiếu gói của tổ chức cho vay có giấy phép và phân loại nguồn lãi suất.'
+        ? switchedToSecured
+          ? 'Khoản vay vượt hạn mức tín chấp; đã đối chiếu gói Vay thế chấp có giấy phép.'
+          : 'Đã đối chiếu gói của tổ chức cho vay có giấy phép và phân loại nguồn lãi suất.'
         : 'Chưa tìm thấy gói phù hợp với số tiền và kỳ hạn đã nhập.' }
     })
     const openSurveyHref = result?.meta?.savedToHistory
@@ -323,7 +344,7 @@ export class CopilotToolsService {
     const dti = result?.dtiAssessment
     const richCard = result && {
       kind: 'LOAN_PLAN' as const, principalVnd: terms.principalVnd, termMonths: terms.termMonths,
-      categoryLabel: marketCategories[category],
+      categoryLabel: marketCategories[effectiveCategory],
       profileUsed: Boolean(dtiOverride), dtiPct: dti?.bestOfferDtiPct ?? profile?.baseline?.dtiPct ?? null,
       dtiRiskBand: dti?.riskBand ?? profile?.baseline?.riskBand ?? 'UNAVAILABLE' as const,
       disposableCashflowVnd: dti?.disposableCashflowVnd ?? profile?.baseline?.disposableVnd ?? null, openSurveyHref,
@@ -334,10 +355,14 @@ export class CopilotToolsService {
     }
     const best = result?.offers[0]
     const message = best
-      ? 'Với khoản vay ' + formatCaseAmount(terms.principalVnd) + ' trong ' + terms.termMonths +
-        ' tháng, gói đứng đầu của ' + offerNames(best).institutionName + ' có khoản trả tháng đầu ' +
-        formatCaseAmount(best.monthlyPaymentFirstVnd) + '. Bạn nên so cả tổng lãi và phí, rồi xem khoản trả có tăng sau ưu đãi không.'
-      : result ? (includeBanks.length ? 'Chưa tìm thấy gói phù hợp tại ngân hàng bạn nêu.' : 'Danh mục ngân hàng chưa có gói phù hợp với số tiền và kỳ hạn bạn nhập.')
+      ? switchedToSecured
+        ? 'Khoản vay ' + formatCaseAmount(terms.principalVnd) + ' vượt hạn mức vay tín chấp trong danh mục (tối đa 600 000 000 đ) nên thường cần tài sản bảo đảm. Dưới đây là phương án Vay thế chấp tham khảo: gói đứng đầu của ' +
+          offerNames(best).institutionName + ' có khoản trả tháng đầu ' + formatCaseAmount(best.monthlyPaymentFirstVnd) + '. Bạn nên so cả tổng lãi và phí, rồi xem khoản trả có tăng sau ưu đãi không.'
+        : 'Với khoản vay ' + formatCaseAmount(terms.principalVnd) + ' trong ' + terms.termMonths +
+          ' tháng, gói đứng đầu của ' + offerNames(best).institutionName + ' có khoản trả tháng đầu ' +
+          formatCaseAmount(best.monthlyPaymentFirstVnd) + '. Bạn nên so cả tổng lãi và phí, rồi xem khoản trả có tăng sau ưu đãi không.'
+      : result
+        ? (includeBanks.length ? 'Chưa tìm thấy gói phù hợp tại ngân hàng bạn nêu.' : result.meta?.noMatchReason ?? 'Danh mục ngân hàng chưa có gói phù hợp với số tiền và kỳ hạn bạn nhập.')
         : 'Chưa đối chiếu được danh mục ngân hàng. Bạn có thể mở Khảo sát để thử lại.'
     return {
       intent: 'FINANCIAL_EDUCATION', message, richCard,

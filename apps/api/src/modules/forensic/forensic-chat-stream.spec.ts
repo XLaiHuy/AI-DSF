@@ -408,4 +408,30 @@ describe('Forensic SSE route', () => {
     expect(events.slice(1, -1).map(({ delta }) => delta).join('')).toContain('hãy dừng lại')
     expect(events.at(-1)).toEqual({ done: true, meta: { llmProvider: null, degradedMode: true, intent: 'FINANCIAL_QA' } })
   })
+
+  it('gives distinct deterministic recall and clarification offline answers on a CAUTION audit', async () => {
+    const cautionAudit: ForensicAuditResponse = {
+      ...audit,
+      verdictLevel: 'CAUTION',
+      riskScore: 35,
+      deterministicOverride: false,
+      privacyProof: { ...audit.privacyProof, rawTextMasked: 'Mình trả tiền ăn cho bạn này qua MoMo, xem giúp mã QR này có ổn không?' },
+      aiNarrative: 'Mã QR chưa thấy dấu hiệu lừa đảo rõ rệt nhưng cần đối chiếu tên người nhận trước khi chuyển.',
+      immediateActions: ['Đối chiếu tên người nhận trong ứng dụng trước khi xác nhận.'],
+    }
+    const { inject } = await setup(true, [], cautionAudit)
+    const clarify = ForensicFollowUpResponseSchema.parse((await inject('Là sao?', true)).json())
+    expect(clarify.answer).toContain('Cần thận trọng (35/100)')
+    expect(clarify.answer).toContain('đối chiếu tên người nhận')
+
+    const recallFirst = ForensicFollowUpResponseSchema.parse((await inject('Tôi đã hỏi gì?', true)).json())
+    expect(recallFirst.answer).toContain('Mã QR chưa thấy dấu hiệu lừa đảo')
+
+    const recall = ForensicFollowUpResponseSchema.parse((await inject('Tôi đã hỏi gì?', true, [
+      { role: 'user', content: 'Là sao?' },
+      { role: 'assistant', content: clarify.answer },
+    ])).json())
+    expect(recall.answer).toContain('Là sao?')
+    expect(recall.answer).toContain('Mã QR chưa thấy dấu hiệu lừa đảo')
+  })
 })

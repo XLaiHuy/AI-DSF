@@ -158,4 +158,27 @@ describe('Copilot thread persistence and transport', () => {
     await turn
     expect(remembered).toBe(true)
   })
+
+  it('passes conversationId to screenAudit and preserves intent on loaded turns', async () => {
+    const { prisma, service, screenAudit } = fixture()
+    prisma.copilotMessage.findMany.mockResolvedValue([
+      { id: 'm2', role: 'assistant', content: 'Thông số vay bạn đã nhập là 800 000 000 đ.', intent: 'NEEDS_DETAILS', createdAt: new Date() },
+      { id: 'm1', role: 'user', content: 'Vay 800tr thì ở đâu', intent: null, createdAt: new Date() },
+    ])
+    await service.chat(session, id, { question: 'Tư vấn về nơi vay' })
+    expect(screenAudit).toHaveBeenCalledWith(
+      {
+        conversationId: id,
+        rawText: 'Tư vấn về nơi vay',
+        preAuditHistory: [
+          { role: 'user', content: 'Vay 800tr thì ở đâu' },
+          { role: 'assistant', content: 'Thông số vay bạn đã nhập là 800 000 000 đ.', intent: 'NEEDS_DETAILS' },
+        ],
+      },
+      [],
+      session,
+      expect.objectContaining({ rollingSummary: undefined, userMemory: [] }),
+      undefined,
+    )
+  })
 })

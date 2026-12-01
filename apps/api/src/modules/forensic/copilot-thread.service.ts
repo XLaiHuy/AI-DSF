@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException } from '@nestjs/common'
 import {
   CopilotActionCardSchema, CopilotThreadDetailSchema, CopilotThreadSummarySchema, ForensicFollowUpResponseSchema,
+  ForensicGuidanceSchema,
   type CopilotPageContext, type CopilotThreadChat, type ForensicFollowUpResponse, type ForensicGuidance, type SessionContext,
 } from '@fincopilot/shared-types'
 import { type CopilotMessage, type CopilotThread, type Prisma } from '@prisma/client'
@@ -158,7 +159,7 @@ export class CopilotThreadService {
     const { linkedAuditId } = thread
     const answer = linkedAuditId
       ? await this.auditReply(session, linkedAuditId, { question: input.question, history }, context, emit, signal)
-      : await this.generalReply(session, input.question, turns, context, signal)
+      : await this.generalReply(session, id, input.question, turns, context, signal)
     signal?.throwIfAborted()
     const reply = await this.withThread(session, id, async (tx, current) => {
       // Replies can finish out of order. Compact the latest persisted history under the lock.
@@ -217,7 +218,14 @@ export class CopilotThreadService {
     const messages = await tx.copilotMessage.findMany({
       where: { threadId: id, ...(session && { thread: threadOwner(session) }) }, orderBy, take: contextWindow,
     })
-    return messages.reverse().map(message => ({ role: role(message), content: message.content }))
+    return messages.reverse().map(message => {
+      const parsedIntent = ForensicGuidanceSchema.shape.intent.safeParse(message.intent)
+      return {
+        role: role(message),
+        content: message.content,
+        ...(parsedIntent.success ? { intent: parsedIntent.data } : {}),
+      }
+    })
   }
 
   private async saveTurn(tx: Prisma.TransactionClient, thread: CopilotThread, turns: PreAuditTurn[], question: string,
@@ -256,8 +264,8 @@ export class CopilotThreadService {
     throw new Error('Copilot reply did not complete')
   }
 
-  private async generalReply(session: SessionContext, question: string, turns: readonly PreAuditTurn[], context: ConversationThreadContext, signal?: AbortSignal) {
-    const guide = await this.forensic.screenAudit({ rawText: question, preAuditHistory: turns.slice(-6) }, [], session, context, signal)
+  private async generalReply(session: SessionContext, threadId: string, question: string, turns: readonly PreAuditTurn[], context: ConversationThreadContext, signal?: AbortSignal) {
+    const guide = await this.forensic.screenAudit({ conversationId: threadId, rawText: question, preAuditHistory: turns.slice(-6) }, [], session, context, signal)
     if (guide?.type === 'guidance') return ForensicFollowUpResponseSchema.parse({
       answer: guide.message, richCard: guide.richCard, richCards: guide.richCards, toolTrace: guide.toolTrace, cta: guide.cta,
       meta: { llmProvider: null, degradedMode: false,

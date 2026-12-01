@@ -4,9 +4,13 @@
 	}
 
 	handle /api/v1/forensic/* {
-		reverse_proxy 127.0.0.1:3000 {
+		reverse_proxy 127.0.0.1:4000 {
 			flush_interval -1
 		}
+	}
+
+	handle /api/v1/* {
+		reverse_proxy 127.0.0.1:4000
 	}
 
 	handle {

@@ -509,4 +509,37 @@ describe('Survey API contracts', () => {
     expect(transaction.financialProduct.updateMany).not.toHaveBeenCalled()
     expect(first.isActive).toBe(false)
   })
+
+  it('returns noMatchReason, alternativeCategory, and checkedInstitution when NO_MATCH exceeds unsecured ceiling', async () => {
+    const { service, prisma } = setup([])
+    prisma.financialProduct.count.mockResolvedValue(6)
+    Object.assign(prisma.financialProduct, {
+      aggregate: vi.fn()
+        .mockResolvedValueOnce({
+          _min: { minAmountVnd: decimal('1000000'), minTermMonths: 6 },
+          _max: { maxAmountVnd: decimal('600000000'), maxTermMonths: 60 },
+        })
+        .mockResolvedValueOnce({
+          _count: { _all: 5 },
+          _min: { minAmountVnd: decimal('1000000'), minTermMonths: 1 },
+          _max: { maxAmountVnd: decimal('10000000000'), maxTermMonths: 420 },
+        }),
+    })
+    const result = SurveyLoanResponseSchema.parse(await service.loan({
+      principalVnd: '800000000',
+      termMonths: 12,
+      productCategory: 'UNSECURED_LOAN',
+      priority: 'LOWEST_APR',
+      checkEntityName: 'Acb',
+    }, session))
+    expect(result.meta).toMatchObject({
+      catalogStatus: 'NO_MATCH',
+      checkedInstitution: { code: 'ACB', name: 'ACB' },
+      noMatchReason: expect.stringContaining('600 000 000 đ'),
+      alternativeCategory: {
+        productCategory: 'SECURED_LOAN',
+        matchingCount: 5,
+      },
+    })
+  })
 })

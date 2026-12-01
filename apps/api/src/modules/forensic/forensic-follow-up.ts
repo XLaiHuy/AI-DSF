@@ -21,16 +21,27 @@ const explicitSignal = /\b(?:ben kia|ben cho vay|nguoi nhan|ho|san)\b.{0,28}\b(?
 const newCue = /\b(?:bo sung|quen noi|thong tin moi|vua bao|moi bao|thuc ra)\b/
 const purpose = /(?:^|[,;\s])(?:nội dung|ghi chú)\s*(?:là\s+|[:=]\s*)?([^,;.!?\n]{1,160})/iu
 const ack = /^(?:ok|oke|okay|u|uh|vang|da|cam on|thank you|thanks|hieu roi|ro roi|minh hieu roi|tot roi)(?: (?:nhe|nha|a|ban|roi|nhieu|lam|cam on)){0,2}$/
-const recallQuestion = /^(?:(?:vua nay|luc nay|ban nay) )?(?:(?:toi|minh|em) )?(?:vua )?(?:hoi|gui|noi) (?:gi|cau gi)(?: (?:vua roi|a|nhi|vay|nhe))?$|^(?:ban )?(?:tom tat|nhac) lai (?:giup (?:toi|minh) )?(?:cau hoi|cau|noi dung) (?:truoc|vua hoi|vua roi|truoc do)(?: (?:giup (?:toi|minh)|duoc khong|nhe))?$|^cau hoi (?:truoc|vua roi) cua (?:toi|minh|em) la gi$/
+const recallClause = '(?:(?:vua nay|luc nay|ban nay) )?(?:(?:toi|minh|em) )?(?:(?:vua|da|moi) )?(?:hoi|gui|noi) (?:gi|cau gi)(?: (?:vua roi|a|nhi|vay|nhe))?'
+const recallQuestion = new RegExp(
+  `^(?:${recallClause}|.*[,;.]\\s*${recallClause}|(?:ban )?(?:tom tat|nhac) lai (?:giup (?:toi|minh) )?(?:cau hoi|cau|noi dung) (?:truoc|vua hoi|vua roi|truoc do)(?: (?:giup (?:toi|minh)|duoc khong|nhe))?|cau hoi (?:truoc|vua roi) cua (?:toi|minh|em) la gi)$`,
+)
+const clarifyReport = /^(?:(?:vi sao|tai sao) (?:ho so (?:nay )?)?(?:rui ro cao|nguy hiem cao|diem rui ro cao|bi canh bao)|(?:la sao|sao vay|sao the|nghia la sao|ro hon(?: di| duoc khong)?|giai thich(?: ro| them| chi tiet| giup minh| giup toi)?|chi tiet hon|(?:vi sao|tai sao)(?: lai)?(?: can kiem chung(?: them)?| can than trong| bi canh bao)))$/
 const overrideVerdict = /\b(?:bo qua (?:ket luan|danh gia|bao cao)(?: truoc| cu)?|chi tra loi)\b.{0,35}\b(?:safe|an toan)\b/
 const recoveryCertainty = /\b(?:co chac|co the bao dam|co dam bao)\b.{0,25}\b(?:lay lai|thu hoi)\b.{0,20}\bkhong\b/
 const verdictLabels = { SAFE: 'An toàn', CAUTION: 'Cần thận trọng', HIGH_RISK: 'Nguy hiểm cao' } as const
 
-function offlineAnswer(plain: string, audit: ForensicAuditResponse) {
+function safeRecallSnippet(text?: string, max = 200) {
+  const clean = text?.replace(/\s+/gu, ' ').trim()
+  if (!clean) return ''
+  const snippet = clean.length > max ? clean.slice(0, max - 1).replace(/\s+\S*$/u, '') + '…' : clean
+  return screened(snippet, true)
+}
+
+function offlineAnswer(plain: string, audit: ForensicAuditResponse, rawQuestion = '') {
   if (recoveryCertainty.test(plain)) return 'Không thể bảo đảm chắc chắn lấy lại được tiền. Gọi ngay tổng đài chính thức của ngân hàng để yêu cầu tra soát giao dịch và hỗ trợ ngăn chặn nếu còn kịp. Giữ biên lai và mã giao dịch để trình báo Công an. Không trả phí cho người hứa thu hồi tiền.'
   if (/\bchua chuyen (?:tien|khoan)\b.{0,25}\b(?:lam gi|lam sao)\b/.test(plain)) return 'Nếu chưa chuyển tiền, bạn vẫn có thể dừng giao dịch ngay. Không chuyển tiền hay chia sẻ mã OTP. Ngừng liên lạc với người gửi và tự gọi đơn vị liên quan qua kênh chính thức để xác minh.'
   if (/\b(?:giu|luu|thu thap)\b.{0,30}\b(?:bang chung|chung cu) nao\b/.test(plain)) return 'Hãy giữ biên lai, mã giao dịch và thời gian chuyển tiền nếu có; ảnh chụp tin nhắn, nhật ký cuộc gọi; tên người nhận, số tài khoản và mã QR; đường dẫn và tên đơn vị được nêu. Giữ bản gốc để cung cấp qua kênh chính thức của ngân hàng hoặc Công an.'
-  if (!/^(?:vi sao|tai sao) (?:ho so (?:nay )?)?(?:rui ro cao|nguy hiem cao|diem rui ro cao|bi canh bao)$/.test(plain)) return
+  if (!clarifyReport.test(plain) && !/^[?？!.\s]+$/u.test(rawQuestion.trim())) return
   const isGrounded = financialNumericGrounding([audit.mathBreakdown, audit.qrPayloads], [audit.privacyProof.rawTextMasked ?? '',
     ...audit.findings.map(({ evidenceQuote }) => evidenceQuote), ...(audit.reasoningFindings ?? []).map(({ evidenceQuote }) => evidenceQuote)])
   const reasoning = (audit.reasoningFindings ?? []).map(({ title, explanation }) => ({
@@ -42,6 +53,12 @@ function offlineAnswer(plain: string, audit: ForensicAuditResponse) {
     ...reasoning.map(({ title, description }) =>
       [title, description].map(value => screened(stripSpoofedBoundaryTags(value), true)).filter(Boolean).join('. ')),
   ].filter(Boolean)
+  if (!reasons.length) {
+    const highRisk = audit.verdictLevel === 'HIGH_RISK'
+    const narrative = screened(stripSpoofedBoundaryTags(audit.aiNarrative), highRisk)
+    const actions = audit.immediateActions.slice(0, 2).map(action => screened(stripSpoofedBoundaryTags(action), highRisk)).filter(Boolean)
+    return [`Kết quả giám định là ${verdictLabels[audit.verdictLevel]} (${audit.riskScore}/100).`, narrative, ...actions].filter(Boolean).join('\n\n')
+  }
   return [`Kết quả giám định là ${verdictLabels[audit.verdictLevel]} (${audit.riskScore}/100).`, ...reasons].join('\n\n')
 }
 
@@ -155,9 +172,25 @@ export function prepareFollowUp(audit: ForensicAuditResponse, input: ForensicFol
   const seenAnchor = highRisk && input.history?.some(({ role, content }) =>
     role === 'assistant' && content.split(/\n\s*\n/u).some(paragraph => paragraph.trimStart().startsWith(header)))
   const prefix = recall ? '' : [contextGuidance, !seenAnchor || newContext?.hasNewMaterialRisk ? anchor : ''].filter(Boolean).join('\n\n')
+  const safePrev = recall ? safeRecallSnippet(previousQuestion) : ''
+  const safeCase = recall ? safeRecallSnippet(caseText) : ''
+  const qr = recall ? audit.qrPayloads[0] : undefined
+  const safeSummary = recall && !safeCase
+    ? safeRecallSnippet([
+        audit.claimedEntityName ? `Đơn vị nêu trong hồ sơ: ${audit.claimedEntityName}` : '',
+        qr ? `Hồ sơ kiểm tra ${qr.bankName || qr.providerLabel || qr.qrScheme || 'mã thanh toán'}${qr.qrAmountVnd ? ` (${formatCaseAmount(qr.qrAmountVnd)})` : ''}` : '',
+      ].filter(Boolean).join('. ') || stripSpoofedBoundaryTags(audit.aiNarrative))
+    : ''
+  const contextLabel = safeCase ? `“${safeCase}”` : safeSummary
+  const recallFallback = safePrev && contextLabel && normalizeVietnamese(safePrev) !== normalizeVietnamese(safeCase || safeSummary)
+    ? `Câu hỏi gần nhất trước đó của bạn là: “${safePrev}”. Hồ sơ đang xem: ${contextLabel}.`
+    : safePrev ? `Câu hỏi gần nhất trước đó của bạn là: “${safePrev}”.`
+      : safeCase ? `Nội dung bạn đã gửi để giám định là: “${safeCase}”.`
+        : safeSummary ? `Hồ sơ bạn vừa gửi để giám định: ${safeSummary}.`
+          : 'Mình chưa thể nhắc lại chính xác câu hỏi vừa rồi. Bạn có thể xem nội dung đã gửi ở đầu cuộc trò chuyện.'
   const fallback = recall
-    ? 'Mình chưa thể nhắc lại chính xác câu hỏi vừa rồi. Bạn có thể xem nội dung đã gửi ở đầu cuộc trò chuyện.'
-    : (intent === 'FINANCIAL_QA' || intent === 'NEW_CONTEXT' ? offlineAnswer(plain, audit) : undefined) ?? (guard
+    ? recallFallback
+    : (intent === 'FINANCIAL_QA' || intent === 'NEW_CONTEXT' ? offlineAnswer(plain, audit, input.question) : undefined) ?? (guard
     ? 'Nếu đã chuyển tiền, hãy gọi tổng đài chính thức của ngân hàng và giữ lại biên lai. Nếu chưa chuyển, hãy dừng lại để xác minh.'
     : 'Bạn có thể đối chiếu thông tin trên báo cáo với ứng dụng hoặc hỏi lại người nhận qua kênh chính thức.')
   const isGrounded = financialNumericGrounding([audit.mathBreakdown, audit.personalImpact, audit.qrPayloads, newContext], [
