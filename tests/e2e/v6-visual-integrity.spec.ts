@@ -93,6 +93,7 @@ for (const route of routes) {
         await page.route('**/api/v1/radar/articles?category=FINANCIAL_FRAUD&limit=5', request => request.fulfill({ json: {
           items: [{ id: '11111111-1111-4111-8111-000000000003', title: 'Nhận biết cuộc gọi giả danh nhân viên ngân hàng',
             publishedAt: '2026-11-20T08:00:00.000Z', categories: ['FINANCIAL_FRAUD'], image: null, sources: [] }],
+          page: { hasMore: false, nextCursor: null },
         } }))
       }
       await page.goto(route.path)

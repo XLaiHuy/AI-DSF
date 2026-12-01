@@ -1,5 +1,4 @@
 import { createHash } from 'node:crypto'
-import { portfolioDebtTotals } from '@fincopilot/financial-math'
 import { RadarSpotlightResponseSchema, ROUTES, type RadarSpotlightResponse, type SessionContext } from '@fincopilot/shared-types'
 import { Injectable } from '@nestjs/common'
 import type { Prisma } from '@prisma/client'
@@ -10,9 +9,10 @@ import { RedisService } from '../../common/redis.service'
 import { normalizeVietnamese } from '../forensic/data/trusted-institutions'
 import { copilotBankCodes } from '../forensic/copilot-input'
 import { publicThreatAlertWhere } from '../forensic/threat-draft'
-import { PortfolioService } from '../profile-auth/portfolio.service'
+import { PortfolioService, reconcilePortfolioDebt } from '../profile-auth/portfolio.service'
 import { ProactiveAlertsService } from './proactive-alerts.service'
 import { cleanArticleSummary, looksEnglishAnalysis } from './radar-article-insight'
+import { sourceBackedRateDelta } from './radar-source-grounding'
 
 const hour = 3_600_000
 const cacheKey = radarSpotlightCacheKey
@@ -36,7 +36,7 @@ const selectArticle = {
   sources: { where: { source: { isActive: true } }, orderBy: { sourceId: 'asc' }, take: 10,
     select: { sourceUrl: true, source: { select: { sourceKey: true, name: true, endpointUrl: true, isTrustedForAlerts: true } } } },
   impactAnalyses: { where: { analysisMode: 'GENERAL', profileId: null }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-    take: 1, select: { suggestedRateDelta: true } },
+    take: 1, select: { suggestedRateDelta: true, aiAssessmentJson: true } },
 } satisfies Prisma.MarketArticleSelect
 type Article = Prisma.MarketArticleGetPayload<{ select: typeof selectArticle }>
 type Story = { id: string; title: string; summary: string; publishedAt: string; categories: string[]; domains: string[];
@@ -64,7 +64,7 @@ function publicStory(article: Article, publishedAt: Date | null = article.publis
   return { id: article.id, title, summary: cleanPublic(article.summaryText), publishedAt: publishedAt.toISOString(), verified,
     categories: article.categories.map(item => item.categoryCode), domains: [...new Set(domains)],
     sourceName: article.sources[0]?.source.name?.trim().slice(0, 200) || null,
-    hasRateDelta: article.impactAnalyses[0]?.suggestedRateDelta != null }
+    hasRateDelta: sourceBackedRateDelta(article, article.impactAnalyses[0]) !== null }
 }
 
 function cleanPublic(value?: string | null, { headline = false, maskNames = false } = {}) {
@@ -184,33 +184,42 @@ export class RadarSpotlightService {
     return (await this.publicEdition(new Date())).response
   }
 
-  async forViewer(session: SessionContext): Promise<RadarSpotlightResponse> {
-    if (session.kind === 'guest') return this.publicDigest()
+  async forViewer(session: SessionContext, consent?: {
+    enabled: boolean; includeProfileGoal?: boolean; includeLoans?: boolean; includeMemory?: boolean
+  }): Promise<RadarSpotlightResponse> {
+    if (session.kind === 'guest' || !consent?.enabled) return this.publicDigest()
+    const { includeProfileGoal, includeLoans, includeMemory } = consent
+    if (!includeProfileGoal && !includeLoans && !includeMemory) return this.publicDigest()
     const { userId } = session
     const [profile, loans, goals] = await Promise.all([
       this.db.financialProfile.findUnique({ where: { userId }, select: {
-        primaryGoal: true, memoryEnabled: true, proactiveAlertsEnabled: true, dismissedAlertKeys: true,
-        existingDebtPaymentVnd: true, otherMonthlyDebtVnd: true,
+        primaryGoal: includeProfileGoal === true,
+        memoryEnabled: includeMemory === true,
+        proactiveAlertsEnabled: includeLoans === true || includeMemory === true,
+        dismissedAlertKeys: includeLoans === true || includeMemory === true,
+        existingDebtPaymentVnd: includeLoans === true, otherMonthlyDebtVnd: includeLoans === true,
       } }),
-      this.portfolio.getLoans(userId),
-      this.db.userFinancialGoal.findMany({ where: { userId }, take: 5, orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
-        select: { title: true, goalType: true } }),
+      includeLoans ? this.portfolio.getLoans(userId) : [],
+      includeProfileGoal ? this.db.userFinancialGoal.findMany({ where: { userId }, take: 5, orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
+        select: { title: true, goalType: true } }) : [],
     ])
-    const memories = profile?.memoryEnabled === false ? [] : await this.db.userMemory.findMany({ where: { userId }, take: 30,
+    const memories = !includeMemory || profile?.memoryEnabled === false ? [] : await this.db.userMemory.findMany({ where: { userId }, take: 30,
       orderBy: [{ lastUsedAt: 'desc' }, { id: 'asc' }], select: { factKey: true, summaryText: true } })
-    if (!profile && !loans.length && !goals.length && !memories.length) return this.publicDigest()
+    const primaryGoal = includeProfileGoal ? profile?.primaryGoal : null
+    const debtProfile = includeLoans ? profile : null
+    if (!primaryGoal && !debtProfile && !loans.length && !goals.length && !memories.length) return this.publicDigest()
     const banks = [...new Set([...loans.map(loan => loan.institutionName ?? ''), ...goals.map(goal => goal.title), ...memories.map(memory => memory.summaryText)]
       .flatMap(text => copilotBankCodes(text).includeBanks))].sort()
-    const topics = [...new Set([...(profile ? goalTopics[profile.primaryGoal] ?? [] : []),
+    const topics = [...new Set([...(primaryGoal ? goalTopics[primaryGoal] ?? [] : []),
       ...(loans.length ? ['INTEREST_RATE', 'BANKING'] : []), ...(goals.length ? ['INFLATION', 'MARKET'] : []),
       ...memories.flatMap(memory => memoryTopics[memory.factKey.split(':')[1]] ?? [])])].sort()
-    const otherDebt = (loans.length ? profile?.otherMonthlyDebtVnd : profile?.existingDebtPaymentVnd ?? profile?.otherMonthlyDebtVnd)?.toFixed() ?? '0'
-    const debt = portfolioDebtTotals(loans, otherDebt)
+    const debt = reconcilePortfolioDebt(loans, debtProfile)
     const now = new Date()
     const edition = await this.publicEdition(now)
     const fingerprint = createHash('sha256').update(JSON.stringify([
       userId, banks, topics, debt.totalMonthlyDebtVnd, loans.map(loan => [loan.id, loan.updatedAt]),
-      profile?.primaryGoal ?? null, profile?.proactiveAlertsEnabled ?? true, profile?.dismissedAlertKeys ?? null,
+      includeProfileGoal, includeLoans, includeMemory, primaryGoal,
+      profile?.proactiveAlertsEnabled ?? true, profile?.dismissedAlertKeys ?? null,
       goals.length, edition.response.generatedAt,
     ])).digest('hex')
     const key = cacheKey + ':user:' + fingerprint
@@ -223,8 +232,8 @@ export class RadarSpotlightService {
     const formatCash = (value: string) => cash.format(BigInt(new Decimal(value).toFixed(0, Decimal.ROUND_HALF_UP)))
     const summary = [
       debt.totalMonthlyDebtVnd !== '0' && `Trả nợ mỗi tháng ${formatCash(debt.totalMonthlyDebtVnd)} ₫`,
-      profile && goalLabels[profile.primaryGoal] && `Mục tiêu ${goalLabels[profile.primaryGoal]}`,
-      !profile && goals.length && `Đang theo dõi ${goals.length} mục tiêu`,
+      primaryGoal && goalLabels[primaryGoal] && `Mục tiêu ${goalLabels[primaryGoal]}`,
+      !primaryGoal && goals.length && `Đang theo dõi ${goals.length} mục tiêu`,
       alert?.monthlyDeltaVnd && `${alert.kind === 'PROMO_ENDING' ? 'Sắp hết ưu đãi' : 'Biến động lãi suất'}: khoản trả có thể đổi ${formatCash(alert.monthlyDeltaVnd)} ₫/tháng`,
     ].filter(Boolean).join(' · ') || null
     const result = digest(edition.stories, now, { banks, topics, summary })

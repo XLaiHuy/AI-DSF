@@ -50,15 +50,16 @@ function DeskFrame({ children }: { children: ReactNode }) {
   }
   const { controls } = useRadarDesk()
   const radar = pathname === ROUTES.home || pathname === ROUTES.radar
+  const Content = radar || pathname === ROUTES.survey ? 'div' : 'main'
   const className = radar ? controls?.isAlertsTab ? 'desk-shell desk-shell--alerts' : 'desk-shell' : 'desk-shell desk-shell--workspace'
   return <div className={className} data-collapsed={collapsed} data-keyboard-open={keyboardViewportHeight !== undefined || undefined}
     style={keyboardViewportHeight === undefined ? undefined : { '--desk-keyboard-viewport-height': `${keyboardViewportHeight}px` } as CSSProperties}>
     <AmbientBackdrop />
     <a className="skip-link" href="#main-content">Chuyển đến nội dung chính</a>
     <DeskNavigation collapsed={collapsed} setCollapsed={setCollapsed} />
-    <div id="main-content" tabIndex={-1} className={radar ? 'desk-route-content' : 'desk-workspace-content'}>
+    <Content id="main-content" tabIndex={-1} className={radar ? 'desk-route-content' : 'desk-workspace-content'}>
       <CopilotTriggerContext value={openCopilot}>{children}</CopilotTriggerContext>
-    </div>
+    </Content>
     {activeChat && <CopilotDrawer pageContext={activeChat} threadId={thread?.viewer === viewerKey ? thread?.id : undefined}
       onThread={id => setThread({ id, viewer: viewerKey })} onClose={() => setQuickChat(undefined)} />}
   </div>

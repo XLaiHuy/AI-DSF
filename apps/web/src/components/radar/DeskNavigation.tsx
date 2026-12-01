@@ -119,7 +119,10 @@ export function DeskNavigation({ collapsed, setCollapsed }: { collapsed: boolean
           <Icon aria-hidden="true" /><span>{label}</span>
         </Link>)}
       {market && controls && <button className="desk-nav-item" aria-label="Chủ đề & thời gian" title="Chủ đề & thời gian"
-        type="button" onClick={() => { close(); controls.openPanel('topics') }}><ListFilter aria-hidden="true" /><span>Chủ đề &amp; thời gian</span></button>}
+        type="button" onClick={event => {
+          close()
+          controls.openPanel('topics', mobile ? menuButton.current ?? event.currentTarget : event.currentTarget)
+        }}><ListFilter aria-hidden="true" /><span>Chủ đề &amp; thời gian</span></button>}
     </div>
     {collapsed && !mobile ? <button type="button" className="desk-nav-item desk-rail-history" title="Lịch sử trò chuyện"
       aria-label="Lịch sử trò chuyện" onClick={() => setCollapsed(false)}><Clock3 aria-hidden="true" /></button>

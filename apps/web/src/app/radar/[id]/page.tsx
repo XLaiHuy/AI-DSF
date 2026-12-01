@@ -30,7 +30,11 @@ const unsaved = () => false
 const dateTimeFormat = new Intl.DateTimeFormat('vi-VN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Ho_Chi_Minh' })
 const categoryLabels: Record<string, string> = { INTEREST_RATE: 'Lãi suất', BANKING: 'Ngân hàng', MARKET: 'Thị trường', POLICY: 'Chính sách', INFLATION: 'Lạm phát', FINANCIAL_FRAUD: 'Lừa đảo tài chính' }
 const categoryLabel = (value: string) => categoryLabels[value] ?? value.replaceAll('_', ' ')
-const threatCategoryLabels: Record<string, string> = { PHISHING: 'Lừa đảo qua đường dẫn hoặc tin nhắn', IMPERSONATION: 'Mạo danh', FAKE_LOAN: 'Vay giả mạo', INVESTMENT_SCAM: 'Đầu tư giả mạo' }
+const threatCategoryLabels: Record<string, string> = {
+  PHISHING: 'Lừa đảo qua đường dẫn hoặc tin nhắn', IMPERSONATION: 'Mạo danh', FAKE_LOAN: 'Vay giả mạo',
+  INVESTMENT_SCAM: 'Đầu tư giả mạo', LOAN_SHARK: 'Tín dụng đen', MALWARE: 'Phần mềm độc hại',
+  CRYPTO_SCAM: 'Lừa đảo tiền mã hóa', RECOVERY_SCAM: 'Lừa đảo thu hồi tiền',
+}
 const threatCategoryLabel = (value: string) => threatCategoryLabels[value] ?? value.replaceAll('_', ' ').toLocaleLowerCase('vi-VN')
 const indicatorLabels: Record<string, string> = { KEYWORD: 'Cụm từ', DOMAIN: 'Tên miền', PHONE: 'Số điện thoại', BANK_ACCOUNT: 'Tài khoản nhận tiền', QR_PATTERN: 'Mẫu QR' }
 const isHashedIndicator = (value: string) => /^sha256:[a-f0-9]{64}$/i.test(value)

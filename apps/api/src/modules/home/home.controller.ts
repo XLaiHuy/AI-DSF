@@ -6,6 +6,7 @@ import { PrismaService } from '../../common/prisma.service'
 import { homeMarketCacheKey, publicRadarCacheControl } from '../../common/public-cache-keys'
 import { RedisService } from '../../common/redis.service'
 import { activeCatalogRates } from '../survey-calc/product-catalog'
+import { sourceBackedRateDelta } from '../radar/radar-source-grounding'
 
 const categoryBenchmarkLabels: Record<string, string> = {
   UNSECURED_LOAN: 'Vay tín chấp',
@@ -55,6 +56,7 @@ export class HomeController {
     const select = {
       id: true,
       title: true,
+      summaryText: true,
       imageUrl: true,
       publishedAt: true,
       categories: { select: { categoryCode: true } },
@@ -124,7 +126,7 @@ export class HomeController {
       const assessmentText = analysis?.aiAssessmentJson && typeof analysis.aiAssessmentJson === 'object' && 'text' in analysis.aiAssessmentJson
         ? String((analysis.aiAssessmentJson as { text?: unknown }).text ?? '')
         : null
-      const suggestedRateDelta = analysis?.suggestedRateDelta?.toString() ?? null
+      const suggestedRateDelta = sourceBackedRateDelta(item, analysis)
       return {
         rank: (index === 0 ? 1 : 2) as 1 | 2,
         id: item.id,
@@ -171,7 +173,7 @@ export class HomeController {
       .map((item) => {
         const cats = item.categories.map(({ categoryCode }) => categoryCode)
         const isFraud = cats.includes('FINANCIAL_FRAUD')
-        const delta = item.impactAnalyses[0]?.suggestedRateDelta?.toString()
+        const delta = sourceBackedRateDelta(item, item.impactAnalyses[0])
         return {
           id: item.id,
           kind: (isFraud ? 'SCAM_NEWS' : 'FINANCE_NEWS') as 'SCAM_NEWS' | 'FINANCE_NEWS',

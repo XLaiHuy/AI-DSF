@@ -64,6 +64,7 @@ export function ThreatReviewPanel({ credentials }: { credentials: AdminCredentia
       </Button>
       {crawl.data && <p className="w-full text-sm text-muted-foreground" role="status">
         {crawl.data.newArticles} tin mới · {crawl.data.newProposals} đề xuất · {crawl.data.skippedDuplicates} mục trùng
+        {crawl.data.sourcesFailed ? ` · ${crawl.data.sourcesFailed}/${crawl.data.sourcesScanned} nguồn lỗi` : ''}
       </p>}
       {crawl.isError && <p className="w-full text-sm text-destructive" role="alert">{requestError(crawl.error, 'Chưa quét được nguồn tin.')}</p>}
     </div>

@@ -4,7 +4,7 @@ import { z, type ZodType } from 'zod'
 const schedules = z.array(z.object({
   name: z.string(), scheduled: z.boolean(), intervalLabel: z.string(), nextAt: z.iso.datetime().nullable(),
 }))
-const crawlResults = z.array(z.object({ name: z.string(), summary: z.string().nullable(), status: z.enum(['SUCCESS', 'QUEUED', 'ERROR']) }))
+const crawlResults = z.array(z.object({ name: z.string(), summary: z.string().nullable(), status: z.enum(['SUCCESS', 'QUEUED', 'PARTIAL', 'ERROR']) }))
 
 export type AdminCredentials = { key: string; revision: number }
 

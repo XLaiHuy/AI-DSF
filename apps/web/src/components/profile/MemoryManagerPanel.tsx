@@ -19,12 +19,12 @@ export function MemoryManagerPanel({ userId, expanded = false }: { userId: strin
     onSuccess: ({ enabled }) => {
       cache.setQueryData(queryKey, (current: typeof data.data) => current ? { ...current, enabled } : current)
       void cache.invalidateQueries({ queryKey: ['portfolio', userId, 'alerts'] })
-      cache.removeQueries({ queryKey: ['radar-spotlight', userId], exact: true })
+      cache.removeQueries({ queryKey: ['radar-spotlight', userId] })
     } })
   const remove = useMutation({ mutationFn: (id: string | null) => apiClient.delete(`/profile/memories${id ? `/${id}` : ''}`), onSuccess: () => {
     setConfirmClear(false)
     void cache.invalidateQueries({ queryKey: ['portfolio', userId, 'alerts'] })
-    cache.removeQueries({ queryKey: ['radar-spotlight', userId], exact: true })
+    cache.removeQueries({ queryKey: ['radar-spotlight', userId] })
     return cache.invalidateQueries({ queryKey })
   } })
   const contents = <div className="space-y-3 pt-3 text-sm">

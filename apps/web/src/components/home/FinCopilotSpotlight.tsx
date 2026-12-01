@@ -4,9 +4,10 @@ import { RadarSpotlightResponseSchema, handoffRoutes, type RadarDailyBriefRespon
 import { useQuery } from '@tanstack/react-query'
 import { ArrowUpRight, MessageCircle, RefreshCw } from 'lucide-react'
 import Link from 'next/link'
-import { useState } from 'react'
+import { useState, useSyncExternalStore } from 'react'
 import { FinCopilotSignatureMark } from '@/components/brand/FinCopilotSignatureMark'
 import { RadarDailyBriefDetails } from '@/components/radar/RadarDailyBrief'
+import { emptyRadarInterests, radarInterestsSnapshot, spotlightConsentQuery, subscribeToRadarInterests } from '@/components/radar/spotlight-consent'
 import { apiClient } from '@/lib/api-client'
 import { formatVietnamTime } from '@/lib/workspace-data'
 
@@ -18,15 +19,17 @@ export function FinCopilotSpotlight({ ready, userId, daily, isDailyPending, isDa
   isDailyFetching: boolean; onRefresh: () => Promise<unknown>
 }) {
   const [expanded, setExpanded] = useState(false)
+  const rawConsent = useSyncExternalStore(subscribeToRadarInterests, radarInterestsSnapshot, emptyRadarInterests)
+  const consent = spotlightConsentQuery(rawConsent, userId)
   const spotlight = useQuery({
-    queryKey: ['radar-spotlight', userId ?? 'guest'],
+    queryKey: ['radar-spotlight', userId ?? 'guest', consent],
     enabled: ready,
     staleTime: userId ? 60_000 : 5 * 60_000,
     refetchOnWindowFocus: false,
     retry: false,
     queryFn: async ({ signal }) => {
-      const result = await apiClient.get('/radar/spotlight', { schema: RadarSpotlightResponseSchema, signal, cache: 'no-store' })
-      if (!userId && result.mode !== 'HOT_TREND') throw new Error('Không tải được phần tổng hợp công khai.')
+      const result = await apiClient.get('/radar/spotlight' + consent, { schema: RadarSpotlightResponseSchema, signal, cache: 'no-store' })
+      if (!consent && result.mode !== 'HOT_TREND') throw new Error('Không tải được phần tổng hợp công khai.')
       return result
     },
   })

@@ -16,7 +16,7 @@ function fixture() {
     financialProfile: { findUnique: vi.fn().mockResolvedValue({ proactiveAlertsEnabled: true, memoryEnabled: true, dismissedAlertKeys: [] }) },
     userMemory: { findMany: vi.fn().mockResolvedValue([{ summaryText: 'Ưu tiên tránh giao dịch VPBank' }]) },
     articleImpactAnalysis: { findMany: vi.fn().mockResolvedValue([{
-      articleId, suggestedRateDelta: new Prisma.Decimal('20'), article: { title: 'BIDV điều chỉnh lãi vay' }, extractedFactsJson: [],
+      articleId, suggestedRateDelta: new Prisma.Decimal('20'), article: { title: 'BIDV tăng lãi vay 20 điểm %' }, extractedFactsJson: [],
     }]) },
     threatAlert: { findMany: vi.fn().mockResolvedValue([{ id: threatAlertId, tacticSummary: 'Mạo danh VPBank', sourceExcerpt: null }]) },
   }

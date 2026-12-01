@@ -1677,7 +1677,7 @@ body:has(.desk-shell) {margin:0;background:var(--background);isolation:isolate}
 @media(max-width:450px){
   .forensic-workspace[data-welcome="true"] .forensic-composer{padding:8px}
   .forensic-composer{grid-template-columns:minmax(0,1fr)}
-  .forensic-composer-shortcuts{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;white-space:nowrap}
+  .forensic-composer-shortcuts{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;white-space:nowrap;mask-image:linear-gradient(to right,#000 0,#000 calc(100% - 20px),transparent 100%);padding-inline-end:18px}
   .forensic-composer .forensic-composer-tool{flex:none;min-height:44px;padding-inline:8px;font-size:12px}
   .forensic-composer .forensic-composer-tool:focus-visible{outline-offset:-2px}
 }
@@ -1790,6 +1790,16 @@ body:has(.desk-shell) {margin:0;background:var(--background);isolation:isolate}
 .survey-stress{display:flex;align-items:center;gap:8px;min-height:38px;font-size:13px;font-weight:600;cursor:pointer}
 .survey-stress input{accent-color:var(--primary);width:16px;height:16px;flex:none}
 .survey-result-kpis{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.survey-loan-offer-heading{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,max-content);align-items:start;gap:12px}
+.survey-loan-offer-payment{text-align:end}
+.survey-loan-offer-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:start;gap:8px}
+.survey-loan-offer-metrics > span{min-width:0;overflow-wrap:anywhere}
+.survey-loan-offer-metrics strong{display:block}
+@media(max-width:419px){
+  .survey-loan-offer-heading{grid-template-columns:minmax(0,1fr);gap:6px}
+  .survey-loan-offer-payment{text-align:start}
+  .survey-loan-offer-metrics{gap:5px;font-size:.75rem}
+}
 .survey-result-kpis > div{min-width:0;border:1px solid var(--border);border-radius:12px;padding:14px;background:var(--card)}
 .survey-result-kpis dt,.survey-result-kpis p{font-size:12px;color:var(--muted-foreground)}
 .survey-result-kpis dd{margin:.35rem 0;font:600 clamp(1rem,2vw,1.6rem)/1.25 var(--font-mono),monospace;overflow-wrap:anywhere}

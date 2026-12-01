@@ -3,7 +3,7 @@ import type { ReactNode } from 'react'
 import { AppShell } from '@/components/layout/AppShell'
 import { QueryProvider } from '@/components/layout/QueryProvider'
 import { ThemeMotionProvider } from '@/components/layout/ThemeMotionProvider'
-import { darkPreference, darkThemeColor, lightThemeColor, themeBootScript } from '@/lib/theme-preferences'
+import { lightThemeColor, themeBootScript } from '@/lib/theme-preferences'
 import '@fontsource/be-vietnam-pro/400.css'
 import '@fontsource/be-vietnam-pro/500.css'
 import '@fontsource/be-vietnam-pro/600.css'
@@ -26,10 +26,6 @@ export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
   viewportFit: 'cover',
-  themeColor: [
-    { media: '(prefers-color-scheme: light)', color: lightThemeColor },
-    { media: darkPreference, color: darkThemeColor },
-  ],
 }
 
 export default function RootLayout({ children }: Readonly<{ children: ReactNode }>) {

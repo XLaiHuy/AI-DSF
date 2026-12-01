@@ -210,6 +210,26 @@ describe('admin threat operations', () => {
     expect((await admin.hotCrawlAll()).map(row => row.status)).toEqual(['QUEUED', 'ERROR', 'SUCCESS'])
   })
 
+  it.each([['ERROR', 0], ['PARTIAL', 1]] as const)('reports %s for the alert stream with failed feed sources', async (status, successes) => {
+    const { memory } = mockMemory()
+    const update = vi.fn()
+    const sources = Array.from({ length: 2 }, (_, index) => ({
+      id: String(index), sourceKey: String(index), sourceType: 'RSS', endpointUrl: 'https://publisher.example/feed/' + index,
+    }))
+    vi.spyOn(safety, 'fetchPublicDocument').mockImplementation(async url => {
+      if (!successes || url !== sources[0].endpointUrl) throw new Error('offline')
+      return { url, text: '<rss><channel></channel></rss>' }
+    })
+    const prisma = { marketSource: { findMany: vi.fn().mockResolvedValue(sources), update } } as unknown as PrismaService
+    const intake = new ThreatIntakeService({} as Queue, prisma, {} as AiGatewayService, memory)
+    const service = { fetch: vi.fn().mockResolvedValue({ jobId: 'manual' }),
+      syncProducts: vi.fn().mockResolvedValue({ productsUpserted: 0, sourcesReachable: 1, sourcesChecked: 1 }) } as unknown as AdminService
+    const admin = new AdminController(service, intake, {} as ThreatReviewService, {} as ProductScheduler,
+      {} as MaintenanceScheduler, {} as PresenceService)
+    expect(await admin.hotCrawlAll()).toMatchObject([{ status: 'QUEUED' }, { status }, { status: 'SUCCESS' }])
+    expect(update.mock.calls.filter(([call]) => call.data.lastSuccessAt)).toHaveLength(successes)
+  })
+
   it('wires the R&D endpoint to the 12 clean cases and evaluates active aliases', async () => {
     const { memory } = mockMemory()
     const prisma = { threatFeedbackExample: { findMany: async () => [{

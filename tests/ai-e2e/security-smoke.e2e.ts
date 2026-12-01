@@ -13,14 +13,18 @@ async function securePage(baseUrl: string, path: string) {
 test('Giám định có header bảo mật và mở được với khách', async ({ app, screen }) => {
   await securePage(app.baseUrl, '/forensic')
   await app.open('/forensic')
-  await expect(screen.getByRole('heading', { name: 'Giám định tài chính' })).toBeVisible()
-  await expect(screen.getByRole('button', { name: 'Phiên mới' })).toBeVisible()
+  await expect(screen.getByRole('heading', { name: 'Hôm nay, bạn muốn hiểu rõ điều gì?' })).toBeVisible()
+  await expect(screen.getByRole('button', { name: 'Cuộc trò chuyện mới' })).toBeVisible()
 })
 
-test('Khảo sát có header bảo mật và đủ bốn chế độ', async ({ app, screen }) => {
+test('Khảo sát có header bảo mật và đủ năm chế độ', async ({ app, screen }) => {
   await securePage(app.baseUrl, '/survey')
   await app.open('/survey')
-  for (const name of ['Khảo sát vay', 'Đầu tư / tích lũy', 'Tự nhập so sánh', 'Đổi khoản vay / Đảo nợ']) {
+  for (const name of ['Khảo sát vay', 'Tự nhập so sánh', 'Đổi khoản vay / Đảo nợ']) {
+    await expect(screen.getByRole('button', { name })).toBeVisible()
+  }
+  await screen.getByRole('tab', { name: 'Tích lũy & Mục tiêu' }).click()
+  for (const name of ['Đầu tư / tích lũy', 'Lập kế hoạch mục tiêu']) {
     await expect(screen.getByRole('button', { name })).toBeVisible()
   }
 })

@@ -9,6 +9,7 @@ import { copilotBankCodes } from '../forensic/copilot-input'
 import { normalizeVietnamese } from '../forensic/data/trusted-institutions'
 import { publicThreatAlertWhere } from '../forensic/threat-draft'
 import { PortfolioService, requirePortfolioUser } from '../profile-auth/portfolio.service'
+import { sourceBackedRateDelta } from './radar-source-grounding'
 
 const keys = z.array(z.string())
 type Item = z.infer<typeof ProactiveAlertResponseSchema>['items'][number]
@@ -61,7 +62,8 @@ export class ProactiveAlertsService {
       loans.some(loan => loan.institutionName && loan.rateType !== 'FIXED') ? this.prisma.articleImpactAnalysis.findMany({
         where: { analysisMode: 'GENERAL', profileId: null, suggestedRateDelta: { not: null },
           article: { feedStatus: 'ACTIVE', publishedAt: { gte: since, lte: now } } },
-        select: { articleId: true, extractedFactsJson: true, suggestedRateDelta: true, article: { select: { title: true } } },
+        select: { articleId: true, extractedFactsJson: true, suggestedRateDelta: true, aiAssessmentJson: true,
+          article: { select: { title: true, summaryText: true } } },
         orderBy: [{ article: { publishedAt: 'desc' } }, { createdAt: 'desc' }, { id: 'asc' }], take: 50,
       }) : [],
       loans.some(loan => loan.institutionName) || memoryBanks.size ? this.prisma.threatAlert.findMany({
@@ -85,8 +87,9 @@ export class ProactiveAlertsService {
       if (!loan.institutionName || loan.rateType === 'FIXED') continue
       for (const rate of rates) {
         const facts = keys.safeParse(rate.extractedFactsJson).data ?? []
-        if (!rate.suggestedRateDelta || !mentionsInstitution([rate.article.title, ...facts].join(' '), loan.institutionName)) continue
-        const delta = portfolioRatePaymentDelta(loan, rate.suggestedRateDelta.toFixed())
+        const rateDelta = sourceBackedRateDelta(rate.article, rate)
+        if (!rateDelta || !mentionsInstitution([rate.article.title, ...facts].join(' '), loan.institutionName)) continue
+        const delta = portfolioRatePaymentDelta(loan, rateDelta)
         if (delta === '0') continue
         items.push({ key: `rate:${loan.id}:${rate.articleId}`, kind: 'RATE_CHANGE', articleId: rate.articleId,
           summary: `Biến động lãi suất tại ${loan.institutionName} có thể đổi khoản trả của bạn.`, monthlyDeltaVnd: delta })
