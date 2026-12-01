@@ -153,6 +153,24 @@ function formatVndSpaced(value: Prisma.Decimal | string) {
   return new D(value).toFixed(0).replace(/\B(?=(\d{3})+(?!\d))/g, ' ') + ' đ'
 }
 
+function formatVndInExplanation(text: string) {
+  return text.replace(/(?<![\d.,])(\d{1,3}(?:[.,\s]\d{3})+|\d+)(?=\s*(?:VND|VNĐ|đồng|đ|₫)(?!\p{L}))/giu,
+    (_, raw: string) => {
+      const digits = raw.replace(/\D/gu, '')
+      return digits.replace(/\B(?=(\d{3})+(?!\d))/g, ',')
+    })
+}
+
+function formatSurveyExplanation(explanation: SurveyLoanResponse['aiExplanation']) {
+  if (!explanation) return explanation
+  return {
+    ...explanation,
+    summary: formatVndInExplanation(explanation.summary),
+    tradeoffs: explanation.tradeoffs.map(formatVndInExplanation),
+    warnings: explanation.warnings?.map(formatVndInExplanation),
+  }
+}
+
 function highestScheduledPayment(schedule: readonly { paymentVnd: string }[]) {
   return D.max(...schedule.map(({ paymentVnd }) => paymentVnd)).toFixed(0)
 }
@@ -482,14 +500,15 @@ export class SurveyCalcService {
     if (offers.length && !options.deterministic) {
       try {
         const computed = { ...input, offers: offers.slice(0, 5).map(
-          ({ monthlyPaymentFirstVnd, totalInterestAndFeesVnd, effectiveAprPct, rateType }) =>
-            ({ monthlyPaymentFirstVnd, totalInterestAndFeesVnd, effectiveAprPct, rateType })) }
+          ({ institutionName, productName, principalNetVnd, monthlyPaymentFirstVnd, totalInterestAndFeesVnd, totalPayableVnd, effectiveAprPct, rateType }) =>
+            ({ label: `${institutionName} · ${productName}`, principalNetVnd, monthlyPaymentFirstVnd, totalInterestAndFeesVnd,
+              totalPayableVnd, effectiveAprPct: new D(effectiveAprPct).toFixed(2), rateType })) }
         const proposed = await this.ai.generateStructured('SURVEY_EXPLAIN', AI_TASK_SCHEMAS.SURVEY_EXPLAIN, {
-          instruction: 'Giải thích bằng tiếng Việt sự đánh đổi giữa khoản trả tháng và tổng chi phí. Không tính lại, sửa số liệu, nhắc thông tin định danh hay khuyên chọn một gói.',
+          instruction: 'Giải thích bằng tiếng Việt sự đánh đổi giữa khoản trả tháng và tổng chi phí. Chỉ dùng đúng các số trong offers; giữ tiền ở dạng số nguyên VND, không đổi sang đơn vị triệu/tỷ và không tự tính lại. Khi nêu APR, bắt buộc dùng đúng 2 chữ số thập phân, ví dụ 12.90%. Không sửa số liệu, nhắc thông tin định danh hay khuyên chọn một gói.',
           termMonths: computed.termMonths, offers: computed.offers,
         })
-        if (!isGroundedSurveyExplanation(proposed, [computed, offers])) throw new Error('Unverified survey narrative')
-        aiExplanation = proposed
+        if (!isGroundedSurveyExplanation(proposed, [computed])) throw new Error('Unverified survey narrative')
+        aiExplanation = formatSurveyExplanation(proposed)
       } catch {
         degradedMode = true
       }

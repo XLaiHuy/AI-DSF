@@ -60,7 +60,7 @@ export function LoanAprDtiChart({ offers, dtiPct, selectedOffer, manual = false 
             maxBarSize={10} isAnimationActive={false} />)}
         </BarChart>
       </FinancialChartFrame>
-      <ul className="grid gap-1 border-t border-border pt-2 text-xs text-muted-foreground">
+      <ul className="grid gap-1 border-t border-border pt-2 text-sm leading-6 text-muted-foreground">
         {points.map(({ label, name, originalApr, ear, difference }) => <li key={label} className="flex flex-wrap items-baseline gap-x-2 gap-y-1 break-words">
           <span><strong className="text-foreground">{label}</strong>{name && name !== label && <> · {name}</>}</span>
           <span>APR {formatRate(originalApr)} · EAR hiệu dụng {formatRate(ear)}</span>
@@ -87,7 +87,7 @@ export function LoanAprDtiChart({ offers, dtiPct, selectedOffer, manual = false 
           <Tooltip contentStyle={chartTooltip} formatter={rateTooltip} />
         </BarChart>
       </FinancialChartFrame>
-      <p className="text-xs text-muted-foreground">{dti == null ? 'Cần thu nhập và khoản trả nợ để tính DTI.' : <strong className="tabular-nums">{formatRate(dtiPct ?? '0')} thu nhập</strong>}</p>
+      <p className="text-sm text-muted-foreground">{dti == null ? 'Cần thu nhập và khoản trả nợ để tính DTI.' : <strong className="tabular-nums">{formatRate(dtiPct ?? '0')} thu nhập</strong>}</p>
     </ChartCard>
   </div>
 }

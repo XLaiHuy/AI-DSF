@@ -496,7 +496,7 @@ describe('Survey API contracts', () => {
     const prisma = { $transaction: (run: (value: typeof transaction) => unknown) => run(transaction) }
     const service = new SurveyCalcService(prisma as unknown as PrismaService, {} as AiGatewayService)
     const initial = AdminProductSyncResultSchema.parse(await service.syncTrustedProducts())
-    expect(initial.productsActivated).toBe(34)
+    expect(initial.productsActivated).toBe((await readProductSnapshot()).length)
     expect(initial.sourcesReachable).toBe(0)
     const first = [...catalog.values()][0]
     first.catalogSyncFingerprint = null
