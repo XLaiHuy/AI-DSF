@@ -36,7 +36,6 @@
     a { color: var(--safe); text-decoration: none; }
     a:hover { text-decoration: underline; }
 
-    /* Hero Banner */
     .hero {
       display: grid;
       grid-template-columns: minmax(0, 1fr) auto;
@@ -84,7 +83,6 @@
     }
     .hero-badge strong { display: block; color: #ffffff; font-size: 9.2pt; }
 
-    /* Instant Access Strip */
     .access {
       display: grid;
       grid-template-columns: 1.15fr 1fr 27mm;
@@ -151,7 +149,6 @@
     }
     .guest-bar strong { color: var(--ink); }
 
-    /* Journey Steps */
     .journey { margin-top: 4.5mm; }
     .section-title {
       display: flex;
@@ -209,7 +206,6 @@
     li p { margin-top: 0.9mm; color: #36332f; font-size: 9.1pt; line-height: 1.44; }
     li p strong { color: var(--ink); }
 
-    /* Highlights Grid */
     .pillars {
       display: grid;
       grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -235,7 +231,6 @@
       color: var(--muted);
     }
 
-    /* Footer Trust Bar */
     .trust-foot {
       margin-top: 3.8mm;
       padding: 3mm 4mm;
@@ -275,7 +270,7 @@
           <p class="eyebrow">MoMo Tech Contest 2026 · Chủ đề 1 &amp; 3</p>
         </div>
         <h1>FinCopilot AI</h1>
-        <p class="hero-copy">Kiểm chứng dấu hiệu lừa đảo trước khi chuyển tiền và bóc tách chi phí thực trước khi ký vay — chạy trực tiếp trên trình duyệt và Mobile PWA.</p>
+        <p class="hero-copy">Một phút kiểm chứng dấu hiệu lừa đảo trước khi bấm chuyển tiền — một lần tính rõ chi phí thực trước khi đặt bút ký vay.</p>
       </div>
       <div class="hero-badge">
         <strong>Đội THT</strong>
@@ -288,7 +283,7 @@
       <div>
         <div class="access-label">Link trải nghiệm trực tuyến</div>
         <a class="live-url" href="https://fincopilot-tht.me" data-live-url><code>https://fincopilot-tht.me</code></a>
-        <p class="access-note">Bấm link hoặc quét mã QR bên phải bằng camera điện thoại để mở bản Web / PWA.</p>
+        <p class="access-note">Bấm link hoặc quét mã QR bên phải bằng camera điện thoại để mở ngay bản Web / PWA.</p>
       </div>
       <div class="creds">
         <div class="access-label">Tài khoản dùng thử BGK</div>
@@ -296,15 +291,15 @@
           <dt>Email</dt><dd><code>demo@fincopilot.vn</code></dd>
           <dt>Mật khẩu</dt><dd><code>Demo@FinCopilot2026!</code></dd>
         </dl>
-        <p class="access-note" style="margin-top:1.4mm">Kèm sẵn hồ sơ, Sổ vay, Mục tiêu &amp; 2 báo cáo mẫu.</p>
+        <p class="access-note" style="margin-top:1.4mm">Gắn sẵn tình huống bẫy lỗi 102 VietQR, hợp đồng 40,24% &amp; Sổ vay mẫu.</p>
       </div>
       <div class="qr-box">
         <img src="assets/qr-fincopilot-tht.svg" alt="Mã QR truy cập https://fincopilot-tht.me">
         <span>Quét mở Mobile</span>
       </div>
       <div class="guest-bar">
-        <span><strong>Dùng thử không cần đăng nhập:</strong> toàn bộ tính năng Giám định, Khảo sát vay &amp; Đọc tin tổng quát đều mở sẵn cho khách.</span>
-        <span><strong>Light &amp; Dark:</strong> đổi trực tiếp ở góc trái.</span>
+        <span><strong>Trải nghiệm không cần đăng nhập:</strong> Chế độ khách dùng ngay được Giám định mẫu, Khảo sát vay và Đọc tin tổng quát.</span>
+        <span><strong>Light &amp; Dark:</strong> đổi ở góc trái.</span>
       </div>
     </section>
 
@@ -317,29 +312,29 @@
         <li>
           <span class="step" aria-hidden="true">1</span>
           <div>
-            <div class="step-head"><h3>Chạy thử ngay từ điểm tin &amp; phím tắt đầu trang</h3><span class="route-pill">/</span></div>
+            <div class="step-head"><h3>Chạy thử ngay từ điểm tin &amp; tình huống mẫu đầu trang</h3><span class="route-pill">/</span></div>
             <p>Mở trang chủ ở chế độ khách để xem bản tin tổng hợp thị trường mới nhất, sau đó bấm nút <strong>Thử mẫu: Bẫy lỗi 102 (VietQR)</strong> hoặc <strong>Thử mẫu: Hợp đồng lãi phẳng</strong> để xem quy trình thẩm định chạy trực tiếp theo từng bước.</p>
           </div>
         </li>
         <li>
           <span class="step" aria-hidden="true">2</span>
           <div>
-            <div class="step-head"><h3>Xem kết luận FERS-v1 &amp; soi hợp đồng Contract X-Ray</h3><span class="route-pill">/forensic</span></div>
-            <p>Hỗ trợ dán tin nhắn, ảnh chụp màn hình, mã QR hoặc hợp đồng PDF tới 25 trang. Mẫu hợp đồng 50 triệu lãi phẳng <code>0,9%/tháng</code> với phí giữ lại 5 triệu được bóc tách thành APR thực <strong>40,24%/năm</strong> kèm đối chiếu Bộ luật Dân sự 2015, bảng bằng chứng và nút <strong>In / Lưu PDF trình báo A4</strong> hay tải hồ sơ STIX 2.1.</p>
+            <div class="step-head"><h3>Đọc cảnh báo an toàn &amp; bóc tách chi phí ẩn hợp đồng</h3><span class="route-pill">/forensic</span></div>
+            <p>Hỗ trợ dán tin nhắn, ảnh chụp màn hình, mã QR hoặc hợp đồng PDF tới 25 trang. Mẫu vay 50 triệu quảng cáo <code>0,9%/tháng</code> với phí giữ lại 5 triệu được chỉ rõ lãi thực <strong>40,24%/năm</strong> kèm đối chiếu luật Việt Nam, tự điền sẵn <strong>Đơn trình báo A05 / Tra soát ngân hàng</strong> để in A4 hoặc tải hồ sơ chia sẻ chuẩn quốc tế.</p>
           </div>
         </li>
         <li>
           <span class="step" aria-hidden="true">3</span>
           <div>
-            <div class="step-head"><h3>Chuyển sang Khảo sát 38 sản phẩm &amp; Đảo nợ 1 chạm</h3><span class="route-pill">/survey</span></div>
-            <p>Từ báo cáo hợp đồng, bấm <strong>So sánh hợp đồng này với ngân hàng</strong> để đổ thẳng thông số sang Đảo nợ và tính điểm hòa vốn. Trang Khảo sát có đủ 5 chế độ: Khảo sát vay (<strong>18 gói vay từ các ngân hàng lớn</strong>), Đảo nợ, Tự nhập so sánh, Đầu tư/tích lũy và Lập mục tiêu — kèm giả lập lãi suất tăng <code>+2 điểm %</code>.</p>
+            <div class="step-head"><h3>Một chạm đổi sang so sánh 38 sản phẩm &amp; gói vay ngân hàng</h3><span class="route-pill">/survey</span></div>
+            <p>Từ báo cáo hợp đồng, bấm <strong>So sánh hợp đồng này với ngân hàng</strong> để tự động chuyển thông số sang Đảo nợ và tính điểm hòa vốn. Có đủ 5 chế độ: Khảo sát vay (<strong>18 gói vay từ các ngân hàng lớn</strong>), Đảo nợ, Tự nhập so sánh, Đầu tư/tích lũy và Lập mục tiêu — kèm thử lãi tăng <code>+2 điểm %</code>.</p>
           </div>
         </li>
         <li>
           <span class="step" aria-hidden="true">4</span>
           <div>
-            <div class="step-head"><h3>Đăng nhập tài khoản BGK để xem Hồ sơ dự báo &amp; Bảng tin cá nhân</h3><span class="route-pill">/profile · /radar</span></div>
-            <p>Trên <code>/profile</code>, đăng nhập bằng <code>demo@fincopilot.vn</code> để xem Sức khỏe tài chính, biểu đồ dự phóng dư nợ &amp; tích lũy 6–24 tháng, Sổ vay và 2 báo cáo đã lưu. Trên <code>/radar</code>, mở một bài báo và bấm <strong>Phân tích tác động với tôi</strong> để xem nhận định theo đúng hồ sơ (có công tắc bật/tắt quyền riêng tư rõ ràng).</p>
+            <div class="step-head"><h3>Đăng nhập tài khoản BGK xem Hồ sơ dự báo &amp; Bảng tin cá nhân</h3><span class="route-pill">/profile · /radar</span></div>
+            <p>Trên <code>/profile</code>, đăng nhập bằng <code>demo@fincopilot.vn</code> để mở hồ sơ lương 28 triệu, biểu đồ dự báo dư nợ &amp; tích lũy 6–24 tháng, Sổ vay và 2 báo cáo đã lưu. Trên <code>/radar</code>, mở một tin mới và bấm <strong>Phân tích tác động với tôi</strong> để xem gợi ý gắn riêng với ví tiền (có công tắc bật/tắt quyền riêng tư).</p>
           </div>
         </li>
       </ol>
@@ -347,21 +342,21 @@
 
     <section class="pillars" aria-label="Điểm nhấn công nghệ cốt lõi">
       <div class="pillar">
-        <strong>Hybrid AI + Quy tắc tất định</strong>
-        <span>AI Gateway đa nhà cung cấp đọc bằng chứng; quy tắc FERS-v1 giữ chặt cảnh báo rủi ro cao.</span>
+        <strong>AI có luật bảo vệ</strong>
+        <span>AI đọc ngữ cảnh đa phương thức; khi có bằng chứng lừa đảo, quy tắc an toàn không cho phép hạ nhẹ cảnh báo.</span>
       </div>
       <div class="pillar">
-        <strong>Toán tài chính chuẩn xác</strong>
-        <span>Mọi phép tính APR, EAR, DTI và dòng tiền đều chạy qua lõi <code>decimal.js</code>, không để AI tự tính nhẩm.</span>
+        <strong>Máy tính chuẩn ngân hàng</strong>
+        <span>Mọi phép tính lãi thực, tỷ lệ trả nợ và dòng tiền chạy qua thư viện toán riêng, không để AI tự tính nhẩm.</span>
       </div>
       <div class="pillar">
-        <strong>Sẵn sàng cho di động &amp; thực tế</strong>
-        <span>Giao diện Mobile PWA 4 tab, chụp ảnh QR/hợp đồng trực tiếp, đồng bộ hai chế độ Warm Light &amp; Obsidian Dark.</span>
+        <strong>Sẵn sàng cho điện thoại &amp; in ấn</strong>
+        <span>Giao diện Mobile PWA 4 tab, chụp ảnh QR/hợp đồng trực tiếp, hỗ trợ cả giao diện Sáng ấm lẫn Tối Obsidian.</span>
       </div>
     </section>
 
     <aside class="trust-foot" aria-label="Cam kết bảo mật và an toàn dữ liệu">
-      <strong>Bảo vệ dữ liệu người dùng ngay từ kiến trúc:</strong> Số điện thoại, CCCD, số tài khoản và email được tự động che trước khi lưu; ảnh và PDF tải lên được xử lý trong RAM rồi xóa trắng ngay trong lượt chạy (<code>sourceFilesPurgedAt</code>). Hệ thống đã qua <strong>1.353+ ca kiểm thử tự động</strong> trước khi đưa lên bản live.
+      <strong>Bảo vệ dữ liệu cá nhân ngay từ thiết kế:</strong> Số điện thoại, CCCD, số tài khoản và email được tự động che trước khi lưu; ảnh và tệp PDF tải lên được xử lý trong bộ nhớ rồi xóa sạch ngay khi đọc xong. Toàn bộ hệ thống đã vượt qua <strong>1.353+ bài kiểm thử tự động</strong> trước khi đưa lên bản Live.
     </aside>
   </main>
 </body>
