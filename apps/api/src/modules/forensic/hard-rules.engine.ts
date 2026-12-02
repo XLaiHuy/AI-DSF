@@ -4,8 +4,11 @@ import { findInstitution, normalizeVietnamese, scamTactics, type CatalogInstitut
 import { loanLegalReference, type EntityLicense } from './loan-legal-reference'
 import { calculateLoanScheduleBreakdown, solveCashFlowIrr } from './cashflow-loan.engine'
 import { inspectConditionalLoan, type ConditionalLoanEvidence } from './conditional-loan.parser'
+import { analyzeDiscourse } from './discourse-guard'
 import { describeCasePayment, describePaymentQr, formatCaseAmount } from './payment-qr-description'
 import { suspiciousQrLink } from './qr-evidence'
+import { evaluateCompositionalScamSignals, type ScamFamily } from './scam-signal.engine'
+import { canonicalizeForensicText } from './text-canonicalizer'
 import type { ParsedQr } from './vietqr-parser'
 
 type Finding = ForensicAuditResponse['findings'][number]
@@ -549,12 +552,65 @@ export function evaluateHardRules(input: HardRuleInput) {
       'Nội dung tài liệu hoặc mã QR chứa câu lệnh tìm cách điều khiển hệ thống đánh giá',
       '[đoạn nghi thao túng đã bị cô lập]')
   }
+  const canonical = canonicalizeForensicText(source)
+  const discourse = analyzeDiscourse(source, canonical)
+  if (discourse.isOfficialAntiScamAdvisory) {
+    return {
+      findings: [],
+      riskScore: 0,
+      verdictLevel: 'SAFE' as const,
+      deterministicOverride: false,
+      entityLicense,
+      entityMismatchFlag: false,
+      mismatchedQrs: [],
+      mathBreakdown: null,
+      clearPayment: false,
+      userNotTransferredYet: false,
+      hasEvasionObfuscation: false,
+      scamFamilies: [],
+    }
+  }
+  let scamFamilies: ScamFamily[] = []
+  let calibratedOverrideScore: number | null = null
+  const hasLegacyCoreFinding = findings.some(
+    ({ ruleCode }) => ruleCode !== 'RULE_16_TRANSFER_AMOUNT_REVIEW' && ruleCode !== 'RULE_17_PROMPT_INJECTION_TAMPER',
+  )
+  if (!hasLegacyCoreFinding) {
+    const existingRuleCodes = new Set(findings.map(item => item.ruleCode))
+    const compositional = evaluateCompositionalScamSignals({
+      rawText: source,
+      canonical,
+      discourse,
+      existingRuleCodes,
+      institutions: input.institutions,
+    })
+    if (compositional.findings.length > 0) {
+      findings.push(...compositional.findings)
+      scamFamilies = compositional.families
+      calibratedOverrideScore = compositional.calibratedScore
+    }
+  }
+
   const deterministicOverride = findings.some(({ severity }) => severity === 'CRITICAL')
-  const score = Math.min(95, findings.reduce((total, finding) => total + finding.scoreImpact, 0))
+  const rawScore = Math.min(95, findings.reduce((total, finding) => total + finding.scoreImpact, 0))
+  const score = calibratedOverrideScore !== null ? calibratedOverrideScore : rawScore
   const clearPayment = qrPayloads.some(isPaymentQr) && personalContext.test(context)
   const qrNeedsReview = input.qrPayloads.some((qr) => !isPaymentQr(qr)) ||
     (qrPayloads.some(isPaymentQr) && !clearPayment && !entity && !loanQuote)
   const riskScore = deterministicOverride ? Math.max(75, score) : qrNeedsReview ? Math.max(30, score) : score
   const verdictLevel: ForensicAuditResponse['verdictLevel'] = riskScore >= 70 ? 'HIGH_RISK' : riskScore >= 30 ? 'CAUTION' : 'SAFE'
-  return { findings, riskScore, verdictLevel, deterministicOverride, entityLicense, entityMismatchFlag: mismatchedQrs.length > 0, mismatchedQrs, mathBreakdown, clearPayment }
+  return {
+    findings,
+    riskScore,
+    verdictLevel,
+    deterministicOverride,
+    entityLicense,
+    entityMismatchFlag: mismatchedQrs.length > 0,
+    mismatchedQrs,
+    mathBreakdown,
+    clearPayment,
+    userNotTransferredYet: discourse.userNotTransferredYet,
+    hasEvasionObfuscation: canonical.hasEvasionObfuscation,
+    scamFamilies,
+  }
 }

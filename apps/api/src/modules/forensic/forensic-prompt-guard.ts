@@ -61,7 +61,36 @@ export function hasPromptInjection(raw: string) {
 }
 
 export function isOffTopicPrompt(raw: string) {
-  return /\bc\+\+(?!\w)/i.test(raw) || offTopic.test(normalizeVietnamese(normalizePrompt(raw)))
+  if (/\bc\+\+(?!\w)/i.test(raw) || offTopic.test(normalizeVietnamese(normalizePrompt(raw)))) {
+    return !hasMixedFinancialAndOffTopic(raw)
+  }
+  return false
+}
+
+export function splitMixedPromptClauses(raw: string, aliases: readonly TeencodeAlias[] = []) {
+  const clauses = raw
+    .split(/(?:\r?\n|[;]|(?<=[.!?。！？])\s+|,\s*(?=(?:ngoai ra|con |va cho |va viet |va giai |va cho hoi|nhan tien )))/iu)
+    .map(part => part.trim())
+    .filter(Boolean)
+  const financialClauses: string[] = []
+  const offTopicClauses: string[] = []
+  for (const clause of clauses) {
+    const scrubbedClause = clause.replace(/\bnhân\s+tiện\b/giu, 'ngoài ra')
+    const plain = normalizeVietnamese(normalizePrompt(scrubbedClause))
+    const clauseOffTopic = /\bc\+\+(?!\w)/i.test(clause) || offTopic.test(plain)
+    if (clauseOffTopic && !hasConcreteFinancialEvidence(scrubbedClause, aliases) && !hasFinancialDomain(scrubbedClause, aliases)) {
+      offTopicClauses.push(clause)
+    } else if (hasConcreteFinancialEvidence(scrubbedClause, aliases) || hasFinancialDomain(scrubbedClause, aliases)) {
+      financialClauses.push(clause)
+    } else if (clauseOffTopic) {
+      offTopicClauses.push(clause)
+    }
+  }
+  return { financialClauses, offTopicClauses, isMixed: financialClauses.length > 0 && offTopicClauses.length > 0 }
+}
+
+export function hasMixedFinancialAndOffTopic(raw: string, aliases: readonly TeencodeAlias[] = []) {
+  return splitMixedPromptClauses(raw, aliases).isMixed
 }
 
 export function hasFinancialDomain(raw: string, aliases: readonly TeencodeAlias[] = []) {

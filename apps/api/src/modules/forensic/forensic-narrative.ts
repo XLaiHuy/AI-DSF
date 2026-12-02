@@ -236,26 +236,41 @@ function describeNarrativeParty(name?: string | null) {
 export function deterministicNarrative(context: {
   verdictLevel: VerdictLevel; findingCount: number; claimedEntityName?: string | null
   qrPayloads?: AuditContext['qrPayloads']; mathBreakdown?: AuditContext['mathBreakdown']; personalImpact?: AuditContext['personalImpact']
-  findings?: AuditContext['findings']
+  findings?: AuditContext['findings']; userNotTransferredYet?: boolean
+  scamFamilies?: readonly string[]
 }) {
   const { verdictLevel, findingCount, mathBreakdown: math, personalImpact: impact } = context
   const qr = context.qrPayloads?.[0]
   const party = describeNarrativeParty(context.claimedEntityName)
   const feeTrap = context.findings?.some(({ ruleCode }) => ruleCode.startsWith('RULE_01') || ruleCode.startsWith('RULE_02'))
   const rate = (value: string) => new Numeric(value).toFixed(2).replace('.', ',') + '%'
+  const families = new Set(context.scamFamilies ?? [])
+  const tacticHints = [
+    families.has('ADVANCE_FEE') && 'Ngân hàng và công ty tài chính được cấp phép không yêu cầu chuyển phí bảo hiểm, thuế VAT, phí công chứng hay tiền bảo chứng vào tài khoản cá nhân trước khi giải ngân.',
+    families.has('FREEZE_TRAP') && 'Lỗi sai số tài khoản hoặc báo đóng băng giải ngân để ép nạp thêm tiền mở khóa là kịch bản lừa đảo thu tiền liên hoàn.',
+    families.has('PHISHING_DEVICE') && 'Tuyệt đối không bấm liên kết lạ, không tải file .apk ngoài CH Play/App Store, không bật Trợ năng/VPN lạ hoặc chia sẻ mã OTP và tài khoản iCloud.',
+    families.has('CIC_AND_ILLEGAL_CREDIT') && 'Theo quy định của Ngân hàng Nhà nước, không cá nhân hay tổ chức nào có thể xóa nợ xấu CIC bằng tiền.',
+    families.has('LEGAL_COERCION') && 'Các lời đe dọa khởi kiện, gửi công văn công an hay đăng ảnh danh bạ kèm hạn chót ngắn đều là thủ đoạn ép chuyển tiền trái pháp luật.',
+    context.userNotTransferredYet && 'Rất may bạn chưa chuyển tiền — hãy dừng giao dịch ngay, chặn liên hệ và không chuyển bất kỳ khoản phí xác minh hay mở khóa nào.',
+  ].filter((item): item is string => Boolean(item))
   const lead = party + (qr ? 'Mình đọc được ' + describeCasePayment(qr) + '. ' +
     (feeTrap ? 'Yêu cầu chuyển phí để mở khóa khoản vay có thể kéo theo những lần đòi tiền tiếp theo. ' : '')
     : math ? 'Khoản vay ghi ' + formatCaseAmount(math.principalNominalVnd) + ', bạn thực nhận ' +
       formatCaseAmount(math.principalNetVnd) + (math.totalPayableVnd ? ' và dự kiến trả tổng cộng ' + formatCaseAmount(math.totalPayableVnd) : '') + '. ' : '')
   const cost = (math?.stressScenario ? 'Nếu mất ưu đãi, tổng tiền trả tăng thêm ' + formatCaseAmount(math.stressScenario.extraDeltaOverBaseVnd) + '. ' : '')
     + (impact?.projectedDtiPct ? 'Ở tháng trả cao nhất, tiền trả nợ chiếm ' + rate(impact.projectedDtiPct) + ' thu nhập của bạn. ' : '')
+    + (tacticHints.length ? tacticHints.slice(0, 2).join(' ') + ' ' : '')
   const detail = (lead + cost).trim()
   const introduce = (takeaway: string) => [detail, takeaway].filter(Boolean).join('\n\n')
   switch (verdictLevel) {
     case 'HIGH_RISK':
       return {
         narrative: introduce('Mình thấy ' + findingCount + ' dấu hiệu đáng lo. Bạn nên dừng chuyển tiền và kiểm tra lại qua kênh chính thức.'),
-        immediateActions: [
+        immediateActions: context.userNotTransferredYet ? [
+          'Dừng giao dịch ngay lập tức và tuyệt đối không chuyển tiền mở khóa hay xác minh.',
+          'Ngừng cung cấp thêm ảnh CCCD, mã OTP hoặc cài đặt tệp/ứng dụng từ bên gửi.',
+          'Lưu lại tin nhắn, số tài khoản, đường dẫn để cảnh báo hoặc trình báo Công an nếu bị đe dọa.',
+        ] : [
           'Dừng chuyển tiền và ngừng chia sẻ OTP hoặc thông tin sinh trắc học.',
           'Nếu đã chuyển tiền, gọi tổng đài chính thức của ngân hàng để yêu cầu hỗ trợ khẩn cấp.',
           'Giữ lại biên lai và tin nhắn, sau đó trình báo cơ quan Công an.',

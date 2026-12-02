@@ -10,6 +10,7 @@ import { extractPdf } from './pdf-extractor'
 import { extractContractTermsFromText, findContractLenderHeaders, findContractLenderParty, normalizeContractText } from './contract-terms'
 import { inspectForensicInput, stripZeroWidthAndBidi } from './forensic-prompt-guard'
 import { maskForensicText } from './qr-evidence'
+import { canonicalizeForensicText } from './text-canonicalizer'
 import { decodeAnyQrs, findCryptoWallets, parseAnyQr } from './vietqr-parser'
 
 type Vision = AiTaskOutput<'FORENSIC_VISION_EXTRACT'>
@@ -99,7 +100,11 @@ export async function extractAuditEvidence(
     signal?.throwIfAborted()
     const visionNeeded = allImages.length > 0 || (rawText.length > 120 && !flatLoan && !textLoan.spec && qrs.length === 0)
     const visionTask = 'FORENSIC_VISION_EXTRACT'
-    const intentText = maskForensicText(stripZeroWidthAndBidi([rawText, ...qrPurposes].join('\n'))).slice(0, 12_000)
+    const baseIntentText = maskForensicText(stripZeroWidthAndBidi([rawText, ...qrPurposes].join('\n'))).slice(0, 12_000)
+    const canonicalIntent = canonicalizeForensicText(baseIntentText)
+    const intentText = canonicalIntent.hasEvasionObfuscation
+      ? `${baseIntentText}\n[Chuẩn hóa ký tự]: ${canonicalIntent.normalized}`.slice(0, 12_000)
+      : baseIntentText
     const [visionResult, intentResult] = await Promise.allSettled([
       visionNeeded && (visionImages.length > 0 || aiText.length > 0)
         ? ai.generateWithProvider(visionTask, AI_TASK_SCHEMAS[visionTask], {
@@ -183,10 +188,11 @@ export async function extractAuditEvidence(
       floatingQuote: textLoan.floatingQuote ?? (visualSchedule ? visualSchedule.floatingQuote : undefined),
       insuranceQuote: textLoan.insuranceQuote ?? (visualSchedule ? visualSchedule.insuranceQuote : undefined),
     }
+    const transcriptForEvidence = visionImages.length && safeTranscript ? safeTranscript : (safeTranscript !== documentTranscript ? safeTranscript : '')
     return {
       claimedEntityName: (fields.claimedEntityName ? isolate(fields.claimedEntityName) : extractedEntity)?.slice(0, 200) ?? null,
       beneficiaryName,
-      evidence: [rawText, ...quotes, ...qrPurposes, ...(safeTranscript !== documentTranscript ? [safeTranscript] : [])].filter(Boolean),
+      evidence: [rawText, ...quotes, ...qrPurposes, transcriptForEvidence].filter(Boolean),
       visionQuotes: [...visionQuotes, ...[
         conditionalLoan.conditionalQuote, conditionalLoan.floatingQuote, conditionalLoan.insuranceQuote,
         ...(conditionalLoan.spec?.ratePhases.map(({ evidenceQuote }) => evidenceQuote) ?? []),
