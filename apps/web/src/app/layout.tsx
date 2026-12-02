@@ -1,36 +1,47 @@
-import type { Metadata } from 'next'
-import { Be_Vietnam_Pro, JetBrains_Mono } from 'next/font/google'
+import type { Metadata, Viewport } from 'next'
 import type { ReactNode } from 'react'
 import { AppShell } from '@/components/layout/AppShell'
 import { QueryProvider } from '@/components/layout/QueryProvider'
+import { ThemeMotionProvider } from '@/components/layout/ThemeMotionProvider'
+import { lightThemeColor, themeBootScript } from '@/lib/theme-preferences'
+import '@fontsource/be-vietnam-pro/400.css'
+import '@fontsource/be-vietnam-pro/500.css'
+import '@fontsource/be-vietnam-pro/600.css'
+import '@fontsource/be-vietnam-pro/700.css'
+import '@fontsource/jetbrains-mono/500.css'
+import '@fontsource/jetbrains-mono/600.css'
+import '@fontsource-variable/newsreader'
 import './globals.css'
-
-const beVietnamPro = Be_Vietnam_Pro({
-  weight: ['400', '500', '600', '700'],
-  subsets: ['vietnamese', 'latin'],
-  variable: '--font-sans',
-  display: 'swap',
-})
-
-const jetbrainsMono = JetBrains_Mono({
-  weight: ['500', '600'],
-  subsets: ['latin'],
-  variable: '--font-mono',
-  display: 'swap',
-})
+import './radar/desk.css'
 
 export const metadata: Metadata = {
   title: { default: 'FinCopilot AI', template: '%s · FinCopilot AI' },
-  description: 'Trợ lý tài chính, radar cảnh báo thị trường và giám định rủi ro.',
+  description: 'Trợ lý tài chính, bảng tin thị trường và giám định rủi ro.',
+  appleWebApp: { capable: true, title: 'FinCopilot', statusBarStyle: 'default' },
+  formatDetection: { telephone: false },
+  icons: { apple: '/icons/apple-touch-icon.png' },
+}
+
+export const viewport: Viewport = {
+  width: 'device-width',
+  initialScale: 1,
+  viewportFit: 'cover',
 }
 
 export default function RootLayout({ children }: Readonly<{ children: ReactNode }>) {
   return (
-    <html lang="vi" className={`${beVietnamPro.variable} ${jetbrainsMono.variable}`}>
+    <html lang="vi" suppressHydrationWarning>
+      <head>
+        <meta name="color-scheme" content="light dark" />
+        <meta name="theme-color" content={lightThemeColor} data-fincopilot-theme-color="true" suppressHydrationWarning />
+        <script dangerouslySetInnerHTML={{ __html: themeBootScript }} />
+      </head>
       <body className="font-sans antialiased">
-        <QueryProvider>
-          <AppShell>{children}</AppShell>
-        </QueryProvider>
+        <ThemeMotionProvider>
+          <QueryProvider>
+            <AppShell>{children}</AppShell>
+          </QueryProvider>
+        </ThemeMotionProvider>
       </body>
     </html>
   )

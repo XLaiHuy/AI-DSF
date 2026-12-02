@@ -1,0 +1,40 @@
+FROM node:24-slim AS base
+ENV COREPACK_HOME=/opt/corepack
+RUN corepack enable
+RUN corepack install --global pnpm@10.33.2
+WORKDIR /app
+
+FROM base AS build
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY apps/api/package.json apps/api/
+COPY apps/web/package.json apps/web/
+COPY packages/shared-types/package.json packages/shared-types/
+COPY packages/financial-math/package.json packages/financial-math/
+RUN pnpm install --frozen-lockfile --filter web...
+COPY tsconfig.base.json eslint.config.mjs ./
+COPY apps/web apps/web
+COPY packages packages
+ARG API_INTERNAL_URL=http://api:4000
+ARG UPLOAD_MAX_MB=20
+ARG PDF_MAX_PAGES=5
+ENV API_INTERNAL_URL=$API_INTERNAL_URL UPLOAD_MAX_MB=$UPLOAD_MAX_MB PDF_MAX_PAGES=$PDF_MAX_PAGES NEXT_TELEMETRY_DISABLED=1
+RUN pnpm --filter @fincopilot/shared-types build
+RUN pnpm --filter @fincopilot/financial-math build
+RUN pnpm --filter web build
+
+FROM base AS runtime
+ARG API_INTERNAL_URL=http://api:4000
+ENV NODE_ENV=production WEB_PORT=3000 NEXT_TELEMETRY_DISABLED=1 API_INTERNAL_URL=$API_INTERNAL_URL
+COPY --from=build /app/package.json /app/pnpm-workspace.yaml /app/tsconfig.base.json ./
+COPY --from=build /app/node_modules node_modules
+COPY --from=build /app/packages packages
+COPY --from=build /app/apps/web/package.json /app/apps/web/next.config.ts apps/web/
+COPY --from=build /app/apps/web/node_modules apps/web/node_modules
+COPY --from=build /app/apps/web/public apps/web/public
+COPY --from=build /app/apps/web/scripts apps/web/scripts
+COPY --from=build --chown=node:node /app/apps/web/.next apps/web/.next
+USER node
+EXPOSE 3000
+HEALTHCHECK --interval=15s --timeout=4s --start-period=30s --retries=4 \
+  CMD node -e "fetch('http://127.0.0.1:' + (process.env.PORT || process.env.WEB_PORT || 3000) + '/').then(r => { if (!r.ok) process.exitCode = 1 }).catch(() => process.exitCode = 1)"
+CMD ["pnpm", "--filter", "web", "start"]

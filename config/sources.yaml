@@ -7,7 +7,7 @@ sources:
   - sourceKey: vneconomy
     name: VnEconomy
     sourceType: RSS
-    endpointUrl: https://vneconomy.vn/rss/home.rss
+    endpointUrl: https://vneconomy.vn/tin-moi.rss
     isTrustedForAlerts: false
   - sourceKey: vietstock
     name: Vietstock
@@ -19,8 +19,45 @@ sources:
     sourceType: WEB
     endpointUrl: https://www.sbv.gov.vn/
     isTrustedForAlerts: true
+    isActive: false
   - sourceKey: ncsc
-    name: NCSC
+    name: Tín nhiệm mạng (NCSC)
     sourceType: WEB
-    endpointUrl: https://ncsc.gov.vn/
+    endpointUrl: https://tinnhiemmang.vn/canh-bao-lua-dao
     isTrustedForAlerts: true
+  - sourceKey: tingia_tcnh
+    name: Tin giả VN (Tài chính - Ngân hàng)
+    sourceType: WEB
+    endpointUrl: https://tingia.gov.vn/tai-chinh-ngan-hang
+    isTrustedForAlerts: true
+  - sourceKey: vnexpress_phapluat
+    name: VnExpress Pháp luật
+    sourceType: RSS
+    endpointUrl: https://vnexpress.net/rss/phap-luat.rss
+    isTrustedForAlerts: false
+  - sourceKey: dantri_phapluat
+    name: Dân Trí Pháp luật
+    sourceType: RSS
+    endpointUrl: https://dantri.com.vn/rss/phap-luat.rss
+    isTrustedForAlerts: false
+forensicReferences:
+  - sourceKey: nhnn
+    name: Ngân hàng Nhà nước Việt Nam
+    urls: [https://www.sbv.gov.vn/]
+    scope: Licensed banks, finance companies and payment intermediaries
+  - sourceKey: ubcknn
+    name: Ủy ban Chứng khoán Nhà nước
+    urls: [https://ssc.gov.vn/]
+    scope: Licensed securities and fund managers
+  - sourceKey: ncsc
+    name: Tín nhiệm mạng
+    urls: [https://tinnhiemmang.vn/]
+    scope: Online impersonation and phishing alerts
+  - sourceKey: a05
+    name: Cảnh báo tin giả
+    urls: [https://tingia.gov.vn/]
+    scope: Vietnam scam and impersonation alerts
+  - sourceKey: global_scam_taxonomy
+    name: FBI IC3 and ScamShield
+    urls: [https://www.ic3.gov/, https://www.scamshield.gov.sg/]
+    scope: Recovery fraud, investment fraud and impersonation

@@ -36,21 +36,28 @@ model MarketSource {
 }
 
 model MarketArticle {
-  id             String                  @id @db.Uuid
-  canonicalUrl   String                  @unique @map("canonical_url") @db.Text
-  title          String                  @db.Text
-  publishedAt    DateTime?               @map("published_at") @db.Timestamptz(6)
-  contentHash    String                  @map("content_hash") @db.VarChar(64)
-  duplicateOfId  String?                 @map("duplicate_of_id") @db.Uuid
-  feedStatus     String                  @default("ACTIVE") @map("feed_status") @db.VarChar(10)
-  createdAt      DateTime                @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt      DateTime                @default(now()) @map("updated_at") @db.Timestamptz(6)
-  duplicateOf    MarketArticle?          @relation("ArticleDuplicates", fields: [duplicateOfId], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  duplicates     MarketArticle[]         @relation("ArticleDuplicates")
-  sources        ArticleSource[]
-  categories     ArticleCategory[]
-  impactAnalyses ArticleImpactAnalysis[]
+  id                  String                  @id @db.Uuid
+  canonicalUrl        String                  @unique @map("canonical_url") @db.Text
+  title               String                  @db.Text
+  summaryText         String?                 @map("summary_text") @db.Text
+  imageUrl            String?                 @map("image_url") @db.Text
+  imageSourceId       String?                 @map("image_source_id") @db.Uuid
+  publishedAt         DateTime?               @map("published_at") @db.Timestamptz(6)
+  contentHash         String                  @map("content_hash") @db.VarChar(64)
+  threatScannedAt     DateTime?               @map("threat_scanned_at") @db.Timestamptz(6)
+  duplicateOfId       String?                 @map("duplicate_of_id") @db.Uuid
+  feedStatus          String                  @default("ACTIVE") @map("feed_status") @db.VarChar(10)
+  createdAt           DateTime                @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime                @default(now()) @map("updated_at") @db.Timestamptz(6)
+  duplicateOf         MarketArticle?          @relation("ArticleDuplicates", fields: [duplicateOfId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  duplicates          MarketArticle[]         @relation("ArticleDuplicates")
+  sources             ArticleSource[]
+  categories          ArticleCategory[]
+  impactAnalyses      ArticleImpactAnalysis[]
+  calculationSessions CalculationSession[]
 
+  @@index([feedStatus, publishedAt], map: "market_article_feed_status_published_at_idx")
+  @@index([contentHash], map: "market_article_content_hash_idx")
   @@map("market_article")
 }
 
@@ -66,6 +73,7 @@ model ArticleSource {
   threatEvidence      ThreatEvidence[]
 
   @@id([articleId, sourceId])
+  @@index([sourceId, normalizedSourceUrl], map: "article_source_source_id_normalized_url_idx")
   @@map("article_source")
 }
 
@@ -75,6 +83,7 @@ model ArticleCategory {
   article      MarketArticle @relation(fields: [articleId], references: [id], onDelete: NoAction, onUpdate: NoAction)
 
   @@id([articleId, categoryCode])
+  @@index([categoryCode], map: "article_category_category_code_idx")
   @@map("article_category")
 }
 
@@ -91,8 +100,51 @@ model ThreatAlert {
   updatedAt          DateTime          @default(now()) @map("updated_at") @db.Timestamptz(6)
   evidence           ThreatEvidence[]
   indicators         ThreatIndicator[]
+  forensicAudits     ForensicAudit[]
+  originSource       String                  @default("RADAR_AUTO") @map("origin_source") @db.VarChar(30)
+  hitCount           Int                     @default(1) @map("hit_count")
+  sourceExcerpt      String?                 @map("source_excerpt") @db.Text
+  embeddingJson      Json?                   @map("embedding_json") @db.JsonB
+  embeddingModel     String?                 @map("embedding_model") @db.VarChar(64)
+  distinctSessionHashes Json?                @map("distinct_session_hashes") @db.JsonB
+  vnAisCode          String?                 @map("vn_ais_code") @db.VarChar(20)
+  gasaCategory       String?                 @map("gasa_category") @db.VarChar(40)
+  targetAudience     String?                 @map("target_audience") @db.VarChar(30)
+  feedbackExamples   ThreatFeedbackExample[]
 
+  @@index([verificationStatus, publishedAt], map: "threat_alert_verification_status_published_at_idx")
+  @@index([verificationStatus, publishedAt, vnAisCode], map: "threat_alert_status_published_ais_idx")
+  @@index([originSource, createdAt], map: "threat_alert_origin_source_created_at_idx")
   @@map("threat_alert")
+}
+
+model ThreatFeedbackExample {
+  sourceChannel       String       @default("ADMIN") @map("source_channel") @db.VarChar(20)
+  reviewStatus        String       @default("APPROVED") @map("review_status") @db.VarChar(20)
+  reporterSessionHash String?      @map("reporter_session_hash") @db.VarChar(64)
+  assessment          String?      @db.VarChar(16)
+  id               String         @id @db.Uuid
+  threatAlertId    String?        @map("threat_alert_id") @db.Uuid
+  auditId          String?        @map("audit_id") @db.Uuid
+  feedbackType     String         @map("feedback_type") @db.VarChar(30)
+  highlightedSpan  String?        @map("highlighted_span") @db.Text
+  sampleTextMasked String         @map("sample_text_masked") @db.Text
+  expectedVerdict  String         @map("expected_verdict") @db.VarChar(20)
+  adminNote        String         @map("admin_note") @db.Text
+  embeddingJson    Json?          @map("embedding_json") @db.JsonB
+  embeddingModel   String?        @map("embedding_model") @db.VarChar(64)
+  rndCategory      String?        @map("rnd_category") @db.VarChar(40)
+  isActive         Boolean        @default(true) @map("is_active")
+  createdAt        DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  threatAlert      ThreatAlert?   @relation(fields: [threatAlertId], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  audit            ForensicAudit? @relation(fields: [auditId], references: [id], onDelete: SetNull, onUpdate: NoAction)
+
+  @@index([feedbackType, isActive])
+  @@index([threatAlertId])
+  @@index([reviewStatus, sourceChannel, createdAt], map: "threat_feedback_examples_review_status_source_channel_creat_idx")
+  @@index([auditId, reporterSessionHash], map: "threat_feedback_examples_audit_id_reporter_session_hash_idx")
+  @@index([reporterSessionHash, createdAt], map: "threat_feedback_examples_reporter_session_hash_created_at_idx")
+  @@map("threat_feedback_examples")
 }
 
 model ThreatEvidence {
@@ -116,21 +168,33 @@ model ThreatIndicator {
   threatAlert      ThreatAlert       @relation(fields: [threatAlertId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   forensicFindings ForensicFinding[]
 
+  @@index([indicatorType, indicatorText], map: "threat_indicator_indicator_type_indicator_text_idx")
+  @@index([threatAlertId], map: "threat_indicator_threat_alert_id_idx")
   @@map("threat_indicator")
 }
 
 model User {
+  avatarUpdatedAt     DateTime?            @map("avatar_updated_at") @db.Timestamptz(6)
+  avatarData          String?              @map("avatar_data") @db.Text
   id                  String               @id @db.Uuid
   email               String               @unique @db.VarChar(255)
   fullName            String?              @map("full_name") @db.VarChar(150)
   authProvider        String               @default("EMAIL") @map("auth_provider") @db.VarChar(30)
+  role                String               @default("USER") @db.VarChar(20)
   providerUserId      String?              @map("provider_user_id") @db.VarChar(255)
   passwordHash        String?              @map("password_hash") @db.Text
+  copilotMemoryRevision Int                @default(0) @map("copilot_memory_revision")
+  presenceIndex       Int                  @unique @default(autoincrement()) @map("presence_index")
+  sessionVersion      Int                  @default(0) @map("session_version")
   createdAt           DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt           DateTime             @default(now()) @map("updated_at") @db.Timestamptz(6)
   financialProfile    FinancialProfile?
   calculationSessions CalculationSession[]
   forensicAudits      ForensicAudit[]
+  copilotThreads      CopilotThread[]
+  copilotMemories     UserMemory[]
+  loanAccounts        UserLoanAccount[]
+  financialGoals      UserFinancialGoal[]
 
   @@map("users")
 }
@@ -145,13 +209,70 @@ model FinancialProfile {
   liquidSavingsVnd       Decimal?                @map("liquid_savings_vnd") @db.Decimal(18, 2)
   riskAppetite           String                  @default("BALANCED") @map("risk_appetite") @db.VarChar(20)
   primaryGoal            String                  @default("BORROW_SAFE") @map("primary_goal") @db.VarChar(30)
+  memoryEnabled          Boolean                 @default(true) @map("memory_enabled")
+  otherMonthlyDebtVnd    Decimal?                @map("other_monthly_debt_vnd") @db.Decimal(18, 2)
+  proactiveAlertsEnabled Boolean                 @default(true) @map("proactive_alerts_enabled")
+  dismissedAlertKeys     Json                    @default("[]") @map("dismissed_alert_keys") @db.JsonB
   createdAt              DateTime                @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt              DateTime                @default(now()) @map("updated_at") @db.Timestamptz(6)
   user                   User?                   @relation(fields: [userId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   impactAnalyses         ArticleImpactAnalysis[]
   calculationSessions    CalculationSession[]
+  forensicAudits         ForensicAudit[]
 
   @@map("financial_profiles")
+}
+
+model UserLoanAccount {
+  id                      String         @id @default(uuid()) @db.Uuid
+  userId                  String         @map("user_id") @db.Uuid
+  label                   String         @db.VarChar(120)
+  institutionName         String?        @map("institution_name") @db.VarChar(160)
+  loanCategory            String         @map("loan_category") @db.VarChar(30)
+  remainingPrincipalVnd   Decimal        @map("remaining_principal_vnd") @db.Decimal(18, 2)
+  remainingTermMonths     Int            @map("remaining_term_months")
+  elapsedMonths           Int            @default(0) @map("elapsed_months")
+  disbursementDate        DateTime?      @map("disbursement_date") @db.Date
+  annualRatePct           Decimal        @map("annual_rate_pct") @db.Decimal(7, 4)
+  rateType                String         @map("rate_type") @db.VarChar(20)
+  promoRemainingMonths    Int?           @map("promo_remaining_months")
+  postPromoAnnualRatePct  Decimal?       @map("post_promo_annual_rate_pct") @db.Decimal(7, 4)
+  calcMethod              String         @map("calc_method") @db.VarChar(30)
+  flatInterestBaseVnd     Decimal?       @map("flat_interest_base_vnd") @db.Decimal(18, 2)
+  interestBasis           String         @map("interest_basis") @db.VarChar(20)
+  monthlyFeeVnd           Decimal        @default(0) @map("monthly_fee_vnd") @db.Decimal(18, 2)
+  earlySettlementFeePct   Decimal        @default(0) @map("early_settlement_fee_pct") @db.Decimal(7, 4)
+  earlySettlementFeeTiers Json?          @map("early_settlement_fee_tiers") @db.JsonB
+  minPrepaymentFeeVnd     Decimal        @default(0) @map("min_prepayment_fee_vnd") @db.Decimal(18, 2)
+  nextPaymentDay          Int?           @map("next_payment_day")
+  sourceAuditId           String?        @map("source_audit_id") @db.Uuid
+  createdAt               DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt               DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
+  user                    User           @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  sourceAudit             ForensicAudit? @relation(fields: [sourceAuditId], references: [id], onDelete: SetNull, onUpdate: NoAction)
+
+  @@index([userId, createdAt])
+  @@index([sourceAuditId])
+  @@map("user_loan_accounts")
+}
+
+model UserFinancialGoal {
+  id                     String   @id @default(uuid()) @db.Uuid
+  userId                 String   @map("user_id") @db.Uuid
+  title                  String   @db.VarChar(120)
+  goalType               String   @map("goal_type") @db.VarChar(30)
+  targetAmountVnd        Decimal  @map("target_amount_vnd") @db.Decimal(18, 2)
+  currentSavedVnd        Decimal  @default(0) @map("current_saved_vnd") @db.Decimal(18, 2)
+  monthlyContributionVnd Decimal @default(0) @map("monthly_contribution_vnd") @db.Decimal(18, 2)
+  targetMonths           Int      @map("target_months")
+  expectedReturnPct      Decimal  @default(0) @map("expected_return_pct") @db.Decimal(7, 4)
+  maxLoanSharePct        Decimal? @map("max_loan_share_pct") @db.Decimal(7, 4)
+  createdAt              DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt              DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  user                   User     @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([userId, createdAt])
+  @@map("user_financial_goals")
 }
 
 model ArticleImpactAnalysis {
@@ -168,6 +289,8 @@ model ArticleImpactAnalysis {
   article            MarketArticle     @relation(fields: [articleId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   profile            FinancialProfile? @relation(fields: [profileId], references: [id], onDelete: NoAction, onUpdate: NoAction)
 
+  @@index([articleId, analysisMode, profileId, createdAt], map: "article_impact_analyses_article_id_analysis_mode_profile_id_idx")
+  @@index([analysisMode, createdAt], map: "article_impact_analyses_mode_created_at_idx")
   @@map("article_impact_analyses")
 }
 
@@ -192,29 +315,86 @@ model FinancialProduct {
   id                     String               @id @db.Uuid
   institutionId          String               @map("institution_id") @db.Uuid
   productCategory        String               @map("product_category") @db.VarChar(30)
+  loanUseCase            String?              @map("loan_use_case") @db.VarChar(40)
   productName            String               @map("product_name") @db.VarChar(200)
   calcMethod             String               @map("calc_method") @db.VarChar(30)
   rateType               String               @map("rate_type") @db.VarChar(20)
+  interestBasis          String               @default("MONTHLY_12") @map("interest_basis") @db.VarChar(20)
   nominalRateMin         Decimal              @map("nominal_rate_min") @db.Decimal(7, 4)
   nominalRateMax         Decimal              @map("nominal_rate_max") @db.Decimal(7, 4)
   promoMonths            Int?                 @map("promo_months")
   floatingMargin         Decimal?             @map("floating_margin") @db.Decimal(7, 4)
   upfrontFeeRate         Decimal?             @default(0) @map("upfront_fee_rate") @db.Decimal(7, 4)
+  upfrontFeeVnd          Decimal?             @default(0) @map("upfront_fee_vnd") @db.Decimal(18, 2)
+  insuranceFeeRate       Decimal?             @default(0) @map("insurance_fee_rate") @db.Decimal(7, 4)
+  appraisalFeeVnd        Decimal?             @default(0) @map("appraisal_fee_vnd") @db.Decimal(18, 2)
+  registrationFeeVnd     Decimal?             @default(0) @map("registration_fee_vnd") @db.Decimal(18, 2)
+  otherUpfrontFeeVnd     Decimal?             @default(0) @map("other_upfront_fee_vnd") @db.Decimal(18, 2)
   monthlyFeeVnd          Decimal?             @default(0) @map("monthly_fee_vnd") @db.Decimal(18, 2)
   earlySettlementFeeRate Decimal?             @default(0) @map("early_settlement_fee_rate") @db.Decimal(7, 4)
+  earlySettlementFeeTiers Json?               @map("early_settlement_fee_tiers") @db.JsonB
+  formulaVerificationStatus LoanFormulaVerificationStatus @default(ASSUMED_STANDARD) @map("formula_verification_status")
+  redemptionFeeTiers     Json?                @map("redemption_fee_tiers")
+  investmentTaxPct       Decimal?             @map("investment_tax_pct") @db.Decimal(7, 4)
+  investmentTaxFreeAfterMonths Int?           @map("investment_tax_free_after_months")
+  rateNote               String?              @map("rate_note") @db.Text
+  catalogSyncFingerprint String?             @map("catalog_sync_fingerprint") @db.Char(64)
   minAmountVnd           Decimal              @map("min_amount_vnd") @db.Decimal(18, 2)
   maxAmountVnd           Decimal              @map("max_amount_vnd") @db.Decimal(18, 2)
   minTermMonths          Int                  @map("min_term_months")
   maxTermMonths          Int                  @map("max_term_months")
   sourceUrl              String               @map("source_url") @db.Text
   effectiveDate          DateTime             @map("effective_date") @db.Date
+  rateValidUntil         DateTime?            @map("rate_valid_until") @db.Date
+  referenceRateName      String?              @map("reference_rate_name") @db.VarChar(160)
+  referenceRatePct       Decimal?             @map("reference_rate_pct") @db.Decimal(7, 4)
   dataProvenance         String               @default("CATALOG_VERIFIED") @map("data_provenance") @db.VarChar(20)
   isActive               Boolean              @default(true) @map("is_active")
   createdAt              DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt              DateTime             @default(now()) @map("updated_at") @db.Timestamptz(6)
   institution            FinancialInstitution @relation(fields: [institutionId], references: [id], onDelete: NoAction, onUpdate: NoAction)
 
+  rateProposals           LoanRateCrawlProposal[]
+
   @@map("financial_products")
+}
+
+enum LoanFormulaVerificationStatus {
+  VERIFIED_FROM_BANK_EXAMPLE
+  ASSUMED_STANDARD
+}
+
+enum LoanRateProposalStatus {
+  PENDING_REVIEW
+  APPROVED
+  REJECTED
+}
+
+model LoanRateCrawlProposal {
+  id                  String                 @id @default(uuid()) @db.Uuid
+  fingerprint         String                 @unique @db.Char(64)
+  institutionCode     String                 @map("institution_code") @db.VarChar(24)
+  targetProductId     String?                @map("target_product_id") @db.Uuid
+  observedAt          DateTime?              @map("observed_at") @db.Timestamptz(6)
+  status              LoanRateProposalStatus @default(PENDING_REVIEW)
+  evidenceQuote       String                 @map("evidence_quote") @db.Text
+  rateRange           Json                   @map("rate_range") @db.JsonB
+  rateUnit            String                 @map("rate_unit") @db.VarChar(20)
+  detectedCalcMethod  String?                @map("detected_calc_method") @db.VarChar(30)
+  detectedInterestBasis String?              @map("detected_interest_basis") @db.VarChar(20)
+  feeMentionsJson     Json                   @map("fee_mentions_json") @db.JsonB
+  diffSummaryJson     Json                   @map("diff_summary_json") @db.JsonB
+  anomalyFlagsJson    Json                   @map("anomaly_flags_json") @db.JsonB
+  sourceUrl           String                 @map("source_url") @db.Text
+  reviewedAt          DateTime?              @map("reviewed_at") @db.Timestamptz(6)
+  createdAt           DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime               @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  targetProduct       FinancialProduct?      @relation(fields: [targetProductId], references: [id], onDelete: Restrict)
+
+  @@index([status, createdAt])
+  @@index([targetProductId])
+  @@map("loan_rate_crawl_proposals")
 }
 
 model CalculationSession {
@@ -222,6 +402,8 @@ model CalculationSession {
   userId            String?           @map("user_id") @db.Uuid
   guestSessionId    String?           @map("guest_session_id") @db.Uuid
   profileId         String?           @map("profile_id") @db.Uuid
+  sourceArticleId   String?           @map("source_article_id") @db.Uuid
+  sourceAuditId     String?           @map("source_audit_id") @db.Uuid
   sessionMode       String            @map("session_mode") @db.VarChar(30)
   inputParamsJson   Json              @map("input_params_json") @db.JsonB
   mathResultsJson   Json              @map("math_results_json") @db.JsonB
@@ -233,34 +415,121 @@ model CalculationSession {
   createdAt         DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
   user              User?             @relation(fields: [userId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   profile           FinancialProfile? @relation(fields: [profileId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  sourceArticle     MarketArticle?    @relation(fields: [sourceArticleId], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  sourceAudit       ForensicAudit?    @relation(fields: [sourceAuditId], references: [id], onDelete: SetNull, onUpdate: NoAction)
 
+  @@index([sourceArticleId])
+  @@index([sourceAuditId])
+  @@index([userId, createdAt], map: "calculation_sessions_user_id_created_at_idx")
+  @@index([guestSessionId, createdAt], map: "calculation_sessions_guest_session_id_created_at_idx")
   @@map("calculation_sessions")
 }
 
 model ForensicAudit {
-  id                    String              @id @db.Uuid
-  userId                String?             @map("user_id") @db.Uuid
-  guestSessionId        String?             @map("guest_session_id") @db.Uuid
-  claimedEntityName     String?             @map("claimed_entity_name") @db.VarChar(200)
-  inputChannels         Json                @map("input_channels") @db.JsonB
-  rawTextMasked         String?             @map("raw_text_masked") @db.Text
-  extractedClaimsJson   Json                @map("extracted_claims_json") @db.JsonB
-  principalNominalVnd   Decimal?            @map("principal_nominal_vnd") @db.Decimal(18, 2)
-  principalNetVnd       Decimal?            @map("principal_net_vnd") @db.Decimal(18, 2)
-  quotedRatePct         Decimal?            @map("quoted_rate_pct") @db.Decimal(7, 4)
-  effectiveAprPct       Decimal?            @map("effective_apr_pct") @db.Decimal(8, 4)
-  riskScore             Int                 @map("risk_score")
-  verdictLevel          String              @map("verdict_level") @db.VarChar(20)
-  deterministicOverride Boolean             @default(false) @map("deterministic_override")
-  aiExplanationText     String              @map("ai_explanation_text") @db.Text
-  llmProvider           String              @map("llm_provider") @db.VarChar(40)
-  sourceFilesPurgedAt   DateTime            @map("source_files_purged_at") @db.Timestamptz(6)
-  createdAt             DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
-  user                  User?               @relation(fields: [userId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  id                    String               @id @db.Uuid
+  userId                String?              @map("user_id") @db.Uuid
+  guestSessionId        String?              @map("guest_session_id") @db.Uuid
+  profileId             String?              @map("profile_id") @db.Uuid
+  sourceAlertId         String?              @map("source_alert_id") @db.Uuid
+  claimedEntityName     String?              @map("claimed_entity_name") @db.VarChar(200)
+  inputChannels         Json                 @map("input_channels") @db.JsonB
+  rawTextMasked         String?              @map("raw_text_masked") @db.Text
+  extractedClaimsJson   Json                 @map("extracted_claims_json") @db.JsonB
+  principalNominalVnd   Decimal?             @map("principal_nominal_vnd") @db.Decimal(18, 2)
+  principalNetVnd       Decimal?             @map("principal_net_vnd") @db.Decimal(18, 2)
+  quotedRatePct         Decimal?             @map("quoted_rate_pct") @db.Decimal(7, 4)
+  effectiveAprPct       Decimal?             @map("effective_apr_pct") @db.Decimal(8, 4)
+  riskScore             Int                  @map("risk_score")
+  verdictLevel          String               @map("verdict_level") @db.VarChar(20)
+  deterministicOverride Boolean              @default(false) @map("deterministic_override")
+  aiExplanationText     String               @map("ai_explanation_text") @db.Text
+  llmProvider           String               @map("llm_provider") @db.VarChar(40)
+  sourceFilesPurgedAt   DateTime             @map("source_files_purged_at") @db.Timestamptz(6)
+  createdAt             DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  user                  User?                @relation(fields: [userId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  profile               FinancialProfile?    @relation(fields: [profileId], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  sourceAlert           ThreatAlert?         @relation(fields: [sourceAlertId], references: [id], onDelete: SetNull, onUpdate: NoAction)
   qrPayloads            ForensicQrPayload[]
   findings              ForensicFinding[]
+  calculationSessions   CalculationSession[]
+  feedbackExamples      ThreatFeedbackExample[]
+  copilotThread         CopilotThread?
+  copilotMessages       CopilotMessage[]
+  savedLoanAccounts     UserLoanAccount[]
 
+  @@index([profileId])
+  @@index([sourceAlertId])
+  @@index([userId, createdAt], map: "forensic_audits_user_id_created_at_idx")
+  @@index([guestSessionId, createdAt], map: "forensic_audits_guest_session_id_created_at_idx")
   @@map("forensic_audits")
+}
+
+enum UserMemoryCategory {
+  GOAL
+  CONSTRAINT
+  PREFERENCE
+}
+
+model CopilotThread {
+  id             String           @id @default(uuid()) @db.Uuid
+  userId         String?          @map("user_id") @db.Uuid
+  guestSessionId String?          @map("guest_session_id") @db.Uuid
+  title          String           @db.VarChar(120)
+  linkedAuditId  String?          @unique @map("linked_audit_id") @db.Uuid
+  rollingSummary String?          @map("rolling_summary") @db.Text
+  compactedCount Int              @default(0) @map("compacted_count")
+  lastMessageAt  DateTime         @default(now()) @map("last_message_at") @db.Timestamptz(6)
+  createdAt      DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt      DateTime?        @map("deleted_at") @db.Timestamptz(6)
+  user           User?            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  linkedAudit    ForensicAudit?   @relation(fields: [linkedAuditId], references: [id], onDelete: Cascade)
+  messages       CopilotMessage[]
+  memories       UserMemory[]
+
+  @@index([userId, lastMessageAt])
+  @@index([guestSessionId, lastMessageAt])
+  @@map("copilot_threads")
+}
+
+model CopilotMessage {
+  id             String         @id @default(uuid()) @db.Uuid
+  threadId       String         @map("thread_id") @db.Uuid
+  role           String         @db.VarChar(12)
+  content        String         @db.Text
+  intent         String?        @db.VarChar(40)
+  auditId        String?        @map("audit_id") @db.Uuid
+  richCardsJson  Json?          @map("rich_cards_json") @db.JsonB
+  toolTraceJson  Json?          @map("tool_trace_json") @db.JsonB
+  actionCardJson Json?          @map("action_card_json") @db.JsonB
+  createdAt      DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  thread         CopilotThread  @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  audit          ForensicAudit? @relation(fields: [auditId], references: [id], onDelete: SetNull)
+
+  @@index([threadId, createdAt, id])
+  @@index([auditId])
+  @@map("copilot_messages")
+}
+
+model UserMemory {
+  id             String             @id @default(uuid()) @db.Uuid
+  userId         String             @map("user_id") @db.Uuid
+  category       UserMemoryCategory
+  factKey        String             @map("fact_key") @db.VarChar(80)
+  summaryText    String             @map("summary_text") @db.Text
+  embeddingJson  Json?              @map("embedding_json") @db.JsonB
+  embeddingModel String?            @map("embedding_model") @db.VarChar(100)
+  sourceThreadId String?            @map("source_thread_id") @db.Uuid
+  lastUsedAt     DateTime           @default(now()) @map("last_used_at") @db.Timestamptz(6)
+  createdAt      DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
+  user           User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sourceThread   CopilotThread?     @relation(fields: [sourceThreadId], references: [id], onDelete: SetNull)
+
+  @@unique([userId, factKey])
+  @@index([userId, lastUsedAt])
+  @@index([sourceThreadId])
+  @@map("user_memories")
 }
 
 model ForensicQrPayload {
@@ -279,6 +548,7 @@ model ForensicQrPayload {
   createdAt             DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
   audit                 ForensicAudit @relation(fields: [auditId], references: [id], onDelete: NoAction, onUpdate: NoAction)
 
+  @@index([auditId], map: "forensic_qr_payloads_audit_id_idx")
   @@map("forensic_qr_payloads")
 }
 
@@ -296,5 +566,6 @@ model ForensicFinding {
   audit              ForensicAudit    @relation(fields: [auditId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   matchedIndicator   ThreatIndicator? @relation(fields: [matchedIndicatorId], references: [id], onDelete: NoAction, onUpdate: NoAction)
 
+  @@index([auditId], map: "forensic_findings_audit_id_idx")
   @@map("forensic_findings")
 }

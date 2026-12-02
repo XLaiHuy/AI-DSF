@@ -1,110 +1,66 @@
 'use client'
 
-import { ROUTES } from '@fincopilot/shared-types'
-import {
-  Activity,
-  Calculator,
-  CircleUserRound,
-  House,
-  LayoutGrid,
-  Lock,
-  ShieldAlert,
-  ShieldCheck,
-  SlidersHorizontal,
-} from 'lucide-react'
-import Link from 'next/link'
+import { CopilotPageContextSchema, ROUTES, type CopilotPageContext } from '@fincopilot/shared-types'
 import { usePathname } from 'next/navigation'
-import type { ReactNode } from 'react'
-import { Badge, buttonVariants } from '@/components/ui'
-import { cn } from '@/lib/utils'
+import { createContext, useContext, useEffect, useState, type CSSProperties, type ReactNode } from 'react'
+import { CopilotDrawer } from '@/components/forensic/CopilotDrawer'
+import { DeskNavigation } from '@/components/radar/DeskNavigation'
+import { AmbientBackdrop } from './AmbientBackdrop'
+import { WorkspaceSessionProvider, useWorkspaceSession } from './WorkspaceSessionContext'
+import { RadarDeskProvider, useRadarDesk } from './RadarDeskContext'
 
-const links = [
-  { href: ROUTES.home, label: 'Tổng quan', icon: House },
-  { href: ROUTES.radar, label: 'Radar', icon: Activity },
-  { href: ROUTES.survey, label: 'Khảo sát', icon: Calculator },
-  { href: ROUTES.forensic, label: 'Giám định', icon: ShieldCheck },
-  { href: ROUTES.profile, label: 'Hồ sơ', icon: CircleUserRound },
-  { href: ROUTES.admin, label: 'Quản trị', icon: SlidersHorizontal },
-]
+const CopilotTriggerContext = createContext<(context: CopilotPageContext) => void>(() => undefined)
+export const useCopilotTrigger = () => useContext(CopilotTriggerContext)
 
 export function AppShell({ children }: { children: ReactNode }) {
+  return <WorkspaceSessionProvider><RadarDeskProvider><DeskFrame>{children}</DeskFrame></RadarDeskProvider></WorkspaceSessionProvider>
+}
+
+function DeskFrame({ children }: { children: ReactNode }) {
   const pathname = usePathname()
-  const currentSection = links.find(({ href }) =>
-    href === ROUTES.home ? pathname === ROUTES.home : pathname === href || pathname.startsWith(`${href}/`),
-  )
-
-  return (
-    <div className="app-shell">
-      <a className="skip-link" href="#main-content">Chuyển đến nội dung chính</a>
-
-      <header className="topbar">
-        <Link className="inline-flex items-center gap-2.5 whitespace-nowrap font-bold tracking-tight text-foreground" href={ROUTES.home}>
-          <span className="grid size-8 place-items-center rounded-lg bg-primary text-primary-foreground shadow-xs">
-            <LayoutGrid size={17} aria-hidden="true" />
-          </span>
-          <span className="text-base">FinCopilot AI</span>
-        </Link>
-
-        <div className="hidden items-center gap-2.5 border-l border-border pl-3 md:flex">
-          <span className="text-sm font-medium text-muted-foreground">
-            {currentSection?.label ?? 'Tổng quan'}
-          </span>
-          <Badge variant="info" className="font-mono text-[11px]">AI-DSF</Badge>
-        </div>
-
-        <div className="ml-auto flex items-center gap-2">
-          <Link
-            href={ROUTES.forensic}
-            className={cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'gap-1.5')}
-          >
-            <ShieldAlert size={15} className="text-primary" aria-hidden="true" />
-            <span className="hidden sm:inline">Giám định nhanh</span>
-            <span className="sm:hidden">Giám định</span>
-          </Link>
-
-          <Link
-            href={ROUTES.profile}
-            className={cn(buttonVariants({ variant: 'secondary', size: 'sm' }), 'gap-1.5 text-accent-foreground')}
-          >
-            <CircleUserRound size={15} aria-hidden="true" />
-            <span>Hồ sơ</span>
-          </Link>
-        </div>
-      </header>
-
-      <nav className="app-nav" aria-label="Điều hướng chính">
-        <ul className="app-nav-list">
-          {links.map(({ href, label, icon: Icon }) => (
-            <li key={href}>
-              <Link
-                href={href}
-                className="app-nav-link"
-                aria-current={pathname === href ? 'page' : currentSection?.href === href ? 'location' : undefined}
-              >
-                <Icon size={18} strokeWidth={1.85} className="shrink-0" aria-hidden="true" />
-                <span>{label}</span>
-              </Link>
-            </li>
-          ))}
-        </ul>
-
-        <Link
-          href={ROUTES.profile}
-          className="hidden rounded-xl border border-border bg-muted/60 p-3.5 transition-colors hover:border-primary/30 hover:bg-accent/50 md:block"
-        >
-          <div className="flex items-center gap-2 text-xs font-semibold text-foreground">
-            <Lock size={14} className="shrink-0 text-primary" aria-hidden="true" />
-            <span>Phiên khách ẩn danh</span>
-          </div>
-          <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-            Bảo mật PII · Tùy chỉnh ngữ cảnh hồ sơ tài chính tại đây.
-          </p>
-        </Link>
-      </nav>
-
-      <main id="main-content" tabIndex={-1} className="app-main">
-        {children}
-      </main>
-    </div>
-  )
+  const { viewerKey } = useWorkspaceSession()
+  const [collapsed, setCollapsed] = useState(false)
+  const [keyboardViewportHeight, setKeyboardViewportHeight] = useState<number>()
+  const [quickChat, setQuickChat] = useState<{ context: CopilotPageContext; path: string; viewer?: string }>()
+  const [thread, setThread] = useState<{ id: string; viewer?: string }>()
+  const activeChat = quickChat?.path === pathname && quickChat.viewer === viewerKey ? quickChat.context : undefined
+  useEffect(() => {
+    setQuickChat(current => current?.path === pathname && current.viewer === viewerKey ? current : undefined)
+  }, [pathname, viewerKey])
+  useEffect(() => {
+    const viewport = window.visualViewport
+    if (!viewport) return
+    const mobile = window.matchMedia('(max-width: 900px)')
+    const syncKeyboard = () => {
+      setKeyboardViewportHeight(mobile.matches && viewport.height < window.innerHeight * 0.78 ? viewport.height : undefined)
+    }
+    syncKeyboard()
+    viewport.addEventListener('resize', syncKeyboard)
+    mobile.addEventListener('change', syncKeyboard)
+    window.addEventListener('resize', syncKeyboard)
+    return () => {
+      viewport.removeEventListener('resize', syncKeyboard)
+      mobile.removeEventListener('change', syncKeyboard)
+      window.removeEventListener('resize', syncKeyboard)
+    }
+  }, [])
+  const openCopilot = (context: CopilotPageContext) => {
+    const valid = CopilotPageContextSchema.safeParse(context)
+    if (valid.success) setQuickChat({ context: valid.data, path: pathname, viewer: viewerKey })
+  }
+  const { controls } = useRadarDesk()
+  const radar = pathname === ROUTES.home || pathname === ROUTES.radar
+  const Content = radar || pathname === ROUTES.survey ? 'div' : 'main'
+  const className = radar ? controls?.isAlertsTab ? 'desk-shell desk-shell--alerts' : 'desk-shell' : 'desk-shell desk-shell--workspace'
+  return <div className={className} data-collapsed={collapsed} data-keyboard-open={keyboardViewportHeight !== undefined || undefined}
+    style={keyboardViewportHeight === undefined ? undefined : { '--desk-keyboard-viewport-height': `${keyboardViewportHeight}px` } as CSSProperties}>
+    <AmbientBackdrop />
+    <a className="skip-link" href="#main-content">Chuyển đến nội dung chính</a>
+    <DeskNavigation collapsed={collapsed} setCollapsed={setCollapsed} />
+    <Content id="main-content" tabIndex={-1} className={radar ? 'desk-route-content' : 'desk-workspace-content'}>
+      <CopilotTriggerContext value={openCopilot}>{children}</CopilotTriggerContext>
+    </Content>
+    {activeChat && <CopilotDrawer pageContext={activeChat} threadId={thread?.viewer === viewerKey ? thread?.id : undefined}
+      onThread={id => setThread({ id, viewer: viewerKey })} onClose={() => setQuickChat(undefined)} />}
+  </div>
 }
