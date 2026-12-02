@@ -5,11 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Hướng dẫn sử dụng FinCopilot AI · MoMo Tech Contest 2026</title>
   <style>
-    @page { size: A4; margin: 10mm 12mm; }
+    @page { size: A4; margin: 8mm 11mm; }
     :root {
       --paper: #faf9f6;
+      --card: #ffffff;
       --ink: #0f121a;
-      --slate: #171b26;
       --terra: #a84a32;
       --terra-soft: #f5e5dd;
       --terra-bright: #e89b84;
@@ -26,94 +26,94 @@
       margin: 0;
       color: var(--ink);
       background: #ffffff;
-      font: 9.6pt/1.48 var(--sans);
+      font: 8.8pt/1.36 var(--sans);
       -webkit-print-color-adjust: exact;
       print-color-adjust: exact;
     }
-    main { width: min(100%, 186mm); margin-inline: auto; }
+    main { width: min(100%, 188mm); margin-inline: auto; }
     h1, h2, h3, p, dl, dd { margin: 0; }
-    code { font: 600 8.8pt var(--mono); overflow-wrap: anywhere; }
+    code { font: 600 8pt var(--mono); overflow-wrap: anywhere; }
     a { color: var(--safe); text-decoration: none; }
     a:hover { text-decoration: underline; }
 
+    /* Hero Banner */
     .hero {
       display: grid;
       grid-template-columns: minmax(0, 1fr) auto;
-      gap: 4mm;
+      gap: 3.2mm;
       align-items: center;
-      padding: 6.2mm 7mm;
-      border-radius: 4mm;
+      padding: 3.8mm 5.5mm;
+      border-radius: 3.2mm;
       background: linear-gradient(135deg, #0b0c0e 0%, #191d2b 65%, #281b19 100%);
       color: #faf9f6;
     }
     .brand-row {
       display: flex;
       align-items: center;
-      gap: 2.6mm;
-      margin-bottom: 2.2mm;
+      gap: 2mm;
+      margin-bottom: 1mm;
     }
-    .brand-mark { width: 8.5mm; height: 8.5mm; flex-shrink: 0; }
+    .brand-mark { width: 6.5mm; height: 6.5mm; flex-shrink: 0; }
     .eyebrow {
       color: var(--terra-bright);
-      font: 700 8.2pt/1.2 var(--mono);
+      font: 700 7.4pt/1.2 var(--mono);
       letter-spacing: 0.08em;
       text-transform: uppercase;
     }
     h1 {
-      font: 700 28pt/1.02 var(--serif);
+      font: 700 21pt/1.02 var(--serif);
       letter-spacing: -0.025em;
       color: #ffffff;
     }
     .hero-copy {
-      margin-top: 2mm;
-      max-width: 122mm;
+      margin-top: 1mm;
       color: #dfd9d0;
-      font-size: 9.6pt;
-      line-height: 1.44;
+      font-size: 8.4pt;
+      line-height: 1.32;
     }
     .hero-badge {
-      padding: 2.8mm 3.6mm;
+      padding: 2mm 3mm;
       border: 1px solid rgba(255, 255, 255, 0.14);
-      border-radius: 3mm;
+      border-radius: 2.4mm;
       background: rgba(255, 255, 255, 0.05);
       text-align: right;
-      font-size: 8.4pt;
-      line-height: 1.45;
+      font-size: 7.5pt;
+      line-height: 1.36;
       color: #d6d0c7;
     }
-    .hero-badge strong { display: block; color: #ffffff; font-size: 9.2pt; }
+    .hero-badge strong { display: block; color: #ffffff; font-size: 8.4pt; }
 
+    /* Instant Access Strip */
     .access {
       display: grid;
-      grid-template-columns: 1.15fr 1fr 27mm;
-      gap: 2.5mm 4.5mm;
+      grid-template-columns: 1.12fr 1.04fr 22mm;
+      gap: 1.5mm 3.8mm;
       align-items: center;
-      margin-top: 4.2mm;
-      padding: 4mm 4.8mm;
+      margin-top: 2.6mm;
+      padding: 2.6mm 4mm;
       border: 1px solid var(--line);
-      border-radius: 3.2mm;
+      border-radius: 2.8mm;
       background: var(--paper);
     }
     .access-label {
-      font: 700 7.6pt/1.2 var(--mono);
+      font: 700 7pt/1.2 var(--mono);
       letter-spacing: 0.08em;
       text-transform: uppercase;
       color: var(--terra);
-      margin-bottom: 1.2mm;
+      margin-bottom: 0.7mm;
     }
     .live-url {
       display: inline-block;
-      margin-top: 0.4mm;
       color: var(--safe);
-      font: 700 11.2pt/1.25 var(--mono);
+      font: 700 10.2pt/1.2 var(--mono);
       word-break: break-all;
     }
-    .access-note { margin-top: 1.2mm; color: var(--muted); font-size: 8.4pt; line-height: 1.4; }
+    .access-note { margin-top: 0.7mm; color: var(--muted); font-size: 7.5pt; line-height: 1.3; }
     .creds dl {
       display: grid;
-      grid-template-columns: 16mm minmax(0, 1fr);
-      gap: 1.1mm 2mm;
-      font-size: 8.8pt;
+      grid-template-columns: 14mm minmax(0, 1fr);
+      gap: 0.6mm 1.4mm;
+      font-size: 8pt;
     }
     .creds dt { color: var(--muted); }
     .creds dd { font-weight: 600; color: var(--ink); }
@@ -124,17 +124,17 @@
       text-align: center;
     }
     .qr-box img {
-      width: 24mm;
-      height: 24mm;
+      width: 19.5mm;
+      height: 19.5mm;
       display: block;
-      padding: 1.2mm;
+      padding: 0.8mm;
       background: #ffffff;
       border: 1px solid var(--line);
-      border-radius: 2mm;
+      border-radius: 1.6mm;
     }
     .qr-box span {
-      margin-top: 1mm;
-      font: 600 7pt/1.2 var(--mono);
+      margin-top: 0.6mm;
+      font: 600 6.4pt/1.1 var(--mono);
       color: var(--muted);
     }
     .guest-bar {
@@ -142,110 +142,121 @@
       display: flex;
       justify-content: space-between;
       gap: 3mm;
-      padding-top: 2mm;
+      padding-top: 1.3mm;
       border-top: 1px dashed var(--line);
-      font-size: 8.4pt;
+      font-size: 7.6pt;
       color: var(--muted);
     }
     .guest-bar strong { color: var(--ink); }
 
-    .journey { margin-top: 4.5mm; }
+    /* Visual 2x2 Grid */
+    .journey { margin-top: 2.8mm; }
     .section-title {
       display: flex;
       align-items: baseline;
       justify-content: space-between;
       gap: 3mm;
-      margin-bottom: 2.2mm;
+      margin-bottom: 1.8mm;
     }
     .section-title h2 {
-      font: 700 14pt/1.15 var(--serif);
+      font: 700 12.2pt/1.15 var(--serif);
       color: var(--ink);
     }
     .section-title span {
-      font: 600 8pt/1.2 var(--mono);
+      font: 700 7.2pt/1.2 var(--mono);
       color: var(--terra);
       text-transform: uppercase;
-      letter-spacing: 0.06em;
+      letter-spacing: 0.07em;
     }
-    ol { padding: 0; margin: 0; list-style: none; }
-    li {
+    .step-grid {
       display: grid;
-      grid-template-columns: 7.5mm minmax(0, 1fr);
-      gap: 3mm;
-      padding: 2.8mm 0;
-      border-top: 1px solid var(--line);
-      break-inside: avoid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 2.6mm 3mm;
     }
-    li:last-child { border-bottom: 1px solid var(--line); }
-    .step {
-      display: grid;
-      place-items: center;
-      width: 7mm;
-      height: 7mm;
-      margin-top: 0.4mm;
-      border-radius: 50%;
-      background: var(--terra-soft);
-      color: var(--terra);
-      font: 700 9.5pt var(--mono);
-    }
-    .step-head {
+    .step-card {
       display: flex;
-      align-items: baseline;
-      justify-content: space-between;
-      gap: 2mm;
-    }
-    li h3 { font: 700 10.2pt/1.25 var(--sans); color: var(--ink); }
-    .route-pill {
-      font: 600 7.8pt var(--mono);
-      padding: 0.4mm 1.8mm;
-      border-radius: 99px;
-      background: #f1ede6;
-      color: var(--muted);
-      white-space: nowrap;
-    }
-    li p { margin-top: 0.9mm; color: #36332f; font-size: 9.1pt; line-height: 1.44; }
-    li p strong { color: var(--ink); }
-
-    .pillars {
-      display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 3mm;
-      margin-top: 4mm;
-    }
-    .pillar {
-      padding: 3mm 3.4mm;
+      flex-direction: column;
+      padding: 2.2mm 2.5mm 2.3mm;
       border: 1px solid var(--line);
       border-radius: 2.6mm;
       background: var(--paper);
+      break-inside: avoid;
     }
-    .pillar strong {
+    .shot-box {
+      position: relative;
+      border-radius: 2mm;
+      border: 1px solid #d5cdc1;
+      background: #141720;
+      padding: 0.8mm;
+      overflow: hidden;
+    }
+    .shot-box img {
       display: block;
-      font: 700 8.8pt/1.25 var(--sans);
+      width: 100%;
+      height: 45mm;
+      object-fit: cover;
+      object-position: top left;
+      border-radius: 1.4mm;
+    }
+    .step-pill {
+      position: absolute;
+      top: 1.8mm;
+      left: 1.8mm;
+      display: inline-flex;
+      align-items: center;
+      gap: 1.2mm;
+      padding: 0.6mm 1.8mm;
+      border-radius: 99px;
+      background: rgba(15, 18, 26, 0.88);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      color: #ffffff;
+      font: 700 7pt/1.1 var(--mono);
+      letter-spacing: 0.04em;
+    }
+    .step-num {
+      display: inline-grid;
+      place-items: center;
+      width: 3.8mm;
+      height: 3.8mm;
+      border-radius: 50%;
+      background: var(--terra);
+      color: #ffffff;
+      font: 700 6.8pt/1 var(--mono);
+    }
+    .step-meta {
+      margin-top: 1.6mm;
+    }
+    .step-meta h3 {
+      font: 700 9pt/1.2 var(--sans);
       color: var(--ink);
-      margin-bottom: 0.8mm;
+      margin-bottom: 0.7mm;
     }
-    .pillar span {
-      display: block;
-      font-size: 8.1pt;
-      line-height: 1.38;
-      color: var(--muted);
+    .step-meta p {
+      font-size: 7.65pt;
+      line-height: 1.34;
+      color: #36332f;
     }
+    .step-meta p + p { margin-top: 0.5mm; }
+    .step-meta strong { color: var(--ink); }
+    .act-do { color: var(--terra); font-weight: 700; }
+    .act-see { color: var(--safe); font-weight: 700; }
 
+    /* Footer Trust Strip */
     .trust-foot {
-      margin-top: 3.8mm;
-      padding: 3mm 4mm;
+      margin-top: 2.5mm;
+      padding: 2.2mm 3.4mm;
       border-left: 1mm solid var(--safe);
-      border-radius: 0 2.4mm 2.4mm 0;
+      border-radius: 0 2mm 2mm 0;
       background: var(--safe-soft);
-      font-size: 8.4pt;
-      line-height: 1.42;
+      font-size: 7.65pt;
+      line-height: 1.34;
       color: #193b2e;
     }
     .trust-foot strong { color: #0f291f; }
 
     @media screen {
       body { padding: 10mm 12mm; background: #ece8e0; }
-      main { background: #ffffff; padding: 8mm; border-radius: 3mm; box-shadow: 0 6px 24px rgba(15, 18, 26, 0.08); }
+      main { background: #ffffff; padding: 7mm; border-radius: 3mm; box-shadow: 0 6px 24px rgba(15, 18, 26, 0.08); }
     }
   </style>
 </head>
@@ -270,12 +281,12 @@
           <p class="eyebrow">MoMo Tech Contest 2026 · Chủ đề 1 &amp; 3</p>
         </div>
         <h1>FinCopilot AI</h1>
-        <p class="hero-copy">Một phút kiểm chứng dấu hiệu lừa đảo trước khi bấm chuyển tiền — một lần tính rõ chi phí thực trước khi đặt bút ký vay.</p>
+        <p class="hero-copy">Hướng dẫn dùng thử trực tuyến trong 3 phút (Web &amp; Mobile PWA) — kiểm chứng lừa đảo trước khi chuyển tiền &amp; tính rõ lãi thực trước khi vay.</p>
       </div>
       <div class="hero-badge">
         <strong>Đội THT</strong>
         Huy · Tân · Tài<br>
-        Chạy Live 24/7 (HTTPS)
+        Live 24/7 (HTTPS)
       </div>
     </header>
 
@@ -283,7 +294,7 @@
       <div>
         <div class="access-label">Link trải nghiệm trực tuyến</div>
         <a class="live-url" href="https://fincopilot-tht.me" data-live-url><code>https://fincopilot-tht.me</code></a>
-        <p class="access-note">Bấm link hoặc quét mã QR bên phải bằng camera điện thoại để mở ngay bản Web / PWA.</p>
+        <p class="access-note">Mở thẳng trình duyệt hoặc quét mã QR để trải nghiệm Mobile PWA.</p>
       </div>
       <div class="creds">
         <div class="access-label">Tài khoản dùng thử BGK</div>
@@ -291,72 +302,77 @@
           <dt>Email</dt><dd><code>demo@fincopilot.vn</code></dd>
           <dt>Mật khẩu</dt><dd><code>Demo@FinCopilot2026!</code></dd>
         </dl>
-        <p class="access-note" style="margin-top:1.4mm">Gắn sẵn tình huống bẫy lỗi 102 VietQR, hợp đồng 40,24% &amp; Sổ vay mẫu.</p>
+        <p class="access-note">Gắn sẵn tình huống mã QR lỗi 102, hợp đồng 40,24% &amp; Sổ vay mẫu.</p>
       </div>
       <div class="qr-box">
         <img src="assets/qr-fincopilot-tht.svg" alt="Mã QR truy cập https://fincopilot-tht.me">
         <span>Quét mở Mobile</span>
       </div>
       <div class="guest-bar">
-        <span><strong>Trải nghiệm không cần đăng nhập:</strong> Chế độ khách dùng ngay được Giám định mẫu, Khảo sát vay và Đọc tin tổng quát.</span>
-        <span><strong>Light &amp; Dark:</strong> đổi ở góc trái.</span>
+        <span><strong>Chế độ khách:</strong> Thử ngay Giám định mẫu, Khảo sát vay &amp; Đọc tin tổng quát không cần đăng nhập.</span>
+        <span><strong>Giao diện Sáng / Tối:</strong> Đổi ở góc trái.</span>
       </div>
     </section>
 
     <section class="journey" aria-labelledby="journey-title">
       <div class="section-title">
-        <h2 id="journey-title">Lộ trình trải nghiệm trọn vẹn trong 3 phút</h2>
-        <span>4 bước thực chiến</span>
+        <h2 id="journey-title">Hướng dẫn nhanh 4 bước bằng hình ảnh</h2>
+        <span>Nhìn hình → Bấm thử ngay</span>
       </div>
-      <ol>
-        <li>
-          <span class="step" aria-hidden="true">1</span>
-          <div>
-            <div class="step-head"><h3>Chạy thử ngay từ điểm tin &amp; tình huống mẫu đầu trang</h3><span class="route-pill">/</span></div>
-            <p>Mở trang chủ ở chế độ khách để xem bản tin tổng hợp thị trường mới nhất, sau đó bấm nút <strong>Thử mẫu: Bẫy lỗi 102 (VietQR)</strong> hoặc <strong>Thử mẫu: Hợp đồng lãi phẳng</strong> để xem quy trình thẩm định chạy trực tiếp theo từng bước.</p>
+
+      <div class="step-grid">
+        <article class="step-card">
+          <div class="shot-box">
+            <img src="assets/screen-home-light.png" alt="Bước 1: Chạy mẫu nhanh ngay tại Trang chủ /">
+            <span class="step-pill"><span class="step-num">1</span> Trang chủ /</span>
           </div>
-        </li>
-        <li>
-          <span class="step" aria-hidden="true">2</span>
-          <div>
-            <div class="step-head"><h3>Đọc cảnh báo an toàn &amp; bóc tách chi phí ẩn hợp đồng</h3><span class="route-pill">/forensic</span></div>
-            <p>Hỗ trợ dán tin nhắn, ảnh chụp màn hình, mã QR hoặc hợp đồng PDF tới 25 trang. Mẫu vay 50 triệu quảng cáo <code>0,9%/tháng</code> với phí giữ lại 5 triệu được chỉ rõ lãi thực <strong>40,24%/năm</strong> kèm đối chiếu luật Việt Nam, tự điền sẵn <strong>Đơn trình báo A05 / Tra soát ngân hàng</strong> để in A4 hoặc tải hồ sơ chia sẻ chuẩn quốc tế.</p>
+          <div class="step-meta">
+            <h3>Chạy mẫu ngay tại Trang chủ</h3>
+            <p><span class="act-do">Bấm:</span> <strong>Thử mẫu: Bẫy lỗi 102 (VietQR)</strong> hoặc <strong>Hợp đồng lãi phẳng</strong> ngay dưới ô nhập.</p>
+            <p><span class="act-see">Thấy:</span> Quy trình kiểm tra chạy từng bước trực tiếp ở chế độ khách, không cần đăng nhập.</p>
           </div>
-        </li>
-        <li>
-          <span class="step" aria-hidden="true">3</span>
-          <div>
-            <div class="step-head"><h3>Một chạm đổi sang so sánh 38 sản phẩm &amp; gói vay ngân hàng</h3><span class="route-pill">/survey</span></div>
-            <p>Từ báo cáo hợp đồng, bấm <strong>So sánh hợp đồng này với ngân hàng</strong> để tự động chuyển thông số sang Đảo nợ và tính điểm hòa vốn. Có đủ 5 chế độ: Khảo sát vay (<strong>18 gói vay từ các ngân hàng lớn</strong>), Đảo nợ, Tự nhập so sánh, Đầu tư/tích lũy và Lập mục tiêu — kèm thử lãi tăng <code>+2 điểm %</code>.</p>
+        </article>
+
+        <article class="step-card">
+          <div class="shot-box">
+            <img src="assets/screen-forensic-dark.png" alt="Bước 2: Đọc cảnh báo an toàn và X-Ray hợp đồng /forensic">
+            <span class="step-pill"><span class="step-num">2</span> Giám định /forensic</span>
           </div>
-        </li>
-        <li>
-          <span class="step" aria-hidden="true">4</span>
-          <div>
-            <div class="step-head"><h3>Đăng nhập tài khoản BGK xem Hồ sơ dự báo &amp; Bảng tin cá nhân</h3><span class="route-pill">/profile · /radar</span></div>
-            <p>Trên <code>/profile</code>, đăng nhập bằng <code>demo@fincopilot.vn</code> để mở hồ sơ lương 28 triệu, biểu đồ dự báo dư nợ &amp; tích lũy 6–24 tháng, Sổ vay và 2 báo cáo đã lưu. Trên <code>/radar</code>, mở một tin mới và bấm <strong>Phân tích tác động với tôi</strong> để xem gợi ý gắn riêng với ví tiền (có công tắc bật/tắt quyền riêng tư).</p>
+          <div class="step-meta">
+            <h3>Đọc cảnh báo &amp; In đơn trình báo</h3>
+            <p><span class="act-do">Bấm:</span> Dán tin nhắn, ảnh, PDF (≤25 trang) hoặc xem báo cáo mẫu <strong>40,24%/năm</strong> (<code>78/100</code>).</p>
+            <p><span class="act-see">Thấy:</span> Nút <strong>So sánh hợp đồng này với ngân hàng</strong> (sang Đảo nợ 1 chạm) &amp; <strong>Đơn trình báo A05</strong> in A4.</p>
           </div>
-        </li>
-      </ol>
+        </article>
+
+        <article class="step-card">
+          <div class="shot-box">
+            <img src="assets/screen-survey-light.png" alt="Bước 3: So sánh 38 sản phẩm và thử tăng lãi +2% trên /survey">
+            <span class="step-pill"><span class="step-num">3</span> Khảo sát /survey</span>
+          </div>
+          <div class="step-meta">
+            <h3>So sánh 38 sản phẩm &amp; Thử tăng lãi</h3>
+            <p><span class="act-do">Bấm:</span> Chọn 1 trong 5 chế độ (Vay, Đảo nợ, So sánh, Tích lũy, Mục tiêu), tick <strong>Thử lãi suất tăng 2%</strong>.</p>
+            <p><span class="act-see">Thấy:</span> Tiền trả góp hằng tháng, tỷ lệ trả nợ (<strong>DTI</strong>) &amp; xếp hạng 18 gói vay theo chi phí thực.</p>
+          </div>
+        </article>
+
+        <article class="step-card">
+          <div class="shot-box">
+            <img src="assets/screen-profile-dark.png" alt="Bước 4: Mở hồ sơ BGK trên /profile và phân tích tin /radar">
+            <span class="step-pill"><span class="step-num">4</span> Hồ sơ /profile · /radar</span>
+          </div>
+          <div class="step-meta">
+            <h3>Mở hồ sơ BGK &amp; Phân tích tin tức</h3>
+            <p><span class="act-do">Bấm:</span> Đăng nhập <code>demo@fincopilot.vn</code> trên <strong>Hồ sơ tài chính</strong>, hoặc vào <strong>Bảng tin</strong> bấm <em>Phân tích tác động</em>.</p>
+            <p><span class="act-see">Thấy:</span> Dự báo tích lũy <strong>12 tháng (501 triệu)</strong>, Sổ vay, 2 báo cáo đã lưu &amp; công tắc quyền riêng tư.</p>
+          </div>
+        </article>
+      </div>
     </section>
 
-    <section class="pillars" aria-label="Điểm nhấn công nghệ cốt lõi">
-      <div class="pillar">
-        <strong>AI có luật bảo vệ</strong>
-        <span>AI đọc ngữ cảnh đa phương thức; khi có bằng chứng lừa đảo, quy tắc an toàn không cho phép hạ nhẹ cảnh báo.</span>
-      </div>
-      <div class="pillar">
-        <strong>Máy tính chuẩn ngân hàng</strong>
-        <span>Mọi phép tính lãi thực, tỷ lệ trả nợ và dòng tiền chạy qua thư viện toán riêng, không để AI tự tính nhẩm.</span>
-      </div>
-      <div class="pillar">
-        <strong>Sẵn sàng cho điện thoại &amp; in ấn</strong>
-        <span>Giao diện Mobile PWA 4 tab, chụp ảnh QR/hợp đồng trực tiếp, hỗ trợ cả giao diện Sáng ấm lẫn Tối Obsidian.</span>
-      </div>
-    </section>
-
-    <aside class="trust-foot" aria-label="Cam kết bảo mật và an toàn dữ liệu">
-      <strong>Bảo vệ dữ liệu cá nhân ngay từ thiết kế:</strong> Số điện thoại, CCCD, số tài khoản và email được tự động che trước khi lưu; ảnh và tệp PDF tải lên được xử lý trong bộ nhớ rồi xóa sạch ngay khi đọc xong. Toàn bộ hệ thống đã vượt qua <strong>1.353+ bài kiểm thử tự động</strong> trước khi đưa lên bản Live.
+    <aside class="trust-foot" aria-label="Cam kết an toàn và riêng tư dữ liệu">
+      <strong>An toàn &amp; Riêng tư từ thiết kế:</strong> Tự động che SĐT, CCCD, STK trước khi lưu · Xóa sạch ảnh/PDF khỏi bộ nhớ ngay khi đọc xong · AI kết hợp bộ luật khóa cảnh báo an toàn và máy tính tài chính chuẩn xác (<strong>1.353+ bài kiểm thử tự động</strong>).
     </aside>
   </main>
 </body>
