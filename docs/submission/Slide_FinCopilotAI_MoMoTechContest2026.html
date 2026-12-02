@@ -64,37 +64,27 @@
       gap: 16px;
       flex-shrink: 0;
     }
-    .s-head { margin-bottom: 14px; }
+    .s-head { margin-bottom: 12px; }
     .eyebrow {
       display: inline-flex;
       align-items: center;
       gap: 8px;
-      font: 700 11.5px/1.2 var(--mono);
-      letter-spacing: 0.09em;
+      font: 700 12.5px/1.2 var(--sans);
+      letter-spacing: 0.04em;
       text-transform: uppercase;
       color: var(--terra);
     }
     .dark .eyebrow { color: var(--terra-bright); }
-    .s-subtag {
-      font: 600 11.5px/1.2 var(--mono);
-      letter-spacing: 0.06em;
-      text-transform: uppercase;
-      color: var(--muted);
-    }
-    .dark .s-subtag { color: #b9b5ad; }
 
     .s-foot {
       margin-top: auto;
-      padding-top: 11px;
-      border-top: 1px solid var(--line);
-      font: 600 10.5px/1.2 var(--mono);
-      letter-spacing: 0.05em;
-      text-transform: uppercase;
-      color: var(--muted);
+      padding-top: 8px;
+      justify-content: flex-end;
+      font: 600 12px/1.2 var(--sans);
+      letter-spacing: 0.04em;
+      color: rgba(85, 80, 74, 0.72);
     }
-    .dark .s-foot { border-color: rgba(255, 255, 255, 0.14); color: #a8a39b; }
-    .tech-foot { font: 500 10.5px/1.2 var(--mono); color: #6c665e; letter-spacing: 0.02em; text-transform: none; }
-    .dark .tech-foot { color: #9c978f; }
+    .dark .s-foot { color: rgba(215, 210, 201, 0.65); }
 
     /* Headings */
     h1 {
@@ -149,9 +139,8 @@
     .tag {
       display: inline-block;
       margin-bottom: 6px;
-      font: 700 10.5px/1.2 var(--mono);
-      letter-spacing: 0.08em;
-      text-transform: uppercase;
+      font: 700 12px/1.25 var(--sans);
+      letter-spacing: 0.02em;
       color: var(--terra);
     }
     .card.safe .tag { color: var(--safe); }
@@ -171,13 +160,6 @@
     .card li + li { margin-top: 5px; }
     .card strong { color: var(--ink); }
     .dark .card strong { color: #ffffff; }
-    .tech-note {
-      margin-top: 9px;
-      padding-top: 7px;
-      border-top: 1px dashed rgba(15, 18, 26, 0.14);
-      font: 500 11.2px/1.35 var(--mono);
-      color: #6a645c;
-    }
     .quote-rule {
       margin-top: 12px;
       padding: 9px 13px;
@@ -277,7 +259,7 @@
     }
     .caption {
       margin-top: 7px;
-      font: 600 11.5px/1.3 var(--mono);
+      font: 500 12.5px/1.35 var(--sans);
       color: var(--muted);
       text-align: center;
     }
@@ -493,7 +475,6 @@
   <section class="slide dark" aria-labelledby="s1">
     <div class="s-head">
       <p class="eyebrow">MoMo Tech Contest 2026</p>
-      <p class="s-subtag">Chủ đề 1 &amp; 3 · Trợ lý AI &amp; Chống lừa đảo</p>
     </div>
     <div class="cover-grid">
       <div>
@@ -526,7 +507,6 @@
       </div>
     </div>
     <div class="s-foot">
-      <span>FinCopilot AI · Đội THT</span>
       <span>01 / 10</span>
     </div>
   </section>
@@ -535,7 +515,6 @@
   <section class="slide" aria-labelledby="s2">
     <div class="s-head">
       <p class="eyebrow">Vấn đề thực tế · Câu chuyện anh Minh</p>
-      <p class="s-subtag">Khi người dùng bị ép quyết định trong vài phút</p>
     </div>
     <h2 id="s2">9 giờ tối thứ Sáu: hai cái bẫy quen thuộc với người Việt</h2>
     <p class="lead">Anh Minh (28 tuổi, thu nhập 28 triệu/tháng — chính là hồ sơ mẫu trong tài khoản Ban Giám khảo) cùng lúc nhận hai tin nhắn cần quyết định ngay:</p>
@@ -561,14 +540,13 @@
         </div>
       </div>
     </div>
-    <div class="s-foot"><span>FinCopilot AI · Tình huống mẫu tích hợp sẵn trong tài khoản BGK demo@fincopilot.vn</span><span>02 / 10</span></div>
+    <div class="s-foot"><span>02 / 10</span></div>
   </section>
 
   <!-- SLIDE 03: SOLUTION & NOVELTY -->
   <section class="slide" aria-labelledby="s3">
     <div class="s-head">
       <p class="eyebrow">Giải pháp &amp; Điểm mới (Novelty)</p>
-      <p class="s-subtag">Vì sao AI thông thường chưa đủ để gác cổng ví tiền?</p>
     </div>
     <h2 id="s3">Không chỉ là chatbot hỏi đáp — mà là trợ lý có luật và có máy tính chuẩn</h2>
     <div class="body">
@@ -592,21 +570,19 @@
               <div class="cmp-cell win"><strong>Hành trình liền mạch 1 chạm</strong>Kiểm tra giao dịch → Đổi sang 38 sản phẩm vay/tiết kiệm → Theo dõi dòng tiền 12 tháng.</div>
             </div>
           </div>
-          <p class="tech-foot" style="padding-left:4px;">Nền tảng kỹ thuật: Kiến trúc Hybrid AI + Deterministic (FERS-v1 + lõi tính decimal.js + Strict JSON Schema)</p>
         </div>
         <div class="frame-desk">
           <img src="assets/screen-home-light.png" alt="Trang chủ FinCopilot AI với 3 mẫu kiểm tra nhanh và điểm tin">
         </div>
       </div>
     </div>
-    <div class="s-foot"><span>FinCopilot AI · Đội THT</span><span>03 / 10</span></div>
+    <div class="s-foot"><span>03 / 10</span></div>
   </section>
 
   <!-- SLIDE 04: ARCHITECTURE -->
   <section class="slide" aria-labelledby="s4">
     <div class="s-head">
       <p class="eyebrow">Kiến trúc hệ thống (Architecture)</p>
-      <p class="s-subtag">Thiết kế 4 tầng tách bạch trách nhiệm</p>
     </div>
     <h2 id="s4" style="font-size:37px;">AI đọc mọi tài liệu bạn gửi. Luật và toán giữ chặt kết luận.</h2>
     <div class="body" style="justify-content:flex-start; margin-top:10px;">
@@ -614,31 +590,27 @@
         <img src="assets/architecture-stack-diagram.png" alt="Sơ đồ kiến trúc 4 tầng FinCopilot AI">
       </div>
       <div class="grid-3">
-        <div class="card" style="padding:13px 16px;">
-          <h3 style="font-size:15.8px; margin-bottom:4px;">1. Hiểu đa định dạng &amp; ý định tiếng Việt</h3>
-          <p style="font-size:12.8px;">Đọc văn bản, ảnh chụp màn hình, mã QR và hợp đồng PDF tới 25 trang ngay khi người dùng vừa gửi.</p>
-          <p class="tech-note">GPT-6-Luna · JEV intent · unpdf · zxing · sharp</p>
+        <div class="card" style="padding:15px 18px;">
+          <h3 style="font-size:16.2px; margin-bottom:5px;">1. Hiểu đa định dạng &amp; ý định tiếng Việt</h3>
+          <p style="font-size:13.2px;">Đọc văn bản, ảnh chụp màn hình, mã QR và hợp đồng PDF tới 25 trang ngay khi người dùng vừa gửi.</p>
         </div>
-        <div class="card terra" style="padding:13px 16px;">
-          <h3 style="font-size:15.8px; margin-bottom:4px;">2. Chốt kết quả bằng luật &amp; toán học</h3>
-          <p style="font-size:12.8px;">Mọi dấu hiệu lừa đảo và con số lãi suất đều phải qua tầng quy tắc và lõi toán trước khi hiển thị.</p>
-          <p class="tech-note">FERS-v1 (24 VN-AIS) · decimal.js · STIX 2.1</p>
+        <div class="card terra" style="padding:15px 18px;">
+          <h3 style="font-size:16.2px; margin-bottom:5px;">2. Chốt kết quả bằng luật &amp; toán học</h3>
+          <p style="font-size:13.2px;">Mọi dấu hiệu lừa đảo và con số lãi suất đều phải qua tầng quy tắc và lõi toán trước khi hiển thị.</p>
         </div>
-        <div class="card safe" style="padding:13px 16px;">
-          <h3 style="font-size:15.8px; margin-bottom:4px;">3. Không phụ thuộc một nhà cung cấp AI</h3>
-          <p style="font-size:12.8px;">Tự động chuyển sang tuyến dự phòng nếu một AI bận; kể cả khi mất AI ngoài, app vẫn chấm được rủi ro.</p>
-          <p class="tech-note">OpenAI · Gemini · Claude · OpenRouter · OCI</p>
+        <div class="card safe" style="padding:15px 18px;">
+          <h3 style="font-size:16.2px; margin-bottom:5px;">3. Không phụ thuộc một nhà cung cấp AI</h3>
+          <p style="font-size:13.2px;">Tự động chuyển sang tuyến dự phòng nếu một AI bận; kể cả khi mất AI ngoài, app vẫn chấm được rủi ro.</p>
         </div>
       </div>
     </div>
-    <div class="s-foot"><span>FinCopilot AI · Sơ đồ kiến trúc bằng caru-ini/stack-diagram (MIT)</span><span>04 / 10</span></div>
+    <div class="s-foot"><span>04 / 10</span></div>
   </section>
 
   <!-- SLIDE 05: JOURNEY 1 — FORENSIC -->
   <section class="slide" aria-labelledby="s5">
     <div class="s-head">
       <p class="eyebrow">Hành trình anh Minh · Bước 1</p>
-      <p class="s-subtag">Giám định giao dịch &amp; X-Ray hợp đồng</p>
     </div>
     <h2 id="s5">10 giây cứu anh Minh khỏi bẫy chuyển tiền qua mã QR và tờ vay 40,24%/năm</h2>
     <div class="body">
@@ -655,25 +627,23 @@
               <li>Đối chiếu thẳng với <strong>24 thủ đoạn lừa đảo phổ biến tại Việt Nam</strong> và mốc lãi suất theo Bộ luật Dân sự 2015.</li>
               <li>Tự điền sẵn <strong>Đơn trình báo Công an A05 / Tra soát ngân hàng</strong> để in A4, kèm nút chuyển 1 chạm sang so sánh gói vay sạch.</li>
             </ul>
-            <p class="tech-note">Kỹ thuật nền: FERS-v1 · VN-AIS + GASA · Điều 468 BLDS · Xuất chuẩn STIX 2.1</p>
           </div>
         </div>
         <div>
           <div class="frame-desk">
             <img src="assets/screen-forensic-dark.png" alt="Báo cáo Giám định hợp đồng vay 40,24% APR trên giao diện Obsidian Dark">
           </div>
-          <p class="caption">Kết quả thật trên tài khoản BGK · Bấm “So sánh hợp đồng này với ngân hàng” để đi tiếp</p>
+          <p class="caption">Báo cáo thật trên tài khoản BGK · Bấm “So sánh với ngân hàng” để đi tiếp</p>
         </div>
       </div>
     </div>
-    <div class="s-foot"><span>FinCopilot AI · Đội THT</span><span>05 / 10</span></div>
+    <div class="s-foot"><span>05 / 10</span></div>
   </section>
 
   <!-- SLIDE 06: JOURNEY 2 — SURVEY & PROFILE -->
   <section class="slide" aria-labelledby="s6">
     <div class="s-head">
       <p class="eyebrow">Hành trình anh Minh · Bước 2</p>
-      <p class="s-subtag">38 sản phẩm · 18 gói vay · 16 tổ chức tài chính</p>
     </div>
     <h2 id="s6">Một chạm đổi sang gói vay minh bạch và nhìn trước dòng tiền cả năm</h2>
     <div class="body">
@@ -690,18 +660,17 @@
           <div class="card" style="padding:17px 19px;">
             <p class="tag">Đủ 5 nhu cầu tài chính gia đình</p>
             <p>Vay tín chấp (4), mua nhà (5), kinh doanh (4), mua ô tô (3), tiêu dùng (2) cùng Tiết kiệm, Túi Thần Tài và Quỹ mở — theo dõi trực tiếp trên Sổ vay &amp; dự báo <strong>501 triệu</strong> sau 12 tháng.</p>
-            <p class="tech-note">5 chế độ tính trên /survey · Lõi decimal.js · Sổ vay 6–24 tháng</p>
           </div>
         </div>
         <div class="duo-stage">
           <div class="duo-row">
             <div>
               <div class="frame-desk"><img src="assets/screen-survey-light.png" alt="Màn hình Khảo sát vay với biểu đồ dòng tiền, EAR và DTI"></div>
-              <p class="caption">So sánh gói vay &amp; dòng tiền trả góp hằng tháng</p>
+              <p class="caption">So sánh gói vay &amp; lịch trả góp</p>
             </div>
             <div>
               <div class="frame-desk"><img src="assets/screen-profile-dark.png" alt="Hồ sơ tài chính dự báo 12 tháng trên Obsidian Dark"></div>
-              <p class="caption">Hồ sơ anh Minh &amp; dự báo tích lũy 12 tháng</p>
+              <p class="caption">Hồ sơ anh Minh &amp; dự báo 12 tháng</p>
             </div>
           </div>
           <div class="card safe" style="padding:13px 18px;">
@@ -712,14 +681,13 @@
         </div>
       </div>
     </div>
-    <div class="s-foot"><span>FinCopilot AI · Đội THT</span><span>06 / 10</span></div>
+    <div class="s-foot"><span>06 / 10</span></div>
   </section>
 
   <!-- SLIDE 07: JOURNEY 3 — RADAR, LEARNING & PRIVACY -->
   <section class="slide" aria-labelledby="s7">
     <div class="s-head">
       <p class="eyebrow">Hành trình anh Minh · Bước 3</p>
-      <p class="s-subtag">Bảng tin gắn ví tiền · Tự học · Bảo vệ riêng tư</p>
     </div>
     <h2 id="s7">Cập nhật biến động gắn sát ví tiền — dữ liệu riêng luôn thuộc về bạn</h2>
     <div class="body">
@@ -728,7 +696,7 @@
           <div class="frame-desk">
             <img src="assets/screen-radar-light.png" alt="Phân tích tác động tin thị trường trên FinCopilot AI">
           </div>
-          <p class="caption">Trích số liệu thực từ 8 nguồn báo chính thống &amp; Cục An toàn thông tin (NCSC)</p>
+          <p class="caption">Đối chiếu số liệu thực từ 8 nguồn báo chính thống &amp; NCSC</p>
         </div>
         <div style="display:grid; gap:13px;">
           <div class="card">
@@ -743,19 +711,17 @@
               <li><strong>Không giữ lại ảnh hay PDF gốc:</strong> Xóa sạch khỏi bộ nhớ ngay khi đọc xong.</li>
               <li><strong>Chỉ cá nhân hóa khi bạn cho phép:</strong> Mặc định đọc tin ẩn danh ở chế độ tổng quát.</li>
             </ul>
-            <p class="tech-note">Vector Embedding · Duyệt qua /admin · Zero-fill RAM · Consent-first</p>
           </div>
         </div>
       </div>
     </div>
-    <div class="s-foot"><span>FinCopilot AI · Đội THT</span><span>07 / 10</span></div>
+    <div class="s-foot"><span>07 / 10</span></div>
   </section>
 
   <!-- SLIDE 08: CONTRIBUTION & VERIFICATION -->
   <section class="slide" aria-labelledby="s8">
     <div class="s-head">
       <p class="eyebrow">Đóng góp &amp; Kiểm chứng (Contribution)</p>
-      <p class="s-subtag">Xây thật · Đo bằng bằng chứng tự động</p>
     </div>
     <h2 id="s8">Tự xây lõi kiểm chứng thực thụ — không phải bản demo dựng cảnh</h2>
     <div class="body">
@@ -781,18 +747,16 @@
             <li>Khóa chặt sai số làm tròn bằng thư viện toán riêng; chặn model tự bịa phần trăm lãi suất hoặc bỏ qua cảnh báo đỏ.</li>
             <li>Trải nghiệm mượt từ điện thoại 320px (PWA cài đặt được), máy tính (Light/Dark) cho tới bản in A4 trình báo sạch sẽ.</li>
           </ul>
-          <p class="tech-note">1.067 API · 89 Math · 15 Bank Parsers · 177 E2E · 5 Security · OCI + Caddy</p>
         </div>
       </div>
     </div>
-    <div class="s-foot"><span>FinCopilot AI · Đội THT</span><span>08 / 10</span></div>
+    <div class="s-foot"><span>08 / 10</span></div>
   </section>
 
   <!-- SLIDE 09: SCALE-UP & MOMO IMPACT -->
   <section class="slide" aria-labelledby="s9">
     <div class="s-head">
       <p class="eyebrow">Mở rộng &amp; Tác động (Scale-up)</p>
-      <p class="s-subtag">Sẵn sàng đồng hành cùng hàng chục triệu người dùng ví số</p>
     </div>
     <h2 id="s9">Thiết kế để mở rộng quy mô cả về công nghệ lẫn hệ sinh thái MoMo</h2>
     <div class="body">
@@ -835,14 +799,13 @@
         </div>
       </div>
     </div>
-    <div class="s-foot"><span>FinCopilot AI · Đội THT</span><span>09 / 10</span></div>
+    <div class="s-foot"><span>09 / 10</span></div>
   </section>
 
   <!-- SLIDE 10: CLOSING & DEMO ACCESS -->
   <section class="slide dark" aria-labelledby="s10">
     <div class="s-head">
       <p class="eyebrow">Trải nghiệm thực tế</p>
-      <p class="s-subtag">Mời Ban Giám khảo tự tay kiểm chứng</p>
     </div>
     <h2 id="s10">Mời Ban Giám khảo tự mở<br>chính hồ sơ của anh Minh ngay bây giờ</h2>
     <div class="body">
@@ -880,7 +843,6 @@
       </div>
     </div>
     <div class="s-foot">
-      <span>FinCopilot AI · Đội THT (Huy, Tân &amp; Tài) · MoMo Tech Contest 2026</span>
       <span>10 / 10</span>
     </div>
   </section>

@@ -15,7 +15,7 @@ FinCopilot AI giúp cá nhân và hộ gia đình tại Việt Nam kiểm chứn
 
 | Màn hình | Chức năng chính |
 | --- | --- |
-| `/` | Đọc **FinCopilot tổng hợp hôm nay**, xem cảnh báo nổi bật và bấm 1 chạm chạy các mẫu Giám định (**Bẫy lỗi 102 VietQR**, **Hợp đồng lãi phẳng**, **Ví USDT lừa đảo**). |
+| `/` | Đọc **FinCopilot tổng hợp hôm nay**, xem cảnh báo nổi bật và bấm 1 chạm chạy các mẫu Giám định (**Bẫy chuyển tiền QR lỗi 102**, **Hợp đồng lãi phẳng**, **Ví USDT lừa đảo**). |
 | `/forensic` | Thẩm định đa phương thức (văn bản, ảnh chụp, mã VietQR, ví crypto, PDF tối đa 25 trang) theo khung **FERS-v1**, **Contract X-Ray** (`40,24% APR`), in đơn trình báo A05/tra soát A4 và xuất hồ sơ tình báo **STIX 2.1**. |
 | `/survey` | **5 chế độ** trên một màn hình: *Vay & Đảo nợ* (Khảo sát vay 18 gói, Đổi khoản vay / Đảo nợ, Tự nhập so sánh) và *Tích lũy & Mục tiêu* (Đầu tư/tích lũy, Lập kế hoạch mục tiêu). Hỗ trợ liên kết thẳng từ báo cáo hợp đồng qua `?auditId=` hoặc `?mode=`. |
 | `/profile` | Quản lý Sức khỏe tài chính, **Sổ vay**, **Sổ mục tiêu**, dự phóng dư nợ & tích lũy **6 / 12 / 24 tháng**, và kiểm soát quyền riêng tư trí nhớ AI. |
@@ -214,4 +214,8 @@ Tổng hợp toàn bộ phụ thuộc trực tiếp khai báo trong 5 manifest (
 2. **Catalog 38 sản phẩm (gồm 18 gói vay thuộc 5 mục đích) từ 16 tổ chức trong [config/loan-rate-snapshot.json](config/loan-rate-snapshot.json):**
    - **Ngân hàng & công ty tài chính:** Vietcombank (vay mua nhà, vay mua ô tô, tiết kiệm), BIDV (bổ sung vốn lưu động, vay mua nhà, tiết kiệm), VietinBank (tiết kiệm), Agribank (kinh doanh, nhà ở xã hội, tiết kiệm), MB (vay kinh doanh thế chấp, tiết kiệm), Techcombank (mua nhà, tiết kiệm), ACB (kinh doanh, tiết kiệm), VPBank (tín chấp, mua ô tô), VIB (tiêu dùng, mua ô tô), TPBank (FAQ vay tiêu dùng cá nhân), FE Credit & Home Credit (vay tiêu dùng trả góp).
    - **Tích lũy & Quỹ mở:** Túi Thần Tài (MoMo), VCBF, VinaCapital, Dragon Capital (DCVFM).
-3. **Nguồn đối chiếu kênh thanh toán:** OpenPhish ([điều khoản](https://openphish.com/terms.html)), URLhaus (`malware-filter` [repo](https://gitlab.com/malware-filter/urlhaus-filter)), GoPlus ([tài liệu](https://docs.gopluslabs.io/reference/api-overview)), mempool.space ([API](https://mempool.space/docs/api/rest)), Blockscout ([API](https://docs.blockscout.com/devs/blockscout-api)). Ảnh QR, hợp đồng mẫu và dữ liệu BGK là dữ liệu tổng hợp dùng cho mục đích kiểm chứng cuộc thi.
+3. **Nguồn đối chiếu kênh thanh toán:** OpenPhish ([điều khoản](https://openphish.com/terms.html)), URLhaus (`malware-filter` [repo](https://gitlab.com/malware-filter/urlhaus-filter)), GoPlus ([tài liệu](https://docs.gopluslabs.io/reference/api-overview)), mempool.space ([API](https://mempool.space/docs/api/rest)), Blockscout ([API](https://docs.blockscout.com/devs/blockscout-api)).
+4. **Cam kết dữ liệu cá nhân & dữ liệu doanh nghiệp (Điều 12.4):**
+   - Dự án **không sử dụng bất kỳ dữ liệu cá nhân thật** hay **dữ liệu nội bộ của doanh nghiệp/ngân hàng/tổ chức nào**.
+   - Toàn bộ hồ sơ BGK (`demo@fincopilot.vn`), ảnh chụp mã QR mẫu và hợp đồng mẫu là **dữ liệu tổng hợp giả lập (synthetic)** do nhóm tạo phục vụ kiểm chứng cuộc thi.
+   - Khi người dùng tải lên ảnh hoặc PDF trên hệ thống trực tuyến, FinCopilot AI tự động che thông tin nhạy cảm (PII: SĐT, CCCD, số tài khoản, email) trước khi lưu báo cáo và xóa tệp gốc khỏi RAM (`zero-fill`) ngay sau bước trích xuất.
