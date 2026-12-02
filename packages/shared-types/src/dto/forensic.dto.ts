@@ -166,6 +166,8 @@ export const ForensicIntentSignalsSchema = z.strictObject({
   recoveryScamProb: z.number().min(0).max(1),
   biometricPhishingProb: z.number().min(0).max(1),
   urgentCoercionProb: z.number().min(0).max(1),
+  advanceFeeLoanProb: z.number().min(0).max(1).optional(),
+  phishingChannelProb: z.number().min(0).max(1).optional(),
 })
 export type ForensicIntentSignals = z.infer<typeof ForensicIntentSignalsSchema>
 

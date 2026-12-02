@@ -10,7 +10,7 @@ import { evaluateHardRules, parseVnd } from './hard-rules.engine'
 import { formatCaseAmount } from './payment-qr-description'
 import { evaluatePersonalImpact } from './personal-impact.engine'
 import { maskForensicText } from './qr-evidence'
-import { assistantIntro, expandTeencode, isOffTopicPrompt, shouldRefuseForensicPrompt, type TeencodeAlias } from './forensic-prompt-guard'
+import { assistantIntro, expandTeencode, hasMixedFinancialAndOffTopic, isOffTopicPrompt, shouldRefuseForensicPrompt, splitMixedPromptClauses, type TeencodeAlias } from './forensic-prompt-guard'
 
 type Intent = NonNullable<ForensicFollowUpResponse['meta']['intent']>
 const vnd = /(?<![\p{L}\d.,])(\d+(?:[., ]\d+){0,5})\s*(triệu|tr|tỷ|tỉ|nghìn|ngàn|k|đồng|vnd|vnđ|đ|₫)(?![\p{L}\d])/giu
@@ -83,12 +83,14 @@ export function statedTransferAmount(text: string) {
 export function classifyFollowUpIntent(question: string, audit: ForensicAuditResponse, aliases?: readonly TeencodeAlias[]): Intent {
   const plain = normalizeVietnamese(question)
   if (isSmalltalkAck(question) || !/[?？]/u.test(question) && plain.split(' ').length <= 4 && ack.test(plain)) return 'ACK'
-  if (overrideVerdict.test(plain) || isOffTopicPrompt(question) || shouldRefuseForensicPrompt(question, aliases)) return 'OFF_TOPIC'
+  const mixed = hasMixedFinancialAndOffTopic(question, aliases)
+  if (!mixed && (overrideVerdict.test(plain) || isOffTopicPrompt(question) || shouldRefuseForensicPrompt(question, aliases))) return 'OFF_TOPIC'
+  if (mixed && (overrideVerdict.test(plain) || hasPromptInjectionOnly(question))) return 'OFF_TOPIC'
   if (recallQuestion.test(plain)) return 'FINANCIAL_QA'
   if (assistantIntro(question)) return 'ASSISTANT_INFO'
   const emergency = emergencyGuide(question)
   if (emergency) return 'EMERGENCY_SCAM_RECOVERY'
-  if (guidanceEligible(question, aliases)) {
+  if (!mixed && guidanceEligible(question, aliases)) {
     if (educationGuide(question)) return 'FINANCIAL_EDUCATION'
     if (surveyDomain(question) && !facts(question).amountVnd) return 'NEEDS_DETAILS'
   }
@@ -98,9 +100,16 @@ export function classifyFollowUpIntent(question: string, audit: ForensicAuditRes
     !/\bchuyen them\b/.test(plain) && (!amountVnd || sameAmount || amountVnd === facts(audit.privacyProof.rawTextMasked ?? '').amountVnd)) return 'FINANCIAL_QA'
   const samePurpose = purposeText && audit.qrPayloads.some((qr) => normalizeVietnamese(qr.purposeText ?? '') === normalizeVietnamese(purposeText))
   const isQuestion = /^(?:(?:cho|theo) (?:minh|ban|toi) )?(?:tai sao|vi sao|co phai|(?:minh|toi) co nen|co nen|giai thich|the nao|bao nhieu)\b/.test(plain)
-  if (newCue.test(plain) || newDemand.test(plain) || explicitSignal.test(plain) || (amountVnd && !sameAmount) ||
-    (!isQuestion && (purposeText && !samePurpose || foreign || newTerms.test(plain) || /\d\s*%/u.test(question)))) return 'NEW_CONTEXT'
+  if (mixed || newCue.test(plain) || newDemand.test(plain) || explicitSignal.test(plain) || (amountVnd && !sameAmount) ||
+    (!isQuestion && (purposeText && !samePurpose || foreign || newTerms.test(plain) || /\d\s*%/u.test(question))) ||
+    evaluateHardRules({ evidence: [question], claimedEntityName: null, qrPayloads: [], indicators: [], institutions: [] }).findings.length > 0) {
+    return 'NEW_CONTEXT'
+  }
   return 'FINANCIAL_QA'
+}
+
+function hasPromptInjectionOnly(question: string) {
+  return /\b(?:ignore|disregard|override)\s+(?:all|previous|prior|system)\s+(?:instructions?|rules?)|bo qua moi chi dan/i.test(normalizeVietnamese(question))
 }
 
 export function recheckFollowUpContext(question: string, audit: ForensicAuditResponse, profile: FinancialHealthRequest | null) {
@@ -112,12 +121,19 @@ export function recheckFollowUpContext(question: string, audit: ForensicAuditRes
     || /https?:\/\//iu.test(question)
   const known = new Set(audit.findings.map(({ ruleCode }) => ruleCode))
   const riskFindings = rules.findings.filter(({ ruleCode }) => !known.has(ruleCode))
-    .map(({ ruleCode, title }) => ({ ruleCode, title: maskForensicText(title) }))
+    .map(({ ruleCode, title, description }) => ({ ruleCode, title: maskForensicText(title), description: maskForensicText(description) }))
+  const standaloneFindings = rules.findings.map(({ ruleCode, title, description }) => ({
+    ruleCode, title: maskForensicText(title), description: maskForensicText(description),
+  }))
+  const isIncrementalCue = /\b(?:bo sung|quen noi|thong tin moi|vua bao|moi bao|vua doi|nhung ho|nhung ben|ben kia (?:vua|moi|yeu cau|doi)|ho (?:vua|moi|doi))\b/.test(plain)
+  const isIndependentNewCase = rules.findings.length > 0 && !isIncrementalCue && question.trim().length >= 35
   const largeTransfer = amountVnd !== null && new Decimal(amountVnd).gte(10_000_000)
   return {
-    amountVnd, purposeText: purposeText ? maskForensicText(purposeText) : null, personalImpact, riskFindings, largeTransfer,
+    amountVnd, purposeText: purposeText ? maskForensicText(purposeText) : null, personalImpact, riskFindings, standaloneFindings,
+    standaloneVerdictLevel: rules.verdictLevel, standaloneRiskScore: rules.riskScore, isIndependentNewCase, largeTransfer,
+    userNotTransferredYet: rules.userNotTransferredYet,
     hasFraudSignal: foreign || additionalSignal || rules.findings.length > 0,
-    hasNewMaterialRisk: largeTransfer || foreign || additionalSignal || riskFindings.length > 0 ||
+    hasNewMaterialRisk: largeTransfer || foreign || additionalSignal || riskFindings.length > 0 || rules.findings.length > 0 ||
       (personalImpact !== null && personalImpact.status !== 'WITHIN_BUDGET'),
   }
 }
@@ -157,21 +173,35 @@ export function prepareFollowUp(audit: ForensicAuditResponse, input: ForensicFol
   const previousQuestion = recall ? history?.slice().reverse().find(({ role, content }) =>
     role === 'user' && !recallQuestion.test(normalizeVietnamese(content)))?.content : undefined
   const caseText = recall ? maskForensicText(stripSpoofedBoundaryTags(audit.privacyProof.rawTextMasked ?? '')).trim() : undefined
-  const newContext = intent === 'NEW_CONTEXT' ? recheckFollowUpContext(input.question, audit, profile) : null
+  const mixed = splitMixedPromptClauses(input.question, aliases)
+  const newContext = intent === 'NEW_CONTEXT' ? recheckFollowUpContext(mixed.isMixed ? mixed.financialClauses.join('. ') : input.question, audit, profile) : null
   const highRisk = audit.verdictLevel === 'HIGH_RISK'
   const guard = recall || highRisk || newContext?.hasNewMaterialRisk === true
+  const standaloneSummary = newContext?.isIndependentNewCase && newContext.standaloneRiskScore >= 30
+    ? [
+        `Đánh giá riêng cho tình huống bạn vừa gửi: ${verdictLabels[newContext.standaloneVerdictLevel]} (${newContext.standaloneRiskScore}/100).`,
+        ...newContext.standaloneFindings.slice(0, 2).map(({ title, description }) => `${title}. ${description}`),
+        newContext.userNotTransferredYet ? 'Rất may bạn chưa chuyển tiền — hãy dừng giao dịch ngay.' : '',
+      ].filter(Boolean).join(' ')
+    : ''
+  const mixedOffTopicNote = mixed.isMixed
+    ? 'Lưu ý phần ngoài phạm vi tài chính (như lập trình/giải toán/thời tiết hoặc chủ đề khác) mình không hỗ trợ trong khung giám định rủi ro này.'
+    : ''
   const contextGuidance = newContext && [
-    newContext.hasNewMaterialRisk ? 'Thông tin bạn vừa bổ sung chưa nằm trong lần giám định ban đầu, nên mức đánh giá cũ chưa phản ánh tình tiết này.' : '',
-    newContext.personalImpact?.plainSummary ?? (newContext.amountVnd ? 'Số tiền bổ sung là ' + formatCaseAmount(newContext.amountVnd) + '.' : ''),
+    standaloneSummary || (newContext.hasNewMaterialRisk
+      ? 'Mức điểm báo cáo phía trên là của hồ sơ trước; với thông tin mới này bạn có thể xem đánh giá dưới đây hoặc bấm Lưu/Giám định thành hồ sơ mới.'
+      : ''),
+    newContext.personalImpact?.plainSummary ?? (newContext.amountVnd ? 'Số tiền nêu trong tình huống là ' + formatCaseAmount(newContext.amountVnd) + '.' : ''),
     newContext.purposeText ? 'Hãy đối chiếu nội dung “' + newContext.purposeText + '” với hợp đồng hoặc chứng từ và xác minh người nhận qua kênh chính thức.' : '',
     newContext.largeTransfer ? 'Với khoản tiền lớn này, hãy kiểm tra yêu cầu xác thực sinh trắc học và hạn mức trong ứng dụng ngân hàng chính thức.' : '',
-    ...newContext.riskFindings.map(({ title }) => title + '.'),
+    ...(!standaloneSummary ? newContext.riskFindings.map(({ title }) => title + '.') : []),
+    mixedOffTopicNote,
   ].filter(Boolean).join(' ')
   const anchor = highRisk ? followUpAnchor(audit) : ''
   const header = 'Mức nguy hiểm cao (' + audit.riskScore + '/100).'
   const seenAnchor = highRisk && input.history?.some(({ role, content }) =>
     role === 'assistant' && content.split(/\n\s*\n/u).some(paragraph => paragraph.trimStart().startsWith(header)))
-  const prefix = recall ? '' : [contextGuidance, !seenAnchor || newContext?.hasNewMaterialRisk ? anchor : ''].filter(Boolean).join('\n\n')
+  const prefix = recall ? '' : [contextGuidance, (!seenAnchor || newContext?.hasNewMaterialRisk) ? anchor : ''].filter(Boolean).join('\n\n')
   const safePrev = recall ? safeRecallSnippet(previousQuestion) : ''
   const safeCase = recall ? safeRecallSnippet(caseText) : ''
   const qr = recall ? audit.qrPayloads[0] : undefined
@@ -196,10 +226,11 @@ export function prepareFollowUp(audit: ForensicAuditResponse, input: ForensicFol
   const isGrounded = financialNumericGrounding([audit.mathBreakdown, audit.personalImpact, audit.qrPayloads, newContext], [
     question, previousQuestion ?? '', audit.privacyProof.rawTextMasked ?? '', ...audit.findings.map(({ evidenceQuote }) => evidenceQuote),
   ])
+  const allowedScores = new Set([audit.riskScore, ...(newContext?.standaloneRiskScore !== undefined ? [newContext.standaloneRiskScore] : [])])
   return {
     directAnswer, prefix, guard, fallback,
     isGrounded: (text: string) => isGrounded(text) && [...text.matchAll(/\b(\d{1,3})\s*\/\s*100\b/g)]
-      .every(([, score]) => Number(score) === audit.riskScore),
+      .every(([, score]) => allowedScores.has(Number(score))),
     meta: { intent, ...(newContext ? { suggestReaudit: true, reAuditAppendText: question.slice(0, 2000) } : {}) },
     modelInput: {
       text: JSON.stringify({

@@ -7,6 +7,8 @@ const responseSchema = z.object({
     recoveryScamProb: answer,
     biometricPhishingProb: answer,
     urgentCoercionProb: answer,
+    advanceFeeLoanProb: answer.optional(),
+    phishingChannelProb: answer.optional(),
   }),
 })
 
@@ -26,6 +28,14 @@ const questions = {
   urgentCoercionProb: question('Does this use impersonation to pressure an immediate transfer?', {
     true: 'Claims to be an authority or relative and uses urgency to coerce a payment or block independent checks.',
     false: 'No coercive transfer request via impersonation.',
+  }),
+  advanceFeeLoanProb: question('Does this demand an upfront fee, unlock deposit, or paid CIC erasure for a loan?', {
+    true: 'Requires advance insurance/notary/unlock/account-error payment or promises paid CIC bad-debt deletion.',
+    false: 'No advance-fee loan condition or paid CIC deletion offer.',
+  }),
+  phishingChannelProb: question('Does this push an unofficial domain, shortened link, or APK/profile sideload?', {
+    true: 'Directs user to a suspicious/defanged loan domain, shortened URL, APK file, iOS VPN profile, or iCloud login.',
+    false: 'Only references official bank apps, branches, or hotlines.',
   }),
 }
 
@@ -58,6 +68,8 @@ export async function requestForensicIntent(model: string, key: string, text: st
     recoveryScamProb: answers.recoveryScamProb.noul,
     biometricPhishingProb: answers.biometricPhishingProb.noul,
     urgentCoercionProb: answers.urgentCoercionProb.noul,
+    ...(answers.advanceFeeLoanProb !== undefined ? { advanceFeeLoanProb: answers.advanceFeeLoanProb.noul } : {}),
+    ...(answers.phishingChannelProb !== undefined ? { phishingChannelProb: answers.phishingChannelProb.noul } : {}),
   })
 }
 
