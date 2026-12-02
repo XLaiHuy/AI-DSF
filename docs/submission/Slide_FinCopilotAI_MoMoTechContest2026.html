@@ -3,297 +3,807 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>FinCopilot AI V2.3.1 · MoMo Tech Contest 2026</title>
+  <title>FinCopilot AI · MoMo Tech Contest 2026</title>
   <style>
     @page { size: 13.333in 7.5in; margin: 0; }
     :root {
-      --paper: #faf8f4;
-      --ink: #161b2e;
+      --paper: #faf9f6;
+      --card: #ffffff;
+      --ink: #0f121a;
+      --obsidian: #0b0c0e;
+      --obsidian-card: #141720;
       --terra: #a84a32;
+      --terra-soft: #f5e5dd;
+      --terra-bright: #eda48e;
       --safe: #1d6f52;
-      --muted: #575965;
-      --line: #ded8cf;
-      --rust-tint: #f4e5de;
-      --green-tint: #e7efe9;
-      --serif: Cambria, "Times New Roman", "Liberation Serif", "DejaVu Serif", serif;
-      --sans: "Segoe UI", Arial, "Liberation Sans", "DejaVu Sans", sans-serif;
+      --safe-soft: #e6f2ec;
+      --safe-bright: #7ecba7;
+      --muted: #55504a;
+      --line: #e2dad0;
+      --serif: "Newsreader Variable", Georgia, serif;
+      --sans: "Be Vietnam Pro", system-ui, -apple-system, Arial, sans-serif;
+      --mono: "JetBrains Mono", Consolas, monospace;
     }
     * { box-sizing: border-box; }
-    body { margin: 0; background: #e8e3dc; color: var(--ink); font: 21px/1.4 var(--sans); print-color-adjust: exact; }
-    main { max-width: 1280px; margin-inline: auto; }
+    body {
+      margin: 0;
+      background: #e5dfd6;
+      color: var(--ink);
+      font: 15px/1.45 var(--sans);
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+    }
+    main { width: 1280px; margin-inline: auto; }
+    h1, h2, h3, p, ul, dl, dd { margin: 0; }
+    code { font: 600 0.88em var(--mono); overflow-wrap: anywhere; }
+    a { color: inherit; text-decoration: none; }
+
     .slide {
-      min-height: 720px;
+      position: relative;
+      width: 1280px;
+      height: 720px;
       display: flex;
       flex-direction: column;
-      padding: 49px 66px 35px;
+      padding: 36px 54px 28px;
       background: var(--paper);
+      overflow: hidden;
     }
-    .dark { background: var(--ink); color: var(--paper); }
-    h1, h2, h3, p, figure, dl, dd { margin: 0; }
-    h1, h2 { font-family: var(--serif); font-weight: 700; }
-    h1 { font-size: 88px; line-height: .99; }
-    h2 { font-size: 60px; line-height: 1.02; max-width: 1120px; }
-    h3 { font-size: 23px; line-height: 1.2; }
-    .head, .folio { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
-    .head { margin-bottom: 26px; color: var(--terra); }
-    .eyebrow, .folio, .tag { font: 700 13px/1.3 var(--sans); letter-spacing: .095em; text-transform: uppercase; }
-    .edition { color: var(--muted); }
-    .dark .head, .dark .edition { color: #edb19e; }
-    .folio { margin-top: auto; padding-top: 16px; border-top: 1px solid var(--line); color: var(--muted); }
-    .dark .folio { border-color: #44475b; color: #c7cad8; }
-    .lead { margin-top: 17px; max-width: 920px; color: var(--muted); font-size: 23px; }
-    .dark .lead { color: #d9dbe4; }
-    .cover-grid, .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; }
-    .cover-grid { grid-template-columns: 1.55fr 1fr; align-items: center; flex: 1; gap: 36px; padding-bottom: 34px; }
-    .cover-grid .lead { max-width: 720px; font-size: 27px; line-height: 1.26; }
-    .cover-grid .team { margin-top: 29px; font-size: 17px; color: #c7cad8; }
-    .cover-grid .team strong { color: var(--paper); }
-    .cover-art { width: 100%; max-width: 440px; margin: auto; }
-    .content { margin-top: 33px; margin-bottom: 25px; }
-    .three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-    .rail { grid-template-columns: 1.05fr .95fr; align-items: start; gap: 34px; }
-    .card { border: 1px solid var(--line); padding: 23px 24px; border-radius: 15px; background: #fffdf9; }
-    .card h3 { margin: 9px 0; }
-    .card p, .card li { font-size: 18px; color: var(--muted); }
-    .card ul { margin: 8px 0 0; padding-left: 20px; }
+    .slide.dark {
+      background:
+        radial-gradient(640px 400px at 88% 12%, rgba(168, 74, 50, 0.22), transparent 65%),
+        radial-gradient(560px 380px at 14% 92%, rgba(29, 111, 82, 0.18), transparent 62%),
+        var(--obsidian);
+      color: #faf9f6;
+    }
+
+    /* Slide Header & Footer */
+    .s-head, .s-foot {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-shrink: 0;
+    }
+    .s-head { margin-bottom: 18px; }
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font: 700 11.5px/1.2 var(--mono);
+      letter-spacing: 0.09em;
+      text-transform: uppercase;
+      color: var(--terra);
+    }
+    .dark .eyebrow { color: var(--terra-bright); }
+    .s-subtag {
+      font: 600 11.5px/1.2 var(--mono);
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+    .dark .s-subtag { color: #b9b5ad; }
+
+    .s-foot {
+      margin-top: auto;
+      padding-top: 12px;
+      border-top: 1px solid var(--line);
+      font: 600 11px/1.2 var(--mono);
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+    .dark .s-foot { border-color: rgba(255, 255, 255, 0.14); color: #a8a39b; }
+    .foot-brand { display: inline-flex; align-items: center; gap: 8px; }
+    .mini-logo { width: 18px; height: 18px; display: block; }
+
+    /* Headings */
+    h1 {
+      font: 700 72px/0.98 var(--serif);
+      letter-spacing: -0.03em;
+      color: #ffffff;
+    }
+    h2 {
+      font: 700 42px/1.07 var(--serif);
+      letter-spacing: -0.02em;
+      color: var(--ink);
+      max-width: 1080px;
+    }
+    .dark h2 { color: #ffffff; }
+    .lead {
+      margin-top: 10px;
+      font-size: 18px;
+      line-height: 1.42;
+      color: var(--muted);
+      max-width: 960px;
+    }
+    .dark .lead { color: #d7d2c9; }
+
+    /* Content Layouts */
+    .body {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      min-height: 0;
+      margin-block: 10px 14px;
+    }
+    .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }
+    .split-rail { display: grid; grid-template-columns: 1.05fr 0.95fr; gap: 28px; align-items: center; }
+    .split-wide { display: grid; grid-template-columns: 0.92fr 1.08fr; gap: 28px; align-items: center; }
+
+    /* Cards */
+    .card {
+      padding: 20px 22px;
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      background: var(--card);
+    }
+    .card.terra { border-color: #e6bfb0; background: #fbf1ec; }
+    .card.safe { border-color: #bdd8ca; background: #eef6f1; }
+    .dark .card {
+      border-color: rgba(255, 255, 255, 0.14);
+      background: var(--obsidian-card);
+      color: #f4f1ea;
+    }
+    .tag {
+      display: inline-block;
+      margin-bottom: 8px;
+      font: 700 11px/1.2 var(--mono);
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--terra);
+    }
+    .card.safe .tag { color: var(--safe); }
+    .dark .tag { color: var(--terra-bright); }
+    .card h3 {
+      font: 700 20px/1.22 var(--sans);
+      margin-bottom: 8px;
+      color: inherit;
+    }
+    .card p, .card li {
+      font-size: 14.5px;
+      line-height: 1.48;
+      color: var(--muted);
+    }
+    .dark .card p, .dark .card li { color: #cbc6be; }
+    .card ul { padding-left: 18px; margin-top: 6px; }
     .card li + li { margin-top: 5px; }
-    .tag { color: var(--terra); }
-    .green .tag, .green strong { color: var(--safe); }
-    .rust { border-color: #e6c4b6; background: var(--rust-tint); }
-    .green { border-color: #c0d5c7; background: var(--green-tint); }
-    .rule-line { margin-top: 20px; padding-left: 15px; border-left: 3px solid var(--terra); font-size: 18px; color: var(--muted); }
-    .diagram { display: block; width: 100%; height: auto; }
-    .svg-text { font: 700 19px var(--sans); fill: var(--ink); }
-    .svg-small { font: 600 14px var(--sans); fill: var(--muted); }
-    .numbers { display: flex; gap: 26px; align-items: end; }
-    .numbers strong { display: block; font: 700 59px/1.1 var(--serif); letter-spacing: -.06em; color: var(--terra); }
-    .numbers small { display: block; margin-top: 5px; color: var(--muted); font-size: 15px; }
-    .measure { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 18px; margin: 18px 0; }
-    .measure > div { padding: 10px 0 12px; border-top: 2px solid var(--line); }
-    .measure dt { font: 700 35px/1.03 var(--serif); }
-    .measure dd { margin-top: 4px; color: var(--muted); font-size: 15px; }
-    .end-grid { grid-template-columns: .92fr 1.08fr; align-items: stretch; gap: 28px; }
-    .access-card { background: var(--paper); color: var(--ink); padding: 24px 28px; border-radius: 14px; }
-    .access-card h3 { margin-bottom: 7px; }
-    .access-card dl { display: grid; grid-template-columns: 96px 1fr; gap: 6px 12px; margin-top: 16px; font-size: 16px; }
-    .access-card dt { color: var(--muted); }
-    code { font: 600 .9em Consolas, "Liberation Mono", monospace; overflow-wrap: anywhere; }
-    .live-url { display: block; color: var(--safe); font-weight: 750; overflow-wrap: anywhere; }
-    .placeholder { margin-top: 4px; font-size: 15px; color: var(--muted); }
-    .access-card .guest { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 12px; font-size: 16px; }
-    .last-copy { color: #d9dbe4; }
-    .last-copy h3 { color: var(--paper); margin-bottom: 9px; }
-    .last-copy p + h3 { margin-top: 23px; }
-    .art-label { font: 650 13px var(--sans); letter-spacing: .09em; fill: #e6e7ed; }
+    .card strong { color: var(--ink); }
+    .dark .card strong { color: #ffffff; }
+    .quote-rule {
+      margin-top: 14px;
+      padding: 10px 14px;
+      border-left: 3px solid var(--terra);
+      border-radius: 0 8px 8px 0;
+      background: rgba(255, 255, 255, 0.65);
+      font-size: 14px;
+      line-height: 1.44;
+      color: var(--ink);
+    }
+    .card.safe .quote-rule { border-color: var(--safe); }
+
+    /* Device Frames for Real Screenshots */
+    .frame-desk {
+      position: relative;
+      border-radius: 14px;
+      border: 1px solid #d5cdc1;
+      background: #141720;
+      padding: 6px;
+      box-shadow: 0 14px 34px rgba(15, 18, 26, 0.14);
+      overflow: hidden;
+    }
+    .dark .frame-desk {
+      border-color: rgba(255, 255, 255, 0.18);
+      box-shadow: 0 18px 42px rgba(0, 0, 0, 0.55);
+    }
+    .frame-desk img {
+      display: block;
+      width: 100%;
+      height: auto;
+      border-radius: 9px;
+    }
+    .frame-phone {
+      width: 176px;
+      border-radius: 22px;
+      border: 2px solid #2d3140;
+      background: #0b0c0e;
+      padding: 5px;
+      box-shadow: 0 18px 40px rgba(0, 0, 0, 0.35);
+      overflow: hidden;
+    }
+    .frame-phone img {
+      display: block;
+      width: 100%;
+      height: auto;
+      border-radius: 17px;
+    }
+    .caption {
+      margin-top: 7px;
+      font: 600 11.5px/1.3 var(--mono);
+      color: var(--muted);
+      text-align: center;
+    }
+    .dark .caption { color: #b9b5ad; }
+
+    /* Slide 1 Specific */
+    .cover-grid {
+      display: grid;
+      grid-template-columns: 0.94fr 1.06fr;
+      gap: 32px;
+      align-items: center;
+      flex: 1;
+    }
+    .cover-logo-lockup {
+      display: inline-flex;
+      align-items: center;
+      gap: 14px;
+      margin-bottom: 18px;
+    }
+    .cover-logo-lockup svg { width: 46px; height: 46px; }
+    .cover-pill {
+      padding: 5px 12px;
+      border-radius: 99px;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      background: rgba(255, 255, 255, 0.06);
+      font: 600 11.5px var(--mono);
+      color: #f3e4dd;
+    }
+    .cover-lead {
+      margin-top: 18px;
+      font-size: 22px;
+      line-height: 1.35;
+      color: #e6e0d6;
+      max-width: 500px;
+    }
+    .cover-meta {
+      margin-top: 26px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px 22px;
+      font-size: 14px;
+      color: #bfb9af;
+    }
+    .cover-meta strong { color: #ffffff; }
+    .cover-stage { position: relative; padding-right: 26px; padding-bottom: 14px; }
+    .cover-stage .frame-phone {
+      position: absolute;
+      right: 0;
+      bottom: 0;
+      width: 158px;
+    }
+
+    /* Diagram Frame (Slide 4) */
+    .diagram-wrap {
+      padding: 10px 14px;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      background: #fdfcf9;
+      margin-bottom: 14px;
+    }
+    .diagram-wrap img {
+      display: block;
+      width: 100%;
+      max-height: 365px;
+      object-fit: contain;
+      margin-inline: auto;
+    }
+
+    /* Big Numbers & KPI Strips */
+    .kpi-hero {
+      display: inline-flex;
+      align-items: baseline;
+      gap: 10px;
+      margin-block: 6px 8px;
+    }
+    .kpi-hero strong {
+      font: 700 54px/0.95 var(--serif);
+      letter-spacing: -0.04em;
+      color: var(--terra);
+    }
+    .kpi-hero span { font: 600 14px var(--mono); color: var(--muted); }
+
+    .metrics-4 {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 16px;
+      margin-bottom: 18px;
+    }
+    .metric-box {
+      padding: 16px 18px;
+      border: 1px solid var(--line);
+      border-top: 3px solid var(--terra);
+      border-radius: 12px;
+      background: var(--card);
+    }
+    .metric-box.safe-top { border-top-color: var(--safe); }
+    .metric-box strong {
+      display: block;
+      font: 700 38px/1 var(--serif);
+      color: var(--ink);
+      letter-spacing: -0.02em;
+    }
+    .metric-box span {
+      display: block;
+      margin-top: 6px;
+      font-size: 13.5px;
+      color: var(--muted);
+    }
+
+    /* Slide 6 stacked screens */
+    .duo-stage {
+      display: grid;
+      gap: 14px;
+      align-content: center;
+    }
+    .duo-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 14px;
+      align-items: start;
+    }
+
+    /* Slide 9 Roadmap */
+    .road-step {
+      display: inline-block;
+      padding: 3px 10px;
+      border-radius: 99px;
+      background: var(--safe-soft);
+      color: var(--safe);
+      font: 700 11px var(--mono);
+      margin-bottom: 8px;
+    }
+
+    /* Slide 10 Closing */
+    .end-grid {
+      display: grid;
+      grid-template-columns: 1.08fr 0.92fr;
+      gap: 28px;
+      align-items: stretch;
+    }
+    .access-panel {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 172px;
+      gap: 16px 20px;
+      align-items: center;
+      padding: 26px 28px;
+      border-radius: 18px;
+      background: var(--paper);
+      color: var(--ink);
+    }
+    .access-panel h3 { font: 700 22px/1.2 var(--serif); margin-bottom: 8px; }
+    .access-url {
+      display: inline-block;
+      font: 700 20px/1.25 var(--mono);
+      color: var(--safe);
+      margin-bottom: 12px;
+      word-break: break-all;
+    }
+    .access-dl {
+      display: grid;
+      grid-template-columns: 106px minmax(0, 1fr);
+      gap: 7px 10px;
+      font-size: 14px;
+    }
+    .access-dl dt { color: var(--muted); }
+    .access-dl dd { font-weight: 700; }
+    .qr-panel {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 10px;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      background: #ffffff;
+    }
+    .qr-panel img { width: 148px; height: 148px; display: block; }
+    .qr-panel span { margin-top: 6px; font: 600 11px var(--mono); color: var(--muted); }
+    .team-list { display: grid; gap: 12px; }
+    .team-card {
+      padding: 15px 18px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 14px;
+      background: var(--obsidian-card);
+    }
+    .team-card strong { display: block; font-size: 16px; color: #ffffff; margin-bottom: 3px; }
+    .team-card span { font-size: 13.5px; color: #cbc6be; }
+
     @media screen {
-      .slide + .slide { margin-top: 20px; }
-    }
-    @media screen and (max-width: 850px) {
-      .slide { min-height: calc(100vw * .5625); padding: 27px clamp(20px, 5vw, 50px); }
-      .cover-grid, .rail, .end-grid { grid-template-columns: 1fr; }
-      .cover-art { max-width: 250px; }
-      h1 { font-size: clamp(42px, 10vw, 76px); }
-      h2 { font-size: clamp(34px, 7vw, 54px); }
-    }
-    @media screen and (max-width: 580px) {
-      .grid, .cover-grid, .end-grid { grid-template-columns: 1fr; }
-      .measure { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-      .head, .folio { flex-wrap: wrap; }
+      body { padding: 24px 0; }
+      .slide + .slide { margin-top: 24px; box-shadow: 0 12px 36px rgba(0, 0, 0, 0.18); }
     }
     @media print {
-      body { background: var(--paper); }
-      .slide { min-height: 0; height: 7.499in; page-break-after: always; break-after: page; }
-      .slide:last-child { page-break-after: auto; break-after: auto; }
+      body { background: none; padding: 0; }
+      .slide { height: 7.499in; width: 13.333in; break-after: page; page-break-after: always; }
+      .slide:last-child { break-after: auto; page-break-after: auto; }
     }
   </style>
 </head>
 <body>
 <main>
-  <section class="slide dark" aria-labelledby="cover">
-    <div class="head"><p class="eyebrow">MoMo Tech Contest 2026</p><p class="eyebrow edition">Trợ lý AI · Chống lừa đảo</p></div>
+
+  <!-- SLIDE 01: COVER -->
+  <section class="slide dark" aria-labelledby="s1">
+    <div class="s-head">
+      <p class="eyebrow">MoMo Tech Contest 2026</p>
+      <p class="s-subtag">Chủ đề 1 &amp; 3 · Trợ lý AI &amp; Chống lừa đảo</p>
+    </div>
     <div class="cover-grid">
       <div>
-        <h1 id="cover">FinCopilot AI<br>V2.3.1</h1>
-        <p class="lead">Trợ lý Tài chính &amp; Chống lừa đảo cho người Việt</p>
-        <p class="team"><strong>Nhóm thực hiện</strong> · Huy, Tân và Tài</p>
+        <div class="cover-logo-lockup">
+          <svg viewBox="0 0 64 64" aria-hidden="true">
+            <defs><linearGradient id="tht1" x1="0" x2="1" y1="0" y2="1"><stop stop-color="#b8513c"/><stop offset="1" stop-color="#ac4837"/></linearGradient></defs>
+            <rect width="64" height="64" rx="14" fill="url(#tht1)"/>
+            <g transform="translate(8 8) scale(.75)" fill="none" stroke="#fff" stroke-width="3.25" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M17 7h30l10 10v27L45 57H19L7 44V17Z"/>
+              <path d="M15 25h9m-4.5 0v17 M27 19v19m0-8h10m0-11v19 M40 25h9m-4.5 0v17 M32 39v6"/>
+            </g>
+          </svg>
+          <span class="cover-pill">Đội THT · Sản phẩm chạy Live 24/7</span>
+        </div>
+        <h1 id="s1">FinCopilot AI</h1>
+        <p class="cover-lead">Kiểm chứng trước khi chuyển tiền.<br>Tính đủ trước khi ký vay.</p>
+        <div class="cover-meta">
+          <span><strong>Đội thực hiện:</strong> Huy · Tân · Tài</span>
+          <span><strong>Trải nghiệm:</strong> <code>https://fincopilot-tht.me</code></span>
+        </div>
       </div>
-      <svg class="diagram cover-art" role="img" aria-labelledby="cover-art-title" viewBox="0 0 430 340">
-        <title id="cover-art-title">Ba luồng kiểm tra, tính toán và theo dõi cùng hội tụ vào trợ lý tài chính.</title>
-        <defs><pattern id="cover-grid" width="28" height="28" patternUnits="userSpaceOnUse"><path d="M28 0H0V28" fill="none" stroke="#32374e"/></pattern></defs>
-        <rect x="18" y="18" width="394" height="304" rx="24" fill="url(#cover-grid)" stroke="#4a4f68"/>
-        <path d="M71 94H141L188 141M71 170H181M71 246H141L188 199M248 170H352" fill="none" stroke="#858ba6" stroke-width="2"/>
-        <circle cx="71" cy="94" r="7" fill="#edb19e"/><circle cx="71" cy="170" r="7" fill="#a6cfb8"/><circle cx="71" cy="246" r="7" fill="#f8f1e8"/>
-        <circle cx="216" cy="170" r="64" fill="#20273d" stroke="#edb19e" stroke-width="2"/>
-        <path d="M191 170l16 16 33-34" fill="none" stroke="#a6cfb8" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
-        <circle cx="353" cy="170" r="12" fill="#a6cfb8"/><circle cx="353" cy="170" r="22" fill="none" stroke="#a6cfb8" opacity=".5"/>
-        <text x="42" y="49" class="art-label">DỮ KIỆN</text><text x="277" y="292" class="art-label">HÀNH ĐỘNG</text>
-      </svg>
-    </div>
-    <div class="folio"><span>FinCopilot AI</span><span>01 / 10</span></div>
-  </section>
-
-  <section class="slide" aria-labelledby="problem">
-    <div class="head"><p class="eyebrow">Vấn đề thực tế</p><p class="eyebrow edition">Tài chính số tại Việt Nam</p></div>
-    <h2 id="problem">Hai rủi ro trước một<br>quyết định chuyển tiền</h2>
-    <p class="lead">Người dùng phải xác minh bên nhận và tự đọc điều khoản chi phí, thường ngay lúc bị thúc quyết định.</p>
-    <div class="grid content">
-      <div class="card rust">
-        <p class="tag">Rủi ro giao dịch</p>
-        <h3>Lừa đảo chuyển khoản và VietQR</h3>
-        <p>Giả danh cơ quan hoặc ngân hàng, thay tên người nhận qua mã QR, gửi liên kết lấy OTP hoặc đòi phí mở khóa.</p>
-        <p class="rule-line">Cần biết ai nhận tiền và yêu cầu đó có căn cứ hay không.</p>
-      </div>
-      <div class="card">
-        <p class="tag">Rủi ro hợp đồng</p>
-        <h3>Chi phí vay ẩn sau lãi niêm yết</h3>
-        <p>Lãi phẳng tính trên gốc ban đầu, phí giữ lại làm giảm tiền thực nhận, điều khoản hồi tố có thể đổi chi phí khi trả chậm.</p>
-        <p class="rule-line">Cần nhìn dòng tiền thực, APR và điều kiện thay đổi lãi.</p>
+      <div class="cover-stage">
+        <div class="frame-desk">
+          <img src="assets/screen-home-light.png" alt="Giao diện FinCopilot AI bản Desktop">
+        </div>
+        <div class="frame-phone">
+          <img src="assets/screen-mobile-pwa.png" alt="Giao diện FinCopilot AI Mobile PWA">
+        </div>
       </div>
     </div>
-    <div class="folio"><span>FinCopilot AI</span><span>02 / 10</span></div>
-  </section>
-
-  <section class="slide" aria-labelledby="solution">
-    <div class="head"><p class="eyebrow">Giải pháp</p><p class="eyebrow edition">Một workspace · ba trụ cột</p></div>
-    <h2 id="solution">Kiểm tra, tính toán và<br>theo dõi trên cùng một chỗ</h2>
-    <p class="lead">Mở trực tuyến và dùng ngay ở chế độ khách. Đăng nhập để lưu hồ sơ và nhận phân tích theo tình huống cá nhân.</p>
-    <div class="grid three content">
-      <div class="card rust"><p class="tag">Giám định</p><h3>Kiểm tra trước khi trả</h3><p>Đọc tin nhắn, QR và hợp đồng. Nhận dấu hiệu rủi ro có căn cứ và bước xử lý tiếp theo.</p></div>
-      <div class="card green"><p class="tag">Khảo sát &amp; Đảo nợ</p><h3>Tính trước khi vay</h3><p>Chuyển điều khoản từ báo cáo sang mô phỏng dòng tiền, chi phí và khả năng chi trả.</p></div>
-      <div class="card"><p class="tag">Radar Tin tức &amp; Cảnh báo</p><h3>Theo dõi điều đang đổi</h3><p>Đọc số liệu, hiểu tác động và xem cảnh báo đã qua kiểm duyệt.</p></div>
+    <div class="s-foot">
+      <span class="foot-brand">FinCopilot AI · Đội THT</span>
+      <span>01 / 10</span>
     </div>
-    <div class="folio"><span>FinCopilot AI</span><span>03 / 10</span></div>
   </section>
 
-  <section class="slide" aria-labelledby="hybrid">
-    <div class="head"><p class="eyebrow">Kiến trúc Hybrid AI + Deterministic</p><p class="eyebrow edition">AI là thành phần cốt lõi</p></div>
-    <h2 id="hybrid">AI đọc chứng cứ.<br>Quy tắc giữ quyết định.</h2>
-    <svg class="diagram content" role="img" aria-labelledby="hybrid-diagram" viewBox="0 0 1150 114">
-      <title id="hybrid-diagram">Dữ kiện đi qua AI Gateway và được kiểm chứng bằng FERS-v1 và decimal.js trước khi trả lời.</title>
-      <path d="M232 57H316M526 57H611M842 57H924" fill="none" stroke="#a84a32" stroke-width="2.5" stroke-dasharray="5 5"/>
-      <path d="M310 51l7 6-7 6m295-12 7 6-7 6m313-12 7 6-7 6" fill="none" stroke="#a84a32" stroke-width="2.5"/>
-      <rect x="2" y="8" width="230" height="98" rx="13" fill="#fffdf9" stroke="#ded8cf"/>
-      <rect x="317" y="8" width="209" height="98" rx="13" fill="#f4e5de" stroke="#e6c4b6"/>
-      <rect x="612" y="8" width="230" height="98" rx="13" fill="#e7efe9" stroke="#c0d5c7"/>
-      <rect x="925" y="8" width="223" height="98" rx="13" fill="#fffdf9" stroke="#ded8cf"/>
-      <text x="24" y="47" class="svg-text">Dữ kiện đầu vào</text><text x="24" y="74" class="svg-small">Văn bản · QR · ảnh · PDF</text>
-      <text x="339" y="47" class="svg-text">AI Gateway</text><text x="339" y="74" class="svg-small">Trích xuất · diễn giải</text>
-      <text x="634" y="47" class="svg-text">FERS-v1 / decimal.js</text><text x="634" y="74" class="svg-small">Kiểm chứng · tính toán</text>
-      <text x="947" y="47" class="svg-text">Kết quả</text><text x="947" y="74" class="svg-small">Mức rủi ro · dòng tiền</text>
-    </svg>
-    <div class="grid three">
-      <div class="card"><h3>Đa nhà cung cấp</h3><p>Strict JSON Schema kiểm tra đầu ra. Circuit breaker và đường dự phòng giữ luồng hoạt động khi provider lỗi.</p></div>
-      <div class="card"><h3>Khóa rủi ro cao</h3><p>FERS-v1 giữ kết luận của quy tắc nghiêm trọng. Hồ sơ thiếu bằng chứng được yêu cầu kiểm chứng.</p></div>
-      <div class="card"><h3>Số liệu từ phép tính</h3><p>APR, EAR và DTI đến từ <code>decimal.js</code>. AI diễn giải các con số đã được tính.</p></div>
+  <!-- SLIDE 02: PROBLEM -->
+  <section class="slide" aria-labelledby="s2">
+    <div class="s-head">
+      <p class="eyebrow">Vấn đề thực tế</p>
+      <p class="s-subtag">Hai khoảnh khắc dễ mất tiền nhất</p>
     </div>
-    <div class="folio"><span>FinCopilot AI</span><span>04 / 10</span></div>
-  </section>
-
-  <section class="slide" aria-labelledby="forensic">
-    <div class="head"><p class="eyebrow">Giám định</p><p class="eyebrow edition">FERS-v1 &amp; Contract X-Ray</p></div>
-    <h2 id="forensic">Từ bằng chứng đến<br>chi phí vay thực</h2>
-    <div class="grid rail content">
-      <div>
-        <div class="card"><h3>Kiểm tra đa phương thức</h3><p>Nhận tin nhắn, VietQR, ảnh hoặc PDF. Đối chiếu 24 nhóm thủ đoạn VN-AIS và ánh xạ phân loại GASA.</p></div>
-        <p class="rule-line">Đọc nguồn bằng chứng, mức độ tin cậy và hành động. Xuất hồ sơ đã che thông tin riêng theo STIX 2.1.</p>
-      </div>
-      <div class="card rust">
-        <p class="tag">Contract X-Ray · dữ liệu mẫu</p>
-        <h3>Vay 50 triệu đồng trong 12 tháng</h3>
-        <div class="numbers"><div><strong>40,24%</strong><small>APR sau phí giữ lại</small></div></div>
-        <p style="margin-top:12px">Lãi phẳng 0,9% mỗi tháng. Phí giữ lại 5 triệu đồng khiến tiền thực nhận còn 45 triệu đồng.</p>
+    <h2 id="s2">Người dùng phải tự đối chiếu<br>ngay lúc bị thúc quyết định</h2>
+    <p class="lead">Khi nhận một yêu cầu chuyển tiền gấp hay một lời mời vay “lãi thấp”, người dùng thiếu một nơi kiểm chứng nhanh cả mức độ an toàn lẫn con số thực tế.</p>
+    <div class="body">
+      <div class="grid-2">
+        <div class="card terra">
+          <p class="tag">Khoảnh khắc 1 · Chuyển khoản &amp; VietQR</p>
+          <h3>Bẫy lừa đảo gắn mác ngân hàng &amp; cơ quan</h3>
+          <ul>
+            <li>Viện lý do “lỗi 102 đóng băng khoản vay” để ép chuyển phí mở khóa qua VietQR cá nhân hoặc ví crypto.</li>
+            <li>Giả danh công an, thuế, ngân hàng gửi đường dẫn cài app giả hoặc đánh cắp mã OTP.</li>
+          </ul>
+          <p class="quote-rule">Cần kiểm tra <strong>ai đang nhận tiền</strong> và phát hiện kịch bản gài bẫy trước khi bấm xác nhận chuyển.</p>
+        </div>
+        <div class="card">
+          <p class="tag">Khoảnh khắc 2 · Hợp đồng vay &amp; Tín dụng</p>
+          <h3>Chi phí thực ẩn sau lãi suất quảng cáo</h3>
+          <ul>
+            <li>Quảng cáo <code>0,9%/tháng</code> lãi phẳng trên gốc ban đầu cộng 5 triệu phí giữ lại khiến người vay chỉ nhận 45 triệu.</li>
+            <li>Điều khoản trả chậm 1 ngày mất ưu đãi đẩy APR thực tế vượt <strong>40% – 53%/năm</strong> mà người vay không tự nhẩm ra.</li>
+          </ul>
+          <p class="quote-rule">Cần thấy <strong>tiền thực nhận, APR theo dòng tiền</strong> và điều kiện phạt trước khi đặt bút ký.</p>
+        </div>
       </div>
     </div>
-    <div class="folio"><span>FinCopilot AI</span><span>05 / 10</span></div>
+    <div class="s-foot"><span>FinCopilot AI · Đội THT</span><span>02 / 10</span></div>
   </section>
 
-  <section class="slide" aria-labelledby="survey">
-    <div class="head"><p class="eyebrow">Khảo sát &amp; Đảo nợ</p><p class="eyebrow edition">Mô phỏng bằng decimal.js</p></div>
-    <h2 id="survey">Tính khoản vay,<br>lập kế hoạch mục tiêu</h2>
-    <div class="grid rail content">
-      <div class="card">
-        <p class="tag">Năm chế độ</p>
-        <h3>Vay &amp; Đảo nợ</h3><p>Khảo sát vay · Đổi khoản vay / Đảo nợ · Tự nhập so sánh</p>
-        <h3 style="margin-top:18px">Tích lũy &amp; Mục tiêu</h3><p>Đầu tư / tích lũy · Lập kế hoạch mục tiêu</p>
-      </div>
-      <div class="card green">
-        <p class="tag">Khả năng chi trả</p><h3>Khoản trả khi lãi suất thay đổi</h3>
-        <svg class="diagram" role="img" aria-labelledby="stress-chart" viewBox="0 0 450 103">
-          <title id="stress-chart">Minh họa khoản trả tăng sau thời điểm thay đổi lãi suất.</title>
-          <path d="M19 10V82H430M225 19V82" fill="none" stroke="#acc5b5" stroke-width="1.5"/>
-          <path d="M23 58H427" fill="none" stroke="#1d6f52" stroke-width="3"/>
-          <path d="M23 58H225V26H427" fill="none" stroke="#a84a32" stroke-width="3"/>
-          <text x="232" y="99" class="svg-small">Mốc thay đổi lãi · minh họa</text>
-        </svg>
-        <p>Đối chiếu biểu lãi công khai của 10 ngân hàng, cùng DTI và chi phí theo kịch bản.</p>
-      </div>
+  <!-- SLIDE 03: SOLUTION -->
+  <section class="slide" aria-labelledby="s3">
+    <div class="s-head">
+      <p class="eyebrow">Giải pháp hợp nhất</p>
+      <p class="s-subtag">Một không gian · Ba trụ cột liên thông</p>
     </div>
-    <div class="folio"><span>FinCopilot AI</span><span>06 / 10</span></div>
-  </section>
-
-  <section class="slide" aria-labelledby="radar">
-    <div class="head"><p class="eyebrow">Radar Số liệu &amp; Cảnh báo</p><p class="eyebrow edition">Nguồn gốc · số liệu · tác động</p></div>
-    <h2 id="radar">Đọc thân bài.<br>Hiểu tác động của con số.</h2>
-    <p class="lead">Giải nén nội dung bài gốc và trích số liệu từ thân bài. Mỗi phân tích giữ liên kết để đọc lại nguồn.</p>
-    <div class="grid content">
-      <div class="card"><p class="tag">Tổng quát</p><h3>Tóm tắt cho mọi người</h3><p>Xác định số liệu đáng chú ý, bối cảnh và các nhóm có thể chịu tác động. Có thể đọc ở chế độ khách.</p></div>
-      <div class="card green"><p class="tag">Cá nhân hóa</p><h3>Tác động theo hồ sơ</h3><p>Đăng nhập để xem hàm ý đối với dòng tiền, khoản vay hoặc mục tiêu. Thông tin đưa vào phân tích được lược định danh.</p></div>
-    </div>
-    <p class="rule-line" style="margin-top:0">Tín hiệu cảnh báo đi qua hàng chờ <code>/admin</code>. Người quản trị xem bằng chứng và duyệt trước khi công bố.</p>
-    <div class="folio"><span>FinCopilot AI</span><span>07 / 10</span></div>
-  </section>
-
-  <section class="slide" aria-labelledby="privacy">
-    <div class="head"><p class="eyebrow">An toàn &amp; bảo mật</p><p class="eyebrow edition">Quyền sở hữu theo phiên</p></div>
-    <h2 id="privacy">Đọc bằng chứng mà<br>giữ kín thông tin riêng</h2>
-    <div class="grid three content">
-      <div class="card rust"><p class="tag">Dữ liệu đầu vào</p><h3>Che thông tin định danh</h3><p>Tự động che số điện thoại, CCCD, số tài khoản và email trong báo cáo.</p></div>
-      <div class="card"><p class="tag">Xử lý</p><h3>Cô lập nội dung không tin cậy</h3><p>Dùng biên <code>&lt;untrusted_data&gt;</code> và phát hiện chỉ dẫn thao túng trước khi AI diễn giải.</p></div>
-      <div class="card green"><p class="tag">Lưu trữ</p><h3>Giữ đúng phạm vi truy cập</h3><p>Kiểm tra quyền theo phiên. Tệp tải lên được xóa khỏi bộ nhớ sau khi xử lý và ghi <code>sourceFilesPurgedAt</code>.</p></div>
-    </div>
-    <p class="rule-line" style="margin-top:0">Khi thiếu bằng chứng, công cụ yêu cầu xác minh thay vì kết luận thanh toán an toàn.</p>
-    <div class="folio"><span>FinCopilot AI</span><span>08 / 10</span></div>
-  </section>
-
-  <section class="slide" aria-labelledby="verification">
-    <div class="head"><p class="eyebrow">Kiểm chứng thực nghiệm &amp; Production</p><p class="eyebrow edition">Oracle Cloud Infrastructure</p></div>
-    <h2 id="verification">Hơn 1.240 ca kiểm thử<br>cho quyết định có căn cứ</h2>
-    <dl class="measure">
-      <div><dt>85</dt><dd>Toán tài chính</dd></div>
-      <div><dt>15</dt><dd>Bộ đọc nguồn ngân hàng</dd></div>
-      <div><dt>1.017</dt><dd>API và benchmark FERS</dd></div>
-      <div><dt>132</dt><dd>Chromium E2E</dd></div>
-    </dl>
-    <div class="grid content" style="margin-top:3px">
-      <div class="card green"><p class="tag">81 lượt QA đối kháng</p><h3>0 kết luận SAFE cho tình huống lừa đảo</h3><p>12 ca từng lọt nhãn SAFE/0 đều được phát hiện trong bản chạy lại.</p></div>
-      <div class="card"><p class="tag">Cấu hình VM mục tiêu</p><h3>2 OCPU · 16 GB RAM · 60 GB đĩa</h3><p>Chỉ mục và dọn dữ liệu theo tuổi. Docker giới hạn bộ nhớ, xoay log và hỗ trợ sao lưu PostgreSQL.</p></div>
-    </div>
-    <div class="folio"><span>FinCopilot AI</span><span>09 / 10</span></div>
-  </section>
-
-  <section class="slide dark" aria-labelledby="next">
-    <div class="head"><p class="eyebrow">Tác động &amp; Lộ trình</p><p class="eyebrow edition">Trải nghiệm trực tuyến</p></div>
-    <h2 id="next">Xác minh trước khi chuyển.<br>Tính đủ trước khi vay.</h2>
-    <div class="grid end-grid content">
-      <div class="last-copy">
-        <h3>Giá trị cho hệ sinh thái MoMo</h3>
-        <p>Hỗ trợ người dùng hiểu giao dịch và cân nhắc chi phí trước khi ra quyết định trong các dịch vụ tài chính số.</p>
-        <h3>Lộ trình mở rộng</h3>
-        <p>Mở rộng nguồn cảnh báo đã xác minh, so sánh thêm sản phẩm và kiểm chứng tác động với người dùng thực.</p>
-      </div>
-      <div class="access-card">
-        <h3>Link dùng thử HTTPS</h3>
-        <a class="live-url" data-live-url>https://&lt;DOMAIN-LIVE-CUA-DOI&gt;</a>
-        <p class="placeholder" data-url-placeholder>Tên miền sẽ được điền trước khi nộp.</p>
-        <dl>
-          <dt>Email BGK</dt><dd><code>demo@fincopilot.vn</code></dd>
-          <dt>Mật khẩu</dt><dd><code>Demo@FinCopilot2026!</code></dd>
-        </dl>
-        <p class="guest">Thử ngay ở chế độ khách. Tài khoản BGK có sẵn hồ sơ và báo cáo mẫu.</p>
+    <h2 id="s3">Từ nghi ngờ giao dịch đến<br>quyết định tài chính sáng suốt</h2>
+    <div class="body">
+      <div class="split-wide">
+        <div style="display:grid; gap:13px;">
+          <div class="card terra" style="padding:15px 18px;">
+            <p class="tag">1 · Giám định trước khi chuyển (FERS-v1)</p>
+            <h3 style="font-size:17px; margin-bottom:4px;">Đọc tin nhắn, ảnh, PDF 25 trang &amp; VietQR</h3>
+            <p style="font-size:13.5px;">Chấm điểm rủi ro theo bằng chứng, bóc điều khoản hợp đồng và đề xuất việc cần làm ngay.</p>
+          </div>
+          <div class="card safe" style="padding:15px 18px;">
+            <p class="tag">2 · Khảo sát, Đảo nợ &amp; Hồ sơ (decimal.js)</p>
+            <h3 style="font-size:17px; margin-bottom:4px;">Đối chiếu 38 sản phẩm &amp; 18 gói vay từ 16 tổ chức</h3>
+            <p style="font-size:13.5px;">Chuyển 1 chạm điều khoản hợp đồng sang Đảo nợ, thử tăng lãi +2% và dự báo 6–24 tháng.</p>
+          </div>
+          <div class="card" style="padding:15px 18px;">
+            <p class="tag">3 · Bảng tin Số liệu &amp; Cảnh báo kiểm duyệt</p>
+            <h3 style="font-size:17px; margin-bottom:4px;">Tóm tắt tin tức gắn thẳng vào dòng tiền</h3>
+            <p style="font-size:13.5px;">Đọc tác động tổng quát ở chế độ khách hoặc cá nhân hóa theo hồ sơ khi bạn cho phép.</p>
+          </div>
+        </div>
+        <div class="frame-desk">
+          <img src="assets/screen-home-light.png" alt="Trải nghiệm trang chủ và điểm tin FinCopilot AI">
+        </div>
       </div>
     </div>
-    <div class="folio"><span>FinCopilot AI · MoMo Tech Contest 2026</span><span>10 / 10</span></div>
+    <div class="s-foot"><span>FinCopilot AI · Đội THT</span><span>03 / 10</span></div>
   </section>
+
+  <!-- SLIDE 04: ARCHITECTURE (STACK-DIAGRAM) -->
+  <section class="slide" aria-labelledby="s4">
+    <div class="s-head">
+      <p class="eyebrow">Kiến trúc AI cốt lõi</p>
+      <p class="s-subtag">Hybrid AI + Deterministic · Thiết kế 4 tầng</p>
+    </div>
+    <h2 id="s4" style="font-size:38px;">AI đọc ngữ cảnh. Quy tắc và toán giữ kết luận.</h2>
+    <div class="body" style="justify-content:flex-start; margin-top:12px;">
+      <div class="diagram-wrap">
+        <img src="assets/architecture-stack-diagram.png" alt="Sơ đồ kiến trúc 4 tầng FinCopilot AI">
+      </div>
+      <div class="grid-3">
+        <div class="card" style="padding:13px 16px;">
+          <h3 style="font-size:16px; margin-bottom:4px;">Multimodal + Intent JEV</h3>
+          <p style="font-size:13px;"><code>GPT-6-Luna</code> đọc ảnh/PDF, <code>typesafe/jev-1.13</code> phân loại ý định song song và Strict Zod kiểm đầu ra.</p>
+        </div>
+        <div class="card terra" style="padding:13px 16px;">
+          <h3 style="font-size:16px; margin-bottom:4px;">Khóa rủi ro cao tất định</h3>
+          <p style="font-size:13px;">Khi FERS-v1 chốt <code>HIGH_RISK</code>, model không được tự ý hạ mức hay trấn an người dùng.</p>
+        </div>
+        <div class="card safe" style="padding:13px 16px;">
+          <h3 style="font-size:16px; margin-bottom:4px;">Circuit Breaker &amp; Fallback</h3>
+          <p style="font-size:13px;">Luân chuyển tự động OpenAI → Gemini → Claude → OpenRouter; rớt AI vẫn trả kết quả tất định.</p>
+        </div>
+      </div>
+    </div>
+    <div class="s-foot"><span>FinCopilot AI · Sơ đồ vẽ bằng caru-ini/stack-diagram (MIT)</span><span>04 / 10</span></div>
+  </section>
+
+  <!-- SLIDE 05: FORENSIC & CONTRACT X-RAY -->
+  <section class="slide" aria-labelledby="s5">
+    <div class="s-head">
+      <p class="eyebrow">Trụ cột 1 · Giám định FERS-v1</p>
+      <p class="s-subtag">Đa phương thức · Contract X-Ray</p>
+    </div>
+    <h2 id="s5">Soi rõ mọi bẫy giao dịch và<br>chi phí ẩn trong hợp đồng</h2>
+    <div class="body">
+      <div class="split-rail">
+        <div style="display:grid; gap:14px;">
+          <div class="card terra">
+            <p class="tag">Bóc tách hợp đồng thực tế</p>
+            <div class="kpi-hero"><strong>40,24%</strong><span>APR thực / năm (từ 0,9%/tháng)</span></div>
+            <p>Vay 50 triệu 12 tháng, thu trước 5 triệu tiền phí: <code>unpdf</code> &amp; Vision trích nguyên văn điều khoản, còn <code>decimal.js</code> tính ra ngay chi phí thực và mức phạt chậm 1 ngày (vọt lên 53,36%).</p>
+          </div>
+          <div class="card">
+            <h3>Đầy đủ chuẩn đối chiếu &amp; trình báo</h3>
+            <ul>
+              <li>Phân loại theo <strong>24 nhóm lừa đảo Cục ATTT (VN-AIS)</strong>, <strong>GASA</strong> và đối chiếu Điều 468 BLDS 2015.</li>
+              <li>Tự điền <strong>Đơn trình báo A05 / Tra soát ngân hàng</strong>, in A4 sạch và xuất hồ sơ tình báo <strong>STIX 2.1</strong>.</li>
+            </ul>
+          </div>
+        </div>
+        <div>
+          <div class="frame-desk">
+            <img src="assets/screen-forensic-dark.png" alt="Báo cáo Giám định hợp đồng vay 40,24% APR trên giao diện Obsidian Dark">
+          </div>
+          <p class="caption">Giao diện Obsidian Dark · Báo cáo Giám định kèm nút chuyển Đảo nợ 1 chạm</p>
+        </div>
+      </div>
+    </div>
+    <div class="s-foot"><span>FinCopilot AI · Đội THT</span><span>05 / 10</span></div>
+  </section>
+
+  <!-- SLIDE 06: SURVEY, REFINANCE & PROFILE -->
+  <section class="slide" aria-labelledby="s6">
+    <div class="s-head">
+      <p class="eyebrow">Trụ cột 2 · Khảo sát &amp; Hồ sơ</p>
+      <p class="s-subtag">38 sản phẩm · 18 gói vay · 16 tổ chức</p>
+    </div>
+    <h2 id="s6">Tính chính xác từng đồng trước khi vay</h2>
+    <div class="body">
+      <div class="split-wide" style="grid-template-columns: 0.72fr 1.28fr; gap: 22px;">
+        <div style="display:grid; gap:13px;">
+          <div class="card safe" style="padding:18px 20px;">
+            <p class="tag">5 chế độ tính toán trên 1 màn hình</p>
+            <h3 style="font-size:18px;">Vay · Đảo nợ · So sánh · Tích lũy · Mục tiêu</h3>
+            <ul>
+              <li>Quy đồng mọi gói vay về <strong>EAR Actual/365</strong> (không bị đánh lừa bởi lãi tháng hay gốc ban đầu).</li>
+              <li>Chặn khuyến nghị đảo nợ sai khi chưa có phí tất toán thực tế và kiểm tra điểm hòa vốn bền vững.</li>
+            </ul>
+          </div>
+          <div class="card" style="padding:18px 20px;">
+            <p class="tag">18 gói vay theo 5 mục đích thực</p>
+            <p>Vay tín chấp (4), mua nhà (5), kinh doanh (4), mua ô tô (3), tiêu dùng (2) từ BIDV, Vietcombank, MB, VPBank, VIB, TPBank, Techcombank, Agribank, ACB… cùng <strong>Dự báo Sổ vay 6–24 tháng</strong> trên <code>/profile</code>.</p>
+          </div>
+        </div>
+        <div class="duo-stage">
+          <div class="duo-row">
+            <div>
+              <div class="frame-desk"><img src="assets/screen-survey-light.png" alt="Màn hình Khảo sát vay với biểu đồ dòng tiền, EAR và DTI"></div>
+              <p class="caption">Khảo sát vay &amp; phân bổ dòng tiền</p>
+            </div>
+            <div>
+              <div class="frame-desk"><img src="assets/screen-profile-dark.png" alt="Hồ sơ tài chính dự báo 12 tháng trên Obsidian Dark"></div>
+              <p class="caption">Hồ sơ tài chính &amp; dự báo 12 tháng</p>
+            </div>
+          </div>
+          <div class="card safe" style="padding:14px 18px; display:flex; align-items:center; justify-content:space-between; gap:16px;">
+            <div>
+              <p class="tag" style="margin-bottom:4px;">Thử thách sức trả nợ trước khi ký</p>
+              <h3 style="font-size:17px; margin-bottom:2px;">Giả lập lãi tăng +2 điểm % &amp; đối chiếu DTI thực</h3>
+              <p style="font-size:13.5px;">Tính ngay tỷ lệ trả nợ trên thu nhập (<code>DTI 9,09%</code>) và phần tiền còn lại sau chi phí sinh hoạt.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="s-foot"><span>FinCopilot AI · Đội THT</span><span>06 / 10</span></div>
+  </section>
+
+  <!-- SLIDE 07: RADAR, CONTINUAL LEARNING & PRIVACY -->
+  <section class="slide" aria-labelledby="s7">
+    <div class="s-head">
+      <p class="eyebrow">Trụ cột 3 · Bảng tin &amp; An toàn dữ liệu</p>
+      <p class="s-subtag">Học liên tục · Riêng tư ngay từ gốc</p>
+    </div>
+    <h2 id="s7">Tin tức có kiểm chứng và<br>dữ liệu cá nhân luôn được giữ kín</h2>
+    <div class="body">
+      <div class="split-rail">
+        <div>
+          <div class="frame-desk">
+            <img src="assets/screen-radar-light.png" alt="Phân tích tác động tin thị trường trên FinCopilot AI">
+          </div>
+          <p class="caption">Trích số liệu trực tiếp từ 8 nguồn báo/cảnh báo chính thống (CafeF, VnEconomy, NCSC…)</p>
+        </div>
+        <div style="display:grid; gap:14px;">
+          <div class="card">
+            <p class="tag">Học liên tục có kiểm duyệt</p>
+            <h3>Trí nhớ thủ đoạn bằng Vector Embedding</h3>
+            <p>Phản hồi của người dùng và nguồn tin mới đi qua hàng chờ <code>/admin</code> để kiểm tra bằng chứng trước khi nhúng vector (<code>text-embedding-3-small</code> / <code>gemini-embedding-001</code>) giúp nhận diện biến thể lừa đảo tinh vi hơn.</p>
+          </div>
+          <div class="card safe">
+            <p class="tag">3 lớp bảo vệ quyền riêng tư</p>
+            <ul>
+              <li><strong>Che PII tự động:</strong> Ẩn SĐT, CCCD, STK, email trước khi lưu báo cáo.</li>
+              <li><strong>Zero-fill RAM:</strong> Tệp ảnh/PDF được xóa trắng bộ nhớ ngay sau khi đọc.</li>
+              <li><strong>Consent-first:</strong> Mặc định dùng bản tổng quát; chỉ đọc hồ sơ cá nhân khi bạn chủ động bật.</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="s-foot"><span>FinCopilot AI · Đội THT</span><span>07 / 10</span></div>
+  </section>
+
+  <!-- SLIDE 08: VERIFICATION & LIVE OCI -->
+  <section class="slide" aria-labelledby="s8">
+    <div class="s-head">
+      <p class="eyebrow">Kiểm chứng thực nghiệm &amp; Vận hành</p>
+      <p class="s-subtag">Chạy thật · Đo bằng bộ test tự động</p>
+    </div>
+    <h2 id="s8">Hơn 1.353 ca kiểm thử tự động<br>trước khi đưa lên bản Live HTTPS</h2>
+    <div class="body">
+      <div class="metrics-4">
+        <div class="metric-box"><strong>1.067</strong><span>Test API &amp; luồng SSE (kèm 101/101 ca FERS tất định)</span></div>
+        <div class="metric-box safe-top"><strong>89 + 15</strong><span>Toán tài chính (100/100 chuẩn công thức) &amp; 15 bank parser</span></div>
+        <div class="metric-box"><strong>177 + 5</strong><span>Playwright E2E (320–1280px) &amp; Security smoke</span></div>
+        <div class="metric-box safe-top"><strong>0 ca lọt</strong><span>Trên 81 lượt QA đối kháng mô phỏng lừa đảo</span></div>
+      </div>
+      <div class="grid-2">
+        <div class="card safe">
+          <p class="tag">Chống bịa số &amp; Ngắt kết nối sạch</p>
+          <h3>Độ tin cậy được kiểm soát ở tầng kỹ thuật</h3>
+          <ul>
+            <li>Model bị chặn khi tự ý nâng hoặc hạ mức rủi ro trái quy tắc, hay bịa phần trăm lãi trong bản tin ngày.</li>
+            <li>Hỗ trợ <code>AbortSignal</code> ngắt AI và bỏ lưu khi người dùng đóng phiên SSE; bản in A4 Dark/Light giữ rõ từng biểu đồ.</li>
+          </ul>
+        </div>
+        <div class="card">
+          <p class="tag">Hạ tầng Production (Oracle Cloud)</p>
+          <h3>4 container Docker · 23 Prisma Migrations</h3>
+          <ul>
+            <li>Caddy TLS 2.10 tự động chứng chỉ HTTPS và truyền thẳng luồng SSE cho <code>https://fincopilot-tht.me</code>.</li>
+            <li>PostgreSQL 16 + Redis 7 + BullMQ có giới hạn RAM, xoay log 10 MB và cron sao lưu dữ liệu hằng ngày.</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+    <div class="s-foot"><span>FinCopilot AI · Đội THT</span><span>08 / 10</span></div>
+  </section>
+
+  <!-- SLIDE 09: ECOSYSTEM IMPACT & ROADMAP -->
+  <section class="slide" aria-labelledby="s9">
+    <div class="s-head">
+      <p class="eyebrow">Giá trị hệ sinh thái &amp; Lộ trình</p>
+      <p class="s-subtag">Đồng hành cùng người dùng tài chính số Việt Nam</p>
+    </div>
+    <h2 id="s9">Giảm mất tiền oan và giúp mỗi quyết định<br>tài chính trên ví số trở nên rõ ràng hơn</h2>
+    <div class="body">
+      <div class="grid-3" style="margin-bottom:18px;">
+        <div class="card terra">
+          <p class="tag">Điểm chạm 1 · Thanh toán</p>
+          <h3>Khiên kiểm tra trước khi quét QR</h3>
+          <p>Nhận diện ngay VietQR yêu cầu phí giải ngân, STK có tiền sử lừa đảo hoặc đường dẫn giả mạo ngay trước bước chuyển tiền.</p>
+        </div>
+        <div class="card safe">
+          <p class="tag">Điểm chạm 2 · Vay &amp; Tích lũy</p>
+          <h3>Minh bạch chi phí &amp; Túi Thần Tài</h3>
+          <p>Giúp người dùng so sánh công bằng các gói vay tiêu dùng và cân đối dòng tiền tiết kiệm hàng tháng vào sản phẩm uy tín.</p>
+        </div>
+        <div class="card">
+          <p class="tag">Điểm chạm 3 · Tri thức cộng đồng</p>
+          <h3>Cảnh báo sớm theo ngữ cảnh</h3>
+          <p>Biến các thông báo từ Cục ATTT và báo chí tài chính thành lời nhắc đúng người, đúng lúc trên từng hồ sơ cá nhân.</p>
+        </div>
+      </div>
+      <div class="grid-3">
+        <div class="card" style="padding:15px 18px;">
+          <span class="road-step">Hiện tại · Đã hoàn thiện</span>
+          <h3 style="font-size:16px;">Web &amp; Mobile PWA Live</h3>
+          <p style="font-size:13px;">Chạy đủ 3 trụ cột, 38 sản phẩm tài chính, 24 nhóm VN-AIS và hồ sơ BGK trên HTTPS.</p>
+        </div>
+        <div class="card" style="padding:15px 18px;">
+          <span class="road-step">Ngắn hạn · 3 tháng</span>
+          <h3 style="font-size:16px;">Mini App &amp; Đối soát Real-time</h3>
+          <p style="font-size:13px;">Đóng gói nhẹ thành Mini App kiểm tra nhanh trước giao dịch và kết nối sâu hơn cảnh báo NCSC.</p>
+        </div>
+        <div class="card" style="padding:15px 18px;">
+          <span class="road-step">Trung hạn · 6–12 tháng</span>
+          <h3 style="font-size:16px;">Hồ sơ gia đình &amp; Đối tác ngân hàng</h3>
+          <p style="font-size:13px;">Cảnh báo sớm cho người thân cao tuổi và cập nhật biểu lãi API trực tiếp từ các tổ chức tài chính.</p>
+        </div>
+      </div>
+    </div>
+    <div class="s-foot"><span>FinCopilot AI · Đội THT</span><span>09 / 10</span></div>
+  </section>
+
+  <!-- SLIDE 10: CLOSING & DEMO ACCESS -->
+  <section class="slide dark" aria-labelledby="s10">
+    <div class="s-head">
+      <p class="eyebrow">Trải nghiệm thực tế</p>
+      <p class="s-subtag">Sẵn sàng mời Ban Giám khảo dùng thử ngay</p>
+    </div>
+    <h2 id="s10">Quét mã để thử trên điện thoại<br>hoặc mở trực tiếp trên trình duyệt</h2>
+    <div class="body">
+      <div class="end-grid">
+        <div class="access-panel">
+          <div>
+            <p class="tag" style="color:var(--terra); margin-bottom:4px;">Địa chỉ trải nghiệm Live (HTTPS)</p>
+            <a class="access-url" href="https://fincopilot-tht.me" data-live-url>https://fincopilot-tht.me</a>
+            <dl class="access-dl">
+              <dt>Chế độ khách</dt><dd>Dùng ngay không cần đăng nhập</dd>
+              <dt>Email BGK</dt><dd><code>demo@fincopilot.vn</code></dd>
+              <dt>Mật khẩu</dt><dd><code>Demo@FinCopilot2026!</code></dd>
+              <dt>Dữ liệu sẵn</dt><dd>Hồ sơ, Sổ vay &amp; 2 báo cáo mẫu</dd>
+            </dl>
+          </div>
+          <div class="qr-panel">
+            <img src="assets/qr-fincopilot-tht.svg" alt="QR mở FinCopilot AI tại https://fincopilot-tht.me">
+            <span>Quét mở Mobile PWA</span>
+          </div>
+        </div>
+        <div class="team-list">
+          <div class="team-card">
+            <strong>Huy · Kiến trúc hệ thống &amp; Giám định (FERS-v1)</strong>
+            <span>Thiết kế Hybrid AI Gateway, pipeline ảnh/PDF/VietQR, bộ quy tắc an toàn và triển khai production OCI.</span>
+          </div>
+          <div class="team-card">
+            <strong>Tân · Khảo sát Vay &amp; Toán tài chính định lượng</strong>
+            <span>Phát triển lõi tính <code>decimal.js</code>, chuẩn hóa catalog 38 sản phẩm / 18 gói vay và các biểu đồ phân tích APR/DTI.</span>
+          </div>
+          <div class="team-card">
+            <strong>Tài · Bảng tin Thị trường, Quản trị &amp; Dữ liệu</strong>
+            <span>Xây dựng luồng thu thập 8 nguồn tin, hàng chờ kiểm duyệt cảnh báo <code>/admin</code> và hệ thống học liên tục.</span>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="s-foot">
+      <span class="foot-brand">FinCopilot AI · Đội THT (Huy, Tân &amp; Tài) · MoMo Tech Contest 2026</span>
+      <span>10 / 10</span>
+    </div>
+  </section>
+
 </main>
 </body>
 </html>

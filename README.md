@@ -1,57 +1,70 @@
-# FinCopilot AI V2.3.1
+# FinCopilot AI
 
-Bản phát hành dự thi MoMo Tech Contest 2026 · Nhánh tích hợp `dev`
+**Trợ lý Tài chính Cá nhân & Chống lừa đảo cho người Việt** · Dự án dự thi **MoMo Tech Contest 2026** (Đội **THT** — Huy, Tân & Tài) · Nhánh tích hợp `dev`
 
-FinCopilot AI giúp cá nhân và hộ gia đình Việt Nam kiểm tra dấu hiệu lừa đảo trước khi chuyển tiền, hiểu chi phí vay và lập kế hoạch tích lũy. Sản phẩm dự thi theo hai chủ đề **Trợ lý AI (Trợ lý tài chính)** và **Chống lừa đảo**.
+FinCopilot AI giúp cá nhân và hộ gia đình tại Việt Nam kiểm chứng dấu hiệu lừa đảo trước khi bấm chuyển tiền, bóc tách chi phí thực ẩn sau hợp đồng vay và lập kế hoạch tài chính cá nhân có căn cứ toán học. Sản phẩm kết hợp hai chủ đề **Trợ lý AI (Trợ lý tài chính)** và **Chống lừa đảo**, kết nối chặt theo kiến trúc **Hybrid AI + Deterministic**.
 
-## Trải nghiệm dành cho Ban Giám khảo
+---
 
-Chế độ khách mở ngay từ trang chủ. Tài khoản dùng thử **`demo@fincopilot.vn`** với mật khẩu **`Demo@FinCopilot2026!`** có hồ sơ tài chính, một khoản vay, một mục tiêu và hai báo cáo tổng hợp. Cấu hình tài khoản này dành cho môi trường demo chứa dữ liệu mẫu. [Hướng dẫn A4 (PDF)](docs/submission/HuongDanSuDung_FinCopilotAI_A4.pdf) · [Slide dự thi (PDF)](docs/submission/Slide_FinCopilotAI_MoMoTechContest2026.pdf)
+## Trải nghiệm trực tuyến cho Ban Giám khảo
 
-| Màn hình | Trải nghiệm |
+- **Ứng dụng Live (HTTPS):** [`https://fincopilot-tht.me`](https://fincopilot-tht.me) *(hỗ trợ Desktop Warm Light / Obsidian Dark & Mobile PWA)*
+- **Chế độ khách:** Dùng thử ngay từ trang chủ mà **không cần đăng nhập** (Giám định mẫu, Khảo sát vay, Đọc tin tổng quát).
+- **Tài khoản dùng thử BGK:** Email **`demo@fincopilot.vn`** · Mật khẩu **`Demo@FinCopilot2026!`** *(có sẵn hồ sơ tài chính, Sổ vay, Mục tiêu, dự báo 6–24 tháng và 2 báo cáo Giám định mẫu)*.
+- **Tài liệu nộp thi:** [Hướng dẫn sử dụng 1 trang A4 (PDF)](docs/submission/HuongDanSuDung_FinCopilotAI_A4.pdf) · [Slide thuyết trình 10 trang (PDF)](docs/submission/Slide_FinCopilotAI_MoMoTechContest2026.pdf)
+
+| Màn hình | Chức năng chính |
 | --- | --- |
-| `/` | Đọc Spotlight theo hai chủ đề An toàn và Tài chính. Mở một trong ba mẫu Giám định trực tiếp từ banner để xem xử lý theo luồng. |
-| `/forensic` | Thẩm định tin nhắn, mã VietQR, ảnh hoặc hợp đồng PDF. Đọc FERS-v1, xem Contract X-Ray và hỏi đáp theo bằng chứng. Có thể xuất báo cáo JSON và hồ sơ tình báo STIX 2.1. |
-| `/survey` | **Vay & Đảo nợ** gồm Khảo sát vay, Đổi khoản vay / Đảo nợ và Tự nhập so sánh. **Tích lũy & Mục tiêu** gồm Đầu tư / tích lũy và Lập kế hoạch mục tiêu. |
-| `/profile` | Xem sức khỏe tài chính, Sổ vay và Sổ mục tiêu. Đăng nhập tài khoản BGK để mở hai báo cáo đã lưu trong lịch sử Giám định. |
-| `/radar` | Đọc tin, phân tích tác động bằng tiếng Việt, xem cảnh báo đã qua kiểm duyệt và mở nguồn gốc. |
+| `/` | Đọc **FinCopilot tổng hợp hôm nay**, xem cảnh báo nổi bật và bấm 1 chạm chạy các mẫu Giám định (**Bẫy lỗi 102 VietQR**, **Hợp đồng lãi phẳng**, **Ví USDT lừa đảo**). |
+| `/forensic` | Thẩm định đa phương thức (văn bản, ảnh chụp, mã VietQR, ví crypto, PDF tối đa 25 trang) theo khung **FERS-v1**, **Contract X-Ray** (`40,24% APR`), in đơn trình báo A05/tra soát A4 và xuất hồ sơ tình báo **STIX 2.1**. |
+| `/survey` | **5 chế độ** trên một màn hình: *Vay & Đảo nợ* (Khảo sát vay 18 gói, Đổi khoản vay / Đảo nợ, Tự nhập so sánh) và *Tích lũy & Mục tiêu* (Đầu tư/tích lũy, Lập kế hoạch mục tiêu). Hỗ trợ liên kết thẳng từ báo cáo hợp đồng qua `?auditId=` hoặc `?mode=`. |
+| `/profile` | Quản lý Sức khỏe tài chính, **Sổ vay**, **Sổ mục tiêu**, dự phóng dư nợ & tích lũy **6 / 12 / 24 tháng**, và kiểm soát quyền riêng tư trí nhớ AI. |
+| `/radar` | Đọc tin tức số liệu thị trường, kích hoạt **Phân tích tác động tổng quát** hoặc **Cá nhân hóa theo hồ sơ** (chỉ bật khi người dùng cho phép), và theo dõi cảnh báo đã qua kiểm duyệt. |
+| `/admin` | Khu vực quản trị viên (RBAC): thu thập RSS/web, đề xuất điều chỉnh biểu lãi suất từ nguồn công bố và duyệt bằng chứng cảnh báo trước khi công bố. |
 
-Liên kết từ báo cáo hợp đồng chuyển các điều khoản sang chế độ Đảo nợ. Có thể mở thẳng năm chế độ bằng `?mode=loan|refinance|manual|invest|goal`, mở phiên đã lưu bằng `?sessionId=` hoặc nạp báo cáo thuộc chính người dùng bằng `?auditId=`.
+---
 
-## Kiến trúc và vận hành
+## Kiến trúc hệ thống (Hybrid AI + Deterministic)
 
-| Thành phần | Công nghệ và vị trí |
+![Sơ đồ kiến trúc 4 tầng FinCopilot AI](docs/submission/assets/architecture-stack-diagram.png)
+
+> **Nguyên tắc thiết kế cốt lõi:** Mô hình AI làm nhiệm vụ đọc hiểu ngữ cảnh đa phương thức và giải thích bằng tiếng Việt tự nhiên; **quy tắc tất định (`FERS-v1`)** giữ chặt mọi kết luận rủi ro cao và **thư viện `decimal.js`** chịu trách nhiệm toàn bộ phép tính tiền tệ — mô hình không tự tính nhẩm và không được phép tự hạ mức rủi ro của ca vi phạm quy tắc cứng.
+
+| Tầng | Công nghệ & Vị trí | Vai trò chính |
+| --- | --- | --- |
+| Web & PWA | Next.js 15, React 19, Tailwind CSS v4, TanStack Query, Recharts (`apps/web`) | Giao diện hai chủ đề Light/Dark, đồng bộ PWA 4 tab di động, chụp ảnh camera, render biểu đồ dòng tiền & in ấn A4 sạch. |
+| API & Lõi tất định | NestJS 11, Fastify, `unpdf`, `@napi-rs/canvas`, `sharp`, `zxing-wasm` (`apps/api`) | Giải mã QR đa định dạng, tách PDF tối đa 25 trang, áp dụng bộ quy tắc VN-AIS / GASA / Điều 468 BLDS 2015, che PII & zero-fill tệp gốc trong RAM. |
+| Hợp đồng dữ liệu | Zod Schema (`packages/shared-types`) | Khóa kiểu đầu vào/ra chặt chẽ giữa Web, API và Structured Output từ AI Gateway. |
+| Toán tài chính | `decimal.js` (`packages/financial-math`) | Bộ giải IRR (Newton-Raphson + Bisection), tính **APR / EAR Actual/365**, **DTI**, lịch trả nợ bậc thang/ân hạn, điểm hòa vốn Đảo nợ và dự phóng tích lũy. |
+| Dữ liệu & Hạ tầng | PostgreSQL 16 (Prisma 6 · **23** migration), Redis 7, BullMQ, Docker, Caddy TLS | Lưu hồ sơ, catalog **38 sản phẩm / 18 gói vay**, hàng chờ cào nguồn & embedding, bảo vệ proxy SSE 25 MB tại `https://fincopilot-tht.me`. |
+
+<details>
+<summary>Cấu trúc thư mục mã nguồn trong repository</summary>
+
+| Thư mục / Tệp | Nội dung |
 | --- | --- |
-| Web | Next.js 15, React 19, Tailwind CSS v4, TanStack Query và Recharts trong `apps/web` |
-| API | NestJS 11, Fastify, Prisma 6, PostgreSQL 16, Redis 7 và BullMQ trong `apps/api` |
-| Hợp đồng dữ liệu | Kiểm tra kiểu và định dạng bằng Zod trong `packages/shared-types` |
-| Công cụ tính toán | `decimal.js` trong `packages/financial-math` cho APR/EAR, DTI, so sánh đảo nợ và lập kế hoạch tích lũy |
-| Cơ sở dữ liệu | **20** migration Prisma, mới nhất là `20261130235500_add_perf_and_maintenance_indexes` |
-| Quản trị | `/admin` dùng quyền ADMIN để cập nhật nguồn, danh mục và duyệt cảnh báo trước khi công bố |
+| `apps/web`, `apps/api` | Ứng dụng Frontend Next.js 15 và Backend NestJS/Fastify kèm 23 Prisma migration và seed |
+| `packages/financial-math`, `packages/shared-types` | Lõi tính toán tài chính chính xác cao (`decimal.js`) và bộ schema dùng chung (`zod`) |
+| `config/` | Nguồn thu thập tin/cảnh báo (`sources.yaml`), snapshot **38** sản phẩm (`loan-rate-snapshot.json`), và cấu hình tuyến AI (`ai-routing.yaml`) |
+| `deploy/oci/` | Runbook Oracle Cloud, `Caddyfile`, script dựng tường lửa/swap Ubuntu và sao lưu PostgreSQL (`backup-postgres.sh`) |
+| `docs/` | [Mục lục tài liệu](docs/README.md), [Kiến trúc & ERD](docs/specs/03_TechStack_KienTruc_ERD.md), [API & ca mẫu](docs/specs/05_Agent_Coding_Spec.md), và [Hồ sơ dự thi](docs/submission/) |
+| `scripts/` | Công cụ cào biểu lãi, parser ngân hàng (`scripts/bank-parsers/`), kiểm tra env production và xuất 2 PDF dự thi (`export-submission-pdfs.mjs`) |
+| `tests/` | Kiểm thử E2E Playwright (`tests/e2e/`) và kiểm thử bảo mật (`tests/ai-e2e/`) |
 
-FERS-v1 ghi nhận bằng chứng, mức độ tin cậy và hướng xử lý. Khi quy tắc tất định khóa kết luận rủi ro cao, diễn giải của mô hình phải giữ kết luận đó. API kiểm tra quyền truy cập báo cáo và nguồn gốc yêu cầu. Web áp dụng CSP, còn dữ liệu cá nhân dùng phản hồi `no-store`.
+</details>
 
-Huy phụ trách nền tảng và Giám định. Tân phụ trách Khảo sát và tài chính định lượng. Tài phụ trách Radar, quản trị và dữ liệu. [Kiến trúc và ERD](docs/specs/03_TechStack_KienTruc_ERD.md) · [Hợp đồng API và ca mẫu](docs/specs/05_Agent_Coding_Spec.md)
+---
 
-## Cấu trúc mã nguồn
+## Hướng dẫn chạy cục bộ & Triển khai Production
 
-| Thư mục | Nội dung |
-| --- | --- |
-| `apps/` | Web, API, schema, migration và seed |
-| `packages/` | Hợp đồng dữ liệu và thư viện tính toán tài chính |
-| `config/` | Nguồn dữ liệu, danh mục lãi suất và định tuyến AI |
-| `deploy/oci/` | [Vận hành Docker Compose, Caddy và sao lưu trên OCI](deploy/oci/README.md) |
-| `docs/` | [Mục lục đặc tả, thiết kế, kiểm thử và hồ sơ dự thi](docs/README.md) |
-| `scripts/` | Công cụ thu thập, phân tích nguồn và xuất PDF |
-| `tests/` | Kiểm thử đầu cuối trên trình duyệt |
+### 1. Chạy trên máy cục bộ (Local Development)
 
-## Chạy cục bộ
-
-Cần Node.js 24, pnpm 10.33.2 và Docker Compose v2. Mở nhánh `dev`, sao chép `.env.example` thành `.env` cho lần thiết lập đầu tiên và cấu hình `JWT_SECRET`. Khóa OAuth hoặc khóa nhà cung cấp AI có thể để trống để trải nghiệm các phép tính, các quy tắc giám định và đường dự phòng tất định.
+Yêu cầu: **Node.js ≥ 24**, **pnpm 10.33.2**, và **Docker Compose v2** (chạy PostgreSQL 16 + Redis 7).
 
 ```powershell
 git switch dev
 corepack enable
+Copy-Item .env.example .env   # Đặt JWT_SECRET riêng; có thể để trống key AI/OAuth để chạy luồng tất định
 pnpm install --frozen-lockfile
 docker compose up -d --wait
 pnpm --filter api exec prisma migrate deploy
@@ -60,73 +73,77 @@ pnpm db:seed
 pnpm dev
 ```
 
-Mở `http://localhost:3000`. API trên cổng `4000` cung cấp điểm kiểm tra `/api/v1/health`. Seed chạy lại được và tạo dữ liệu tham chiếu, tài khoản quản trị và tài khoản BGK với dữ liệu mẫu. Từ `/admin`, dùng **Thu thập ngay từ mọi nguồn** để nạp tin và danh mục từ nguồn. Chỉ duyệt cảnh báo đủ bằng chứng trước khi công bố.
+- Mở giao diện Web tại **`http://localhost:3000`**; kiểm tra trạng thái API tại **`http://localhost:4000/api/v1/health`**.
+- Lệnh `pnpm db:seed` an toàn khi chạy lại nhiều lần (tạo dữ liệu tham chiếu, tài khoản quản trị `admin@fincopilot.vn` và tài khoản BGK `demo@fincopilot.vn` trên môi trường local/dev).
+- Nếu cần chạy từ bản build production cục bộ, khởi động riêng `pnpm --filter api start` và `pnpm --filter web start` ở 2 cửa sổ terminal. *(Lưu ý trên Windows: chạy Vitest và `pnpm build` tuần tự để tránh khóa file native Prisma; sau khi chạy `pnpm test:e2e`, xóa biến `API_PORT` khỏi shell và chạy lại `pnpm --filter web build` trước khi mở web local).*
 
-Để chạy bản build cục bộ, dùng `pnpm --filter api start` và `pnpm --filter web start` trong hai terminal. Playwright dựng lại `apps/web/.next` để trỏ sang cổng API giả lập 4400. Sau khi chạy E2E, bỏ biến `API_PORT` khỏi môi trường shell và chạy `pnpm --filter web build` trước khi mở web cục bộ.
+### 2. Triển khai Production (Docker Compose + HTTPS)
 
-## Triển khai production
+Repository đi kèm bộ cấu hình chạy production cho VPS Ubuntu 24.04 (hoặc Railway/Render via [Dockerfile.api](Dockerfile.api) và [Dockerfile.web](Dockerfile.web)). Chi tiết từng bước xem tại [Runbook OCI](deploy/oci/README.md) và [Checklist Go-Live](docs/GO_LIVE_CHECKLIST.md).
 
-### VPS bằng Docker Compose và HTTPS
+1. Sao chép `.env.example` thành `.env`, điền `APP_BASE_URL` (origin HTTPS), đặt secret riêng cho `JWT_SECRET`, `THREAT_FINGERPRINT_SECRET`, `POSTGRES_PASSWORD`, `PROD_DATABASE_URL`, và `ADMIN_SEED_PASSWORD`.
+2. Bảo mật seed demo trên production: chỉ seed tài khoản demo khi đặt rõ `SEED_DEMO_JUDGE=true` kèm `DEMO_JUDGE_PASSWORD` tùy chỉnh (chạy một lần rồi tắt lại `false`).
+3. Khởi tạo schema & dữ liệu an toàn (`RUN_MIGRATIONS_ON_START=true` chỉ cho container khởi tạo đầu tiên, sau đó giữ `false`):
 
-Máy `fincopilot-v23` trên Oracle Cloud có hướng dẫn riêng cho DNS, TLS, SSE và sao lưu. [Runbook OCI](deploy/oci/README.md)
-
-1. Dùng bản sao `.env.example` trong thư mục triển khai. Điền `APP_BASE_URL` bằng origin HTTPS công khai, đặt `JWT_SECRET` và `ADMIN_SEED_PASSWORD` riêng cho môi trường, rồi đặt `POSTGRES_PASSWORD` và `PROD_DATABASE_URL` tương ứng. Mã hóa URL các ký tự đặc biệt trong thông tin đăng nhập PostgreSQL. Lưu giá trị bí mật trong môi trường triển khai.
-2. Đặt `RUN_MIGRATIONS_ON_START=true` cho lần khởi tạo với một bản sao API. Sau khi migrate và seed thành công, đặt lại `false` và tái tạo riêng API trong lần triển khai sau. Sao lưu PostgreSQL trước mỗi đợt chạy migration.
-3. Kiểm tra cấu hình và chạy bốn dịch vụ. File Compose giữ PostgreSQL, Redis và API trên mạng nội bộ, còn web chỉ lắng nghe cổng host loopback. Đặt DNS trỏ vào VPS và dùng Caddy làm reverse proxy TLS.
-
-```powershell
+```bash
 docker compose -f docker-compose.prod.yml config --quiet
 docker compose -f docker-compose.prod.yml up -d --build --wait
 docker compose -f docker-compose.prod.yml ps
+node scripts/check-production-env.mjs
 ```
 
-```caddyfile
-demo.example.com {
-    reverse_proxy 127.0.0.1:3000
-}
-```
+---
 
-Sau khi kiểm tra HTTPS, chạy `node scripts/export-submission-pdfs.mjs --url=https://demo.example.com` với địa chỉ công khai của đội để xuất lại hướng dẫn A4 và slide. Khi dùng proxy khác, cần chuyển tiếp phản hồi streaming của Giám định và cho phép kích thước tải lên theo cấu hình API. [Thứ tự khởi động Compose](https://docs.docker.com/compose/how-tos/startup-order/)
+## Kết quả kiểm chứng kỹ thuật
 
-### Railway hoặc Render
+Tổng cộng **1.353 ca kiểm thử tự động** *(+ 1 bài tích hợp Postgres/Redis opt-in)* đều đạt trên nhánh `dev`:
 
-- **Railway** · Tạo một dịch vụ web công khai và một dịch vụ API nội bộ từ thư mục gốc. Trỏ `RAILWAY_DOCKERFILE_PATH` lần lượt tới `Dockerfile.web` và `Dockerfile.api`. Đặt cổng web 3000, cổng API 4000, cấu hình PostgreSQL và Redis qua kết nối nội bộ. [Railway Dockerfiles](https://docs.railway.com/builds/dockerfiles)
-- **Render** · Tạo Docker Web Service và Docker Private Service trong cùng vùng, chọn hai Dockerfile từ thư mục gốc của repo. Kết nối API với Render Postgres và Key Value qua địa chỉ nội bộ. Đặt cổng web 3000 và cổng API 4000. [Docker trên Render](https://render.com/docs/docker)
-- Cấp `DATABASE_URL`, `REDIS_URL`, `JWT_SECRET`, `ADMIN_SEED_PASSWORD` và `APP_BASE_URL` cho API qua biến dịch vụ. `API_INTERNAL_URL` là địa chỉ HTTP nội bộ của API và phải được cấp khi **build web**. Cài đặt `UPLOAD_MAX_MB` và `PDF_MAX_PAGES` đồng nhất giữa hai dịch vụ.
-- Chuẩn bị dữ liệu ở một API instance với `RUN_MIGRATIONS_ON_START=true`, rồi kiểm tra `/api/v1/health` qua HTTPS của web. Chạy thử đăng nhập BGK và một mẫu Giám định qua URL công khai trước khi nộp.
-
-## Kiểm chứng V2.3.1
-
-| Cổng kiểm tra | Kết quả V2.3.1 | Lệnh |
+| Cổng kiểm tra | Kết quả đo thực tế | Lệnh xác minh |
 | --- | --- | --- |
-| Toán tài chính | 85 ca đạt | `pnpm --filter @fincopilot/financial-math test` |
-| Bộ đọc nguồn ngân hàng | 15 ca đạt | `node --test scripts/bank-parsers/*.test.mjs` |
-| API và benchmark FERS | 1017 ca mặc định và 1 ca tích hợp Postgres/Redis khi bật `RUN_LOAN_RATE_INTEGRATION` | `pnpm --filter api exec vitest run src --pool=threads --maxWorkers=4 --testTimeout=15000` |
-| Trình duyệt Chromium | 132 ca đạt | `pnpm test:e2e -- --workers=2` |
-| Chất lượng mã và bản build | TypeScript cho API và web, ESLint và bản build đều đạt | `pnpm lint` và `pnpm build` |
+| Toán tài chính (`@fincopilot/financial-math`) | **89 / 89** test đạt · **100 / 100** ca benchmark công thức | `pnpm --filter @fincopilot/financial-math test` |
+| Bộ đọc biểu lãi ngân hàng | **15 / 15** parser test đạt | `node --test scripts/bank-parsers/*.test.mjs` |
+| Backend API & Benchmark FERS-v1 | **1.067** ca mặc định đạt (**101 / 101** FERS tất định) · 1 ca tích hợp `RUN_LOAN_RATE_INTEGRATION` bỏ qua khi chạy offline | `pnpm --filter api exec vitest run src --pool=threads --maxWorkers=4 --testTimeout=15000` |
+| Kiểm thử trình duyệt Playwright | **177 / 177** ca E2E đạt ở 320px, 360px, 390px và 1280px (kèm xuất PDF Dark/Light & kiểm tra tương phản `>= 4.5:1`) | `pnpm test:e2e -- --workers=2` |
+| Kiểm thử bảo mật (Security Smoke) | **5 / 5** ca kiểm tra header bảo mật & phân quyền đạt | `pnpm test:ai-e2e` |
+| Chất lượng mã & Build | TypeScript (`tsc --noEmit`), ESLint và production build sạch cho cả `api` và `web` | `pnpm lint` và `pnpm build` |
 
-Trên Windows, chạy Vitest và `pnpm build` tuần tự để tránh khóa file Prisma. Bộ kiểm thử trình duyệt bao gồm chuyển mode trực tiếp, chuyển dữ liệu từ Giám định và Radar, khôi phục phiên và giao diện ở 320px, 360px, 390px và 1280px.
+---
 
-## Khai báo theo thể lệ MoMo Tech Contest
+## Khai báo theo thể lệ MoMo Tech Contest (Điều 12 & Điều 28)
 
-Các khai báo dưới đây đối chiếu Điều 12 và Điều 28. [Thể lệ chính thức](https://techday.momo.vn/assets/docs/the-le-cuoc-thi.pdf)
+Các khai báo dưới đây đối chiếu đầy đủ [Thể lệ chính thức MoMo Tech Contest 2026](https://techday.momo.vn/assets/docs/the-le-cuoc-thi.pdf).
 
-### Tài sản có sẵn · Điều 12.5 và 28.1
+### 1. Tài sản có sẵn · Điều 12.5 & Điều 28.1
 
-Đội phát triển mã nguồn sản phẩm, giao diện FinCopilot AI, prompt, bộ quy tắc và cách triển khai phép tính riêng phục vụ Cuộc thi. Các tài sản tham chiếu có sẵn gồm các tài liệu dưới đây, dữ liệu công bố và các gói nguồn mở được kê khai trong các bảng tiếp theo.
+Đội THT tự phát triển mã nguồn ứng dụng, giao diện FinCopilot AI, bộ quy tắc giám định FERS-v1, hệ thống prompt có cấu trúc và thư viện tính toán dòng tiền `decimal.js`. Các tài sản tham chiếu công khai và nền tảng thiết kế có sẵn được sử dụng gồm:
 
-| Tài sản tham chiếu | Phần sử dụng |
+| Tài sản có sẵn / Tham chiếu | Phần ứng dụng trong FinCopilot AI |
 | --- | --- |
-| Danh mục 24 hình thức lừa đảo của Cục An toàn thông tin | Ba nhóm và các mã nội bộ `VN-AIS-01` đến `VN-AIS-24` trong FERS-v1. |
-| Phân loại lừa đảo của Global Anti-Scam Alliance (GASA) | Nhãn đối chiếu bổ sung cho các thủ đoạn trong báo cáo và Radar. |
-| OASIS STIX 2.1 | Cấu trúc dữ liệu xuất hồ sơ tình báo đã che thông tin định danh. [Đặc tả](https://docs.oasis-open.org/cti/stix/v2.1/os/stix-v2.1-os.html) |
-| Thang NATO Admiralty | Tham chiếu cho thang độ tin cậy A1–D4 do FinCopilot rút gọn. [Phụ lục A của STIX 2.1](https://docs.oasis-open.org/cti/stix/v2.1/os/stix-v2.1-os.html) |
-| NIST RMF, ISO 31000 và SIMO (NHNN) | Tham chiếu quản trị rủi ro và thông tin gian lận. FERS-v1 triển khai cách chấm và trình bày riêng cho sản phẩm. |
-| shadcn/ui, các gói phần mềm và bộ biểu tượng | Thành phần nền của giao diện và hạ tầng. Các biểu tượng Lucide có phần kế thừa Feather. |
+| Danh mục 24 hình thức lừa đảo của Cục An toàn thông tin (VN-AIS) | Hệ thống mã nhóm `VN-AIS-01` đến `VN-AIS-24` gắn trên mỗi nhận định của FERS-v1. |
+| Phân loại lừa đảo Global Anti-Scam Alliance (GASA) | Nhãn phân loại quốc tế đối chiếu song song trong báo cáo và Bảng tin. |
+| Chuẩn OASIS STIX 2.1 | Cấu trúc dữ liệu xuất hồ sơ tình báo mối đe dọa đã che thông tin cá nhân ([Đặc tả](https://docs.oasis-open.org/cti/stix/v2.1/os/stix-v2.1-os.html)). |
+| Thang NATO Admiralty & khung NIST RMF / ISO 31000 / SIMO | Hệ thống đánh giá độ tin cậy nguồn chứng cứ `A1–D4` rút gọn và quy trình quản trị rủi ro. |
+| `shadcn/ui`, Lucide Icons, `@fontsource/*` | Bộ thành phần UI cơ sở, bộ biểu tượng (Lucide chuẩn ISC / kế thừa Feather MIT) và font giấy phép SIL OFL 1.1. |
+| `caru-ini/stack-diagram` | Công cụ vẽ sơ đồ kiến trúc 4 tầng kèm logo thương hiệu ([GitHub](https://github.com/caru-ini/stack-diagram), giấy phép **MIT**, font SIL OFL 1.1). |
 
-### Thư viện mã nguồn mở và giấy phép · Điều 28.3
+### 2. Công cụ, Mô hình AI & API tích hợp · Điều 28.4
 
-Bảng tổng hợp toàn bộ phụ thuộc trực tiếp khai báo trong năm manifest ở gốc, `apps/api`, `apps/web`, `packages/financial-math` và `packages/shared-types`. Phiên bản và giấy phép lấy từ metadata của các gói đã khóa trong `pnpm-lock.yaml`. Hai gói `@fincopilot/*` là mã nội bộ của monorepo.
+Sản phẩm sử dụng kiến trúc **Multi-LLM Gateway** (tích hợp thông qua Vercel AI SDK `@ai-sdk/*` kết hợp OpenRouter, Circuit Breaker và Strict Zod Schema) cùng các mô hình chuyên biệt theo từng tác vụ:
+
+| Nhóm năng lực AI / API | Mô hình / Dịch vụ & Định danh | Vai trò trong sản phẩm |
+| --- | --- | --- |
+| **Multimodal Vision & OCR tài liệu** | **`openai:gpt-6-luna`** *(chính)*; dự phòng `openai:gpt-4.1-mini`, `openrouter:openai/gpt-6-luna`, `google:gemini-3.8-flash`, `anthropic:claude-sonnet` | Đọc ảnh chụp hợp đồng/tin nhắn/chứng từ ngân hàng và các trang PDF scan (kết hợp pipeline cục bộ `unpdf` + `@napi-rs/canvas` + `sharp` + `zxing-wasm`). |
+| **Phân loại ý định chuyên biệt (JEV)** | **`openrouter:typesafe/jev-1.13`** *(tuyến `FORENSIC_INTENT_SIGNAL`)* | Sàng lọc ý định và tín hiệu ngữ nghĩa tiếng Việt chạy song song với trình trích xuất bằng chứng ở `/forensic`. |
+| **Suy luận sâu & Luồng nhanh / Streaming SSE** | **`openai:gpt-6-luna`**, **`openai:gpt-4.1-mini`**, **`google:gemini-3.5-flash-lite`**, **`google:gemini-3.8-flash`**, **`anthropic:claude-3-5-haiku`**, **`anthropic:claude-haiku-4-5`** (và luồng qua **OpenRouter**) | Diễn giải phán quyết SSE, phân tích tác động Bảng tin, tóm tắt tin ngày, trò chuyện hỏi đáp bám sát dossier và giải thích đánh đổi khoản vay. |
+| **Vector Embedding (Học liên tục)** | **`openai:text-embedding-3-small`** *(chính)*; dự phòng **`google:gemini-embedding-001`** | Tạo vector ngữ nghĩa cho kho thủ đoạn & phản hồi đã kiểm duyệt, hỗ trợ đối chiếu biến thể lừa đảo theo ngữ nghĩa kết hợp từ điển teencode. |
+| **API kiểm chứng kênh ngoài (OSINT / Web3 / Auth)** | **OpenPhish**, **URLhaus (`malware-filter`)**, **GoPlus Security API**, **mempool.space REST API**, **Blockscout API**, **Google OAuth 2.0**, **GitHub OAuth** | Đối chiếu URL độc hại tại máy chủ FinCopilot, kiểm tra cờ rủi ro/hoạt động on-chain địa chỉ ví crypto khi người dùng yêu cầu và đăng nhập OAuth. |
+| **Công cụ AI hỗ trợ phát triển** | **Google Antigravity (Gemini)**, **OpenAI Codex**, **`caru-ini/stack-diagram`** | Hỗ trợ thiết kế kiến trúc, sinh mã, kiểm thử đối kháng, xuất tài liệu và vẽ sơ đồ công nghệ. |
+
+> Cấu hình định tuyến chi tiết xem tại [config/ai-routing.yaml](config/ai-routing.yaml) và [ai-gateway.service.ts](apps/api/src/modules/ai-gateway/ai-gateway.service.ts). Khi các tuyến AI không khả dụng, hệ thống chuyển mượt sang đường dự phòng tất định (`FERS-v1` + `decimal.js`) và thông báo rõ trạng thái suy giảm.
+
+### 3. Thư viện mã nguồn mở & Giấy phép · Điều 28.3
+
+Tổng hợp toàn bộ phụ thuộc trực tiếp khai báo trong 5 manifest (`package.json`, `apps/api/package.json`, `apps/web/package.json`, `packages/financial-math/package.json`, `packages/shared-types/package.json`) theo phiên bản khóa trong `pnpm-lock.yaml`:
 
 | Gói | Phiên bản đã khóa | Giấy phép | Workspace |
 | --- | --- | --- | --- |
@@ -168,7 +185,7 @@ Bảng tổng hợp toàn bộ phụ thuộc trực tiếp khai báo trong năm 
 | `fastify` | 5.12.8 | MIT | api |
 | `ioredis` | 5.11.1 | MIT | api |
 | `js-tiktoken` | 1.0.21 | MIT | api |
-| `lucide-react` | 0.577.0 | ISC, MIT cho phần Feather | web |
+| `lucide-react` | 0.577.0 | ISC (MIT cho phần Feather) | web |
 | `next` | 15.5.29 | MIT | web |
 | `prisma` | 6.19.3 | Apache-2.0 | api |
 | `react` | 19.3.1 | MIT | web |
@@ -189,54 +206,12 @@ Bảng tổng hợp toàn bộ phụ thuộc trực tiếp khai báo trong năm 
 | `zod` | 4.6.7 | MIT | api, web, shared-types |
 | `zxing-wasm` | 3.1.7 | MIT | api |
 
-Các phụ thuộc bắc cầu có giấy phép riêng, gồm `esprima` (BSD-2-Clause) và `source-map` (BSD-3-Clause). `node:24-slim`, `postgres:16-alpine` và `redis:7-alpine` dùng theo giấy phép của image và phiên bản upstream tương ứng.
+*(Các phụ thuộc bắc cầu sử dụng giấy phép upstream tương ứng như `esprima` [BSD-2-Clause], `source-map` [BSD-3-Clause], cùng các base image Docker `node:24-slim`, `postgres:16-alpine`, `redis:7-alpine`. Gói tạo mã QR dùng ngoại tuyến cho tài liệu là `qrcode` [MIT]).*
 
-### Công cụ và mô hình AI · Điều 28.4
+### 4. Nguồn dữ liệu công khai · Điều 12.4
 
-| Công cụ | Vai trò |
-| --- | --- |
-| OpenAI | GPT-4.1 mini cho luồng nhanh, phân tích và diễn giải. Định danh `gpt-6-luna` được cấu hình cho trích xuất ảnh và suy luận sâu. |
-| Google Gemini | Các định danh `gemini-3.5-flash-lite` và `gemini-3.8-flash` được cấu hình dự phòng cho các tác vụ theo tuyến. |
-| Anthropic | Các định danh Claude 3.5 Haiku, Claude Haiku 4.5 và Claude Sonnet được cấu hình dự phòng cho diễn giải, luồng và ảnh. |
-| OpenRouter | Định tuyến thay thế tới các định danh OpenAI và phân loại ý định với `typesafe/jev-1.13`. |
-| OpenAI Codex | Hỗ trợ phát triển, soát xét thay đổi và kiểm chứng bản V2.3. |
-| Google Antigravity (Gemini) | Hỗ trợ kiến trúc, soát xét mã nguồn, kiểm thử và đóng gói bản nộp bài. |
-
-Định danh và thứ tự trên là cấu hình của dự án. AI Gateway chọn tuyến có khóa phù hợp; khi tuyến AI khả dụng không trả được kết quả, các luồng hỗ trợ dự phòng dùng quy tắc tất định hoặc hiển thị trạng thái suy giảm. Phép tính tiền tệ dùng mã `decimal.js`. [Cấu hình định tuyến](config/ai-routing.yaml)
-
-### Nguồn dữ liệu và căn cứ sử dụng · Điều 12.4
-
-| Nguồn trong `config/sources.yaml` | Phạm vi sử dụng và căn cứ |
-| --- | --- |
-| [CafeF](https://cafef.vn/thi-truong-chung-khoan.rss) | RSS công khai về thị trường, dùng để phát hiện, tóm tắt và liên kết tin. |
-| [VnEconomy](https://vneconomy.vn/tin-moi.rss) | RSS tin mới công khai, dùng cho Radar và phân tích tác động. |
-| [Vietstock](https://vietstock.vn/830/thi-truong-chung-khoan.rss) | RSS thị trường công khai, dùng cho Radar và Spotlight. |
-| [Ngân hàng Nhà nước](https://www.sbv.gov.vn/) | Cổng thông tin công khai để đối chiếu. Nguồn được cấu hình nhưng hiện tắt trong crawler. |
-| [Tín nhiệm mạng (NCSC)](https://tinnhiemmang.vn/canh-bao-lua-dao) | Cảnh báo công khai để đối chiếu thủ đoạn và xem xét bằng chứng trước khi duyệt. |
-| [Tin giả VN (Tài chính - Ngân hàng)](https://tingia.gov.vn/tai-chinh-ngan-hang) | Tin cảnh báo công khai để đối chiếu nội dung tài chính và ngân hàng. |
-| [VnExpress Pháp luật](https://vnexpress.net/rss/phap-luat.rss) | RSS công khai để phát hiện tin về hành vi gian lận và liên kết bài nguồn. |
-| [Dân Trí Pháp luật](https://dantri.com.vn/rss/phap-luat.rss) | RSS công khai để phát hiện tin về hành vi gian lận và liên kết bài nguồn. |
-
-Bản chụp lãi suất dùng các trang sản phẩm, biểu lãi suất bán lẻ và công bố công khai. Mỗi bản ghi giữ URL, ngày tham chiếu và trạng thái kiểm chứng. [Dữ liệu gốc](config/loan-rate-snapshot.json)
-
-| Ngân hàng có trong snapshot | Phạm vi nguồn công bố lưu trong snapshot |
-| --- | --- |
-| Vietcombank (VCB) | Vay nhà và tiết kiệm. |
-| BIDV (BIDV) | Vay mua nhà và tiết kiệm. |
-| VietinBank (CTG) | Biểu lãi suất tiết kiệm. |
-| Agribank (AGR) | Vay kinh doanh, nhà ở xã hội và tiết kiệm. |
-| MB (MBB) | Biểu lãi suất tiết kiệm. |
-| Techcombank (TCB) | Vay mua nhà và biểu lãi suất tiết kiệm. |
-| ACB (ACB) | Vay kinh doanh và tiết kiệm. |
-| VPBank (VPB) | Vay tín chấp và vay mua ô tô. |
-| VIB (VIB) | Vay tiêu dùng và vay mua ô tô. |
-| TPBank (TPB) | FAQ công khai về sản phẩm vay cá nhân. |
-
-Ngoài 10 ngân hàng, snapshot còn dẫn trang công khai của FE Credit, Home Credit, Túi Thần Tài, VCBF, VinaCapital và Dragon Capital. Dữ liệu là nguồn tham khảo có dẫn xuất xứ. Radar liên kết tới bài gốc và trích thông tin cần thiết cho việc đối chiếu, không lưu bản sao toàn văn trong bản nộp.
-
-| Nguồn đối chiếu kênh thanh toán và liên kết | Dữ liệu, phạm vi và điều kiện sử dụng |
-| --- | --- |
-| OpenPhish và danh sách URLhaus từ malware-filter | Tải danh sách về bộ nhớ để đối chiếu liên kết tại máy chủ FinCopilot. URL người dùng gửi không được chuyển cho hai nguồn. OpenPhish giới hạn mục đích sử dụng và yêu cầu đồng ý trước bằng văn bản cho sử dụng thương mại. URLhaus Community áp dụng nguyên tắc sử dụng hợp lý. [Điều khoản OpenPhish](https://openphish.com/terms.html) · [URLhaus](https://urlhaus.abuse.ch/api/) · [malware-filter](https://gitlab.com/malware-filter/urlhaus-filter) |
-| GoPlus, mempool.space và Blockscout | Khi người dùng yêu cầu giám định ví, dịch vụ truy vấn địa chỉ ví công khai theo mạng tương ứng để xem cờ rủi ro hoặc hoạt động on-chain. Khâu tra cứu gửi địa chỉ ví và thông tin mạng cần thiết qua API công khai của nhà cung cấp. [GoPlus](https://docs.gopluslabs.io/reference/api-overview) · [mempool.space](https://mempool.space/docs/api/rest) · [Blockscout](https://docs.blockscout.com/devs/blockscout-api) |
-
-Ảnh QR, hợp đồng và hồ sơ BGK là dữ liệu tổng hợp dùng thử. Nội dung người dùng chủ động nhập được xử lý để phục vụ phiên và thực hiện tính năng họ yêu cầu. Tệp tải lên được xử lý trong bộ nhớ rồi xóa trong cùng lượt xử lý, có dấu thời gian `sourceFilesPurgedAt`. Số điện thoại, email, CCCD, số tài khoản và số thẻ được che trong nội dung báo cáo công khai hoặc lưu trữ theo luồng giám định. Dữ liệu hồ sơ và báo cáo cá nhân dùng quyền truy cập theo phiên. [Nguồn đối chiếu bổ sung cho Giám định](config/sources.yaml)
+1. **8 nguồn tin tức & cảnh báo trong [config/sources.yaml](config/sources.yaml):** CafeF, VnEconomy, Vietstock, VnExpress Pháp luật, Dân Trí Pháp luật, Tín nhiệm mạng (NCSC), Tin giả Việt Nam (`tingia.gov.vn`), và cổng thông tin Ngân hàng Nhà nước (`sbv.gov.vn` — hiện tắt trong crawler định kỳ).
+2. **Catalog 38 sản phẩm (gồm 18 gói vay thuộc 5 mục đích) từ 16 tổ chức trong [config/loan-rate-snapshot.json](config/loan-rate-snapshot.json):**
+   - **Ngân hàng & công ty tài chính:** Vietcombank (vay mua nhà, vay mua ô tô, tiết kiệm), BIDV (bổ sung vốn lưu động, vay mua nhà, tiết kiệm), VietinBank (tiết kiệm), Agribank (kinh doanh, nhà ở xã hội, tiết kiệm), MB (vay kinh doanh thế chấp, tiết kiệm), Techcombank (mua nhà, tiết kiệm), ACB (kinh doanh, tiết kiệm), VPBank (tín chấp, mua ô tô), VIB (tiêu dùng, mua ô tô), TPBank (FAQ vay tiêu dùng cá nhân), FE Credit & Home Credit (vay tiêu dùng trả góp).
+   - **Tích lũy & Quỹ mở:** Túi Thần Tài (MoMo), VCBF, VinaCapital, Dragon Capital (DCVFM).
+3. **Nguồn đối chiếu kênh thanh toán:** OpenPhish ([điều khoản](https://openphish.com/terms.html)), URLhaus (`malware-filter` [repo](https://gitlab.com/malware-filter/urlhaus-filter)), GoPlus ([tài liệu](https://docs.gopluslabs.io/reference/api-overview)), mempool.space ([API](https://mempool.space/docs/api/rest)), Blockscout ([API](https://docs.blockscout.com/devs/blockscout-api)). Ảnh QR, hợp đồng mẫu và dữ liệu BGK là dữ liệu tổng hợp dùng cho mục đích kiểm chứng cuộc thi.
