@@ -1,6 +1,6 @@
 # FinCopilot AI
 
-**Trợ lý Tài chính Cá nhân & Chống lừa đảo cho người Việt** · Dự án dự thi **MoMo Tech Contest 2026** (Đội **THT** — Huy, Tân & Tài) · Nhánh tích hợp `dev`
+**Trợ lý Tài chính Cá nhân & Chống lừa đảo cho người Việt** · Dự án dự thi **MoMo Tech Contest 2026** (Đội **THT** — Huy, Tân & Tài) 
 
 FinCopilot AI giúp cá nhân và hộ gia đình tại Việt Nam kiểm chứng dấu hiệu lừa đảo trước khi bấm chuyển tiền, bóc tách chi phí thực ẩn sau hợp đồng vay và lập kế hoạch tài chính cá nhân có căn cứ toán học. Sản phẩm kết hợp hai chủ đề **Trợ lý AI (Trợ lý tài chính)** và **Chống lừa đảo**, kết nối chặt theo kiến trúc **Hybrid AI + Deterministic**.
 
