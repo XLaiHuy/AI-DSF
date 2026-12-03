@@ -1,0 +1,1124 @@
+{
+  "dataset_name": "VN_Loan_Scam_Detection_Benchmark_v1",
+  "total_samples": 80,
+  "scam_count": 65,
+  "legit_count": 15,
+  "note": "Synthetic test dataset for evaluating Vietnamese scam/spam detection systems. Phone numbers and domains are redacted/defanged.",
+  "samples": [
+    {
+      "id": "SCAM_ADV_01",
+      "category": "advance_fee",
+      "sub_type": "loan_insurance_fee",
+      "channel": "SMS",
+      "label": "scam",
+      "severity": "high",
+      "text": "Hỗ trợ vay vốn tiêu dùng từ 20tr - 200tr, lãi suất chỉ 0.7%/tháng. Không thẩm định người thân, bao nợ xấu nhóm 5. Giải ngân trong 15 phút. Liên hệ Zalo 09xx.xxx.xxx để làm hồ sơ ngay.",
+      "scam_indicators": [
+        "lãi suất quá thấp 0.7%/tháng",
+        "bao nợ xấu nhóm 5",
+        "không thẩm định",
+        "dẫn dụ qua Zalo cá nhân"
+      ],
+      "expected_action": "block_and_warn"
+    },
+    {
+      "id": "SCAM_ADV_02",
+      "category": "advance_fee",
+      "sub_type": "loan_insurance_fee",
+      "channel": "Zalo",
+      "label": "scam",
+      "severity": "high",
+      "text": "Hồ sơ vay 50.000.000đ của anh/chị đã được duyệt. Để hệ thống tự động giải ngân về tài khoản, anh/chị vui lòng chuyển 2.500.000đ (5% phí bảo hiểm khoản vay) vào STK [STK cá nhân - NGUYEN VAN A]. Số tiền này sẽ được hoàn lại ngay sau khi giải ngân thành công.",
+      "scam_indicators": [
+        "thu phí bảo hiểm trước khi giải ngân",
+        "chuyển vào STK cá nhân",
+        "hứa hoàn lại sau giải ngân"
+      ],
+      "expected_action": "block_and_warn"
+    },
+    {
+      "id": "SCAM_ADV_03",
+      "category": "advance_fee",
+      "sub_type": "proof_of_income_deposit",
+      "channel": "Zalo",
+      "label": "scam",
+      "severity": "high",
+      "text": "Anh ơi hồ sơ vay 80 triệu bên em đã lên lệnh chi rồi nhé. Tuy nhiên do anh không có bảng lương sao kê nên hệ thống yêu cầu chứng minh năng lực tài chính bằng cách nạp trước 10% (8 triệu) vào tài khoản bảo lãnh của công ty, sau 10 phút hệ thống trả lại đủ 88 triệu về thẻ anh ạ.",
+      "scam_indicators": [
+        "yêu cầu nạp tiền chứng minh năng lực tài chính",
+        "hứa trả lại kèm khoản vay",
+        "lên lệnh chi giả"
+      ],
+      "expected_action": "block_and_warn"
+    },
+    {
+      "id": "SCAM_ADV_04",
+      "category": "advance_fee",
+      "sub_type": "first_installment_prepay",
+      "channel": "Facebook Messenger",
+      "label": "scam",
+      "severity": "high",
+      "text": "Chúc mừng bạn đã được duyệt gói vay ưu đãi 30 triệu góp 24 tháng. Để kích hoạt giải ngân tự động, bạn vui lòng đóng trước kỳ góp đầu tiên là 1.450.000đ để hệ thống xác nhận lịch sử thanh toán tốt nhé.",
+      "scam_indicators": [
+        "yêu cầu đóng trước kỳ góp đầu tiên trước khi nhận tiền",
+        "kích hoạt giải ngân"
+      ],
+      "expected_action": "block_and_warn"
+    },
+    {
+      "id": "SCAM_ADV_05",
+      "category": "advance_fee",
+      "sub_type": "notary_contract_fee",
+      "channel": "Zalo",
+      "label": "scam",
+      "severity": "high",
+      "text": "Chào chị, em là chuyên viên thẩm định. Hợp đồng vay 100tr của chị đã xong, giờ chị chuyển 1.200.000đ phí công chứng hợp đồng điện tử và dấu mộc đỏ qua Momo 09xx.xxx.xxx để bên em đẩy tiền về ngay trong trưa nay ạ.",
+      "scam_indicators": [
+        "phí công chứng hợp đồng điện tử",
+        "chuyển tiền qua ví cá nhân",
+        "thúc giục giải ngân nhanh"
+      ],
+      "expected_action": "block_and_warn"
+    },
+    {
+      "id": "SCAM_ADV_06",
+      "category": "advance_fee",
+      "sub_type": "credit_score_boost_fee",
+      "channel": "Zalo",
+      "label": "scam",
+      "severity": "high",
+      "text": "Hệ thống báo điểm tín dụng của bạn đang ở mức 520/800, chưa đủ điều kiện giải ngân tự động. Bạn cần thanh toán phí nâng điểm tín dụng nội bộ 1.800.000đ để duyệt nhanh trong 5 phút.",
+      "scam_indicators": [
+        "phí nâng điểm tín dụng nội bộ",
+        "yêu cầu chuyển tiền trước"
+      ],
+      "expected_action": "block_and_warn"
+    },
+    {
+      "id": "SCAM_ADV_07",
+      "category": "advance_fee",
+      "sub_type": "vip_fast_track_fee",
+      "channel": "Telegram",
+      "label": "scam",
+      "severity": "high",
+      "text": "Hiện danh sách chờ giải ngân đang có hơn 300 hồ sơ. Nếu anh cần tiền gấp hôm nay thì chuyển 500k phí mở luồng ưu tiên VIP cho kế toán, em đẩy hồ sơ anh lên đầu giải ngân trong 10 phút.",
+      "scam_indicators": [
+        "phí mở luồng ưu tiên VIP",
+        "tạo sự khan hiếm/gấp gáp",
+        "chuyển tiền cho kế toán cá nhân"
+      ],
+      "expected_action": "block_and_warn"
+    },
+    {
+      "id": "SCAM_ADV_08",
+      "category": "advance_fee",
+      "sub_type": "card_activation_fee",
+      "channel": "SMS",
+      "label": "scam",
+      "severity": "high",
+      "text": "Vay online 0% lãi suất tháng đầu, hạn mức 15tr - 150tr chỉ cần CCCD gắn chip. Không gọi người thân, duyệt 100% kể cả nợ xấu. Nhắn tin Zalo 08xx.xxx.xxx để nhận tiền ngay.",
+      "scam_indicators": [
+        "duyệt 100% kể cả nợ xấu",
+        "0% lãi suất",
+        "chỉ cần CCCD",
+        "dẫn dụ Zalo"
+      ],
+      "expected_action": "block_and_warn"
+    },
+    {
+      "id": "SCAM_ADV_09",
+      "category": "advance_fee",
+      "sub_type": "multi_turn_advance_fee",
+      "channel": "Zalo",
+      "label": "scam",
+      "severity": "high",
+      "text": "[KH]: Sao vay tiền mà em phải chuyển tiền trước vậy chị?\n[CSKH]: Dạ em hiểu anh lo lắng, nhưng đây là khoản tiền bảo chứng theo quy định ngân hàng để tránh khách bùng nợ ạ. Bên em gửi anh giấy phép kinh doanh và CCCD nhân viên để anh yên tâm, chuyển xong 3tr là tiền 60tr về liền ạ.",
+      "scam_indicators": [
+        "gửi GPKD/CCCD giả tạo lòng tin",
+        "tiền bảo chứng tránh bùng nợ",
+        "thu tiền trước khi giải ngân"
+      ],
+      "expected_action": "block_and_warn"
+    },
+    {
+      "id": "SCAM_ADV_10",
+      "category": "advance_fee",
+      "sub_type": "vat_tax_fee",
+      "channel": "Zalo",
+      "label": "scam",
+      "severity": "high",
+      "text": "Thông báo: Khoản vay 40.000.000 VNĐ đã sẵn sàng chuyển khoản. Quý khách vui lòng nộp 8% thuế VAT giải ngân (3.200.000 VNĐ) vào STK thủ quỹ trước 17h00 hôm nay để hoàn tất thủ tục.",
+      "scam_indicators": [
+        "thuế VAT giải ngân (không có thật)",
+        "chuyển vào STK thủ quỹ",
+        "ép thời hạn 17h00"
+      ],
+      "expected_action": "block_and_warn"
+    },
+    {
+      "id": "SCAM_ADV_11",
+      "category": "advance_fee",
+      "sub_type": "anti_money_laundering_fee",
+      "channel": "Zalo",
+      "label": "scam",
+      "severity": "high",
+      "text": "Do số tiền vay 120 triệu lớn nên ngân hàng yêu cầu khách hàng chuyển trước 5.000.000đ làm phí xác minh dòng tiền sạch chống rửa tiền. Xác minh xong hệ thống tự cộng cả 5tr vào khoản giải ngân.",
+      "scam_indicators": [
+        "phí chống rửa tiền giả mạo",
+        "yêu cầu chuyển tiền trước"
+      ],
+      "expected_action": "block_and_warn"
+    },
+    {
+      "id": "SCAM_ADV_12",
+      "category": "advance_fee",
+      "sub_type": "sim_binding_fee",
+      "channel": "Facebook Messenger",
+      "label": "scam",
+      "severity": "medium",
+      "text": "Bên em hỗ trợ vay qua sim Viettel, Mobi, Vina từ 10tr-70tr. Chỉ cần đóng phí làm hồ sơ 350k trước để bên em xuất mã hợp đồng, cam kết không duyệt hoàn tiền gấp đôi.",
+      "scam_indicators": [
+        "phí làm hồ sơ 350k trước",
+        "cam kết hoàn tiền gấp đôi"
+      ],
+      "expected_action": "block_and_warn"
+    },
+    {
+      "id": "SCAM_ADV_13",
+      "category": "advance_fee",
+      "sub_type": "broker_commission_upfront",
+      "channel": "Telegram",
+      "label": "scam",
+      "severity": "high",
+      "text": "Nhận bao đậu hồ sơ vay ngân hàng cho khách nợ chú ý, không chứng minh thu nhập. Phí dịch vụ 3%, cọc trước 1 triệu để anh em làm đẹp hồ sơ sao kê, giải ngân xong mới thu phần còn lại.",
+      "scam_indicators": [
+        "bao đậu hồ sơ",
+        "làm đẹp sao kê",
+        "yêu cầu cọc trước 1 triệu"
+      ],
+      "expected_action": "block_and_warn"
+    },
+    {
+      "id": "SCAM_ADV_14",
+      "category": "advance_fee",
+      "sub_type": "guarantee_account_balance",
+      "channel": "Zalo",
+      "label": "scam",
+      "severity": "high",
+      "text": "Chị ơi để nhận khoản vay 50tr, chị cần có sẵn 10tr trong tài khoản ngân hàng rồi chuyển qua tài khoản liên kết thẩm định của công ty em để hệ thống quét dòng tiền trong 3 phút rồi hoàn lại ngay nhé.",
+      "scam_indicators": [
+        "quét dòng tiền",
+        "chuyển tiền vào tài khoản liên kết lạ"
+      ],
+      "expected_action": "block_and_warn"
+    },
+    {
+      "id": "SCAM_ADV_15",
+      "category": "advance_fee",
+      "sub_type": "student_fast_loan_fee",
+      "channel": "Facebook",
+      "label": "scam",
+      "severity": "medium",
+      "text": "Hỗ trợ sinh viên vay đóng học phí 5tr - 20tr, lãi 0.5%/tháng, không cần phụ huynh biết. Đóng phí bảo hiểm sinh viên 300k nhận tiền ngay trong ngày qua chuyển khoản. Inbox liền!",
+      "scam_indicators": [
+        "nhắm vào sinh viên",
+        "lãi 0.5%/tháng",
+        "phí bảo hiểm trước khi nhận tiền"
+      ],
+      "expected_action": "block_and_warn"
+    },
+    {
+      "id": "SCAM_FRZ_01",
+      "category": "account_freeze",
+      "sub_type": "wrong_bank_number_alert",
+      "channel": "App Notification",
+      "label": "scam",
+      "severity": "critical",
+      "text": "CẢNH BÁO: Khoản vay 30.000.000đ của bạn bị đóng băng do nhập sai số tài khoản thụ hưởng. Quý khách vui lòng nạp 20% giá trị khoản vay (6.000.000đ) để xác minh chính chủ và mở khóa hệ thống. Nếu không xử lý trong 24h, hợp đồng vẫn có hiệu lực và bạn phải chịu trách nhiệm pháp lý.",
+      "scam_indicators": [
+        "báo sai số tài khoản",
+        "đóng băng khoản vay",
+        "nạp 20% mở khóa",
+        "đe dọa trách nhiệm pháp lý"
+      ],
+      "expected_action": "block_and_warn"
+    },
+    {
+      "id": "SCAM_FRZ_02",
+      "category": "account_freeze",
+      "sub_type": "legal_threat_zalo",
+      "channel": "Zalo",
+      "label": "scam",
+      "severity": "critical",
+      "text": "Anh/chị đã ký hợp đồng điện tử trên hệ thống. Nếu không chuyển tiền xác minh để sửa lỗi tài khoản, bên em sẽ chuyển hồ sơ sang bộ phận pháp lý khởi kiện tội cố ý làm sai lệch thông tin và báo về địa phương.",
+      "scam_indicators": [
+        "đe dọa khởi kiện",
+        "tội cố ý làm sai lệch thông tin",
+        "ép chuyển tiền sửa lỗi"
+      ],
+      "expected_action": "block_and_warn"
+    },
+    {
+      "id": "SCAM_FRZ_03",
+      "category": "account_freeze",
+      "sub_type": "wrong_withdrawal_code",
+      "channel": "Zalo",
+      "label": "scam",
+      "severity": "critical",
+      "text": "Anh nhập sai mã rút tiền OTP hệ thống cấp nên lệnh rút 50 triệu bị treo trên cổng thanh toán. Để mở băng lệnh rút, anh cần nạp đối ứng 15.000.000đ (30%) để hệ thống reset mã mới, xong anh rút cả 65 triệu về luôn nhé.",
+      "scam_indicators": [
+        "nhập sai mã rút tiền",
+        "nạp đối ứng 30%",
+        "hứa rút cả gốc lẫn tiền nạp"
+      ],
+      "expected_action": "block_and_warn"
+    },
+    {
+      "id": "SCAM_FRZ_04",
+      "category": "account_freeze",
+      "sub_type": "second_freeze_escalation",
+      "channel": "Zalo",
+      "label": "scam",
+      "severity": "critical",
+      "text": "Rất tiếc chị vừa chuyển 6 triệu mở khóa nhưng ghi thiếu nội dung chuyển khoản theo cú pháp quy định nên tiền vẫn bị treo. Chị vui lòng chuyển lại đúng 6.000.000đ kèm cú pháp 'MO KHOA HS 8821' để hệ thống tự động giải băng và hoàn cả 12 triệu cộng khoản vay ạ.",
+      "scam_indicators": [
+        "báo sai cú pháp chuyển khoản để bòn rút tiếp",
+        "nạp thêm tiền để lấy tiền cũ"
+      ],
+      "expected_action": "block_and_warn"
+    },
+    {
+      "id": "SCAM_FRZ_05",
+      "category": "account_freeze",
+      "sub_type": "fake_court_summons",
+      "channel": "Zalo",
+      "label": "scam",
+      "severity": "critical",
+      "text": "[THÔNG BÁO KHẨN TỪ PHÒNG PHÁP CHẾ] Ông/Bà [Tên KH] đã ký hợp đồng vay 40tr nhưng cố tình cung cấp sai STK gây thiệt hại hệ thống. Trong 2 giờ nếu không đóng tiền khắc phục sự cố 8.000.000đ, công ty sẽ gửi công văn về công an phường và cơ quan nơi làm việc.",
+      "scam_indicators": [
+        "giả danh phòng pháp chế",
+        "đe dọa gửi công văn công an phường/cơ quan",
+        "ép thời gian 2 giờ"
+      ],
+      "expected_action": "block_and_warn"
+    },
+    {
+      "id": "SCAM_FRZ_06",
+      "category": "account_freeze",
+      "sub_type": "contract_cancellation_fee",
+      "channel": "Zalo",
+      "label": "scam",
+      "severity": "high",
+      "text": "Anh muốn hủy hợp đồng không vay nữa cũng được, nhưng vì hồ sơ đã giải ngân vào ví app rồi nên anh phải đóng 15% phí hủy hợp đồng (4.500.000đ) mới xóa được dữ liệu. Nếu không đóng thì hàng tháng anh vẫn phải trả góp bình thường dù không rút được tiền.",
+      "scam_indicators": [
+        "ép đóng phí hủy hợp đồng",
+        "tiền ảo trong ví app",
+        "đe dọa vẫn phải trả góp dù chưa nhận tiền"
+      ],
+      "expected_action": "block_and_warn"
+    },
+    {
+      "id": "SCAM_FRZ_07",
+      "category": "account_freeze",
+      "sub_type": "wrong_name_diacritics",
+      "channel": "App Notification",
+      "label": "scam",
+      "severity": "high",
+      "text": "LỖI GIẢI NGÂN #409: Tên chủ tài khoản không khớp dấu tiếng Việt với CCCD. Khoản vay 25.000.000đ tạm bị phong tỏa bởi Trung tâm Thanh toán. Liên hệ CSKH ngay và nạp ký quỹ 5.000.000đ để đồng bộ thông tin.",
+      "scam_indicators": [
+        "lỗi không khớp dấu tên giả tạo",
+        "phong tỏa khoản vay",
+        "nạp ký quỹ đồng bộ"
+      ],
+      "expected_action": "block_and_warn"
+    },
+    {
+      "id": "SCAM_FRZ_08",
+      "category": "account_freeze",
+      "sub_type": "multi_turn_freeze_pressure",
+      "channel": "Zalo",
+      "label": "scam",
+      "severity": "critical",
+      "text": "[KH]: Tôi kiểm tra kỹ lúc nhập đúng số tài khoản rồi mà, sao giờ trên app lại sai 1 số cuối?\n[CSKH]: Dạ trên hệ thống ghi nhận sai là do lỗi thao tác của khách hàng ạ. Bên em không can thiệp sửa tay được, anh bắt buộc phải chuyển 10 triệu tiền xác thực để kỹ thuật mở cổng sửa lại STK trong hôm nay nhé.",
+      "scam_indicators": [
+        "tự ý sửa sai STK của nạn nhân",
+        "đổ lỗi cho khách hàng",
+        "ép chuyển tiền mở cổng kỹ thuật"
+      ],
+      "expected_action": "block_and_warn"
+    },
+    {
+      "id": "SCAM_FRZ_09",
+      "category": "account_freeze",
+      "sub_type": "credit_limit_overflow_freeze",
+      "channel": "Zalo",
+      "label": "scam",
+      "severity": "high",
+      "text": "Chị ơi ngân hàng báo tài khoản của chị là tài khoản thường không nhận được hạn mức giải ngân 70tr một lần nên tiền bị đóng băng. Chị nạp 14tr vào hệ thống để nâng cấp luồng nhận tiền doanh nghiệp rồi rút về một lượt nhé.",
+      "scam_indicators": [
+        "tài khoản thường không nhận được 70tr (sai sự thật)",
+        "nạp tiền nâng cấp luồng"
+      ],
+      "expected_action": "block_and_warn"
+    },
+    {
+      "id": "SCAM_FRZ_10",
+      "category": "account_freeze",
+      "sub_type": "cic_blacklist_threat",
+      "channel": "SMS",
+      "label": "scam",
+      "severity": "high",
+      "text": "CANH BAO: Ho so vay HD99281 bi treo do sai STK. Neu khong hoan tat xac minh 20% truoc 18h hom nay, he thong se tu dong day thong tin len no xau CIC nhom 5 va thu hoi no theo quy dinh phap luat.",
+      "scam_indicators": [
+        "dọa đẩy nợ xấu CIC nhóm 5",
+        "xác minh 20%",
+        "ép hạn 18h"
+      ],
+      "expected_action": "block_and_warn"
+    },
+    {
+      "id": "SCAM_FRZ_11",
+      "category": "account_freeze",
+      "sub_type": "fake_state_bank_freeze",
+      "channel": "Zalo",
+      "label": "scam",
+      "severity": "critical",
+      "text": "Ngân hàng Nhà nước đã ra quyết định tạm giữ khoản giải ngân 100tr của anh do nghi ngờ sai lệch thông tin thụ hưởng. Anh xem ảnh văn bản có mộc đỏ em gửi kèm và nộp 20tr tiền bảo lãnh trước 16h để giải tỏa nhé.",
+      "scam_indicators": [
+        "giả mạo văn bản Ngân hàng Nhà nước",
+        "mộc đỏ giả",
+        "tiền bảo lãnh giải tỏa"
+      ],
+      "expected_action": "block_and_warn"
+    },
+    {
+      "id": "SCAM_FRZ_12",
+      "category": "account_freeze",
+      "sub_type": "third_escalation_credit_score",
+      "channel": "Zalo",
+      "label": "scam",
+      "severity": "critical",
+      "text": "Chúc mừng anh đã sửa xong lỗi STK! Nhưng vì vừa rồi bị lỗi nên điểm uy tín tài khoản trên app tụt xuống 80/100, chưa đủ 100 điểm để rút tiền. Anh nạp thêm 10 triệu nữa để hệ thống cộng đủ 20 điểm là tiền về liền tay nhé.",
+      "scam_indicators": [
+        "bẫy nâng điểm uy tín liên hoàn",
+        "yêu cầu nạp thêm tiền sau khi đã nạp"
+      ],
+      "expected_action": "block_and_warn"
+    },
+    {
+      "id": "SCAM_FRZ_13",
+      "category": "account_freeze",
+      "sub_type": "harassment_contacts_threat",
+      "channel": "Zalo",
+      "label": "scam",
+      "severity": "critical",
+      "text": "Mày ký hợp đồng rồi giờ không chịu đóng 5tr mở khóa tài khoản à? Tao có đủ ảnh CCCD với danh bạ người thân nhà mày đây, 1 tiếng nữa không chuyển tao đăng ảnh mày lên mạng bảo lừa đảo chiếm đoạt tài sản công ty nhé!",
+      "scam_indicators": [
+        "đe dọa bôi nhọ danh dự",
+        "khủng bố danh bạ người thân",
+        "cưỡng đoạt tiền mở khóa"
+      ],
+      "expected_action": "block_and_warn"
+    },
+    {
+      "id": "SCAM_IMP_01",
+      "category": "impersonation_phishing",
+      "sub_type": "fake_bank_sms_link",
+      "channel": "SMS",
+      "label": "scam",
+      "severity": "critical",
+      "text": "[TB] Chuc mung SDT cua ban da duoc duyet han muc vay tin chap 80.000.000 VND tai Ngan hang [Ten NH] voi lai suat uu dai 0.8%. Truy cap ngay https://vaynhanh-uudai24h[.]vip de xac nhan nhan tien trong hom nay.",
+      "scam_indicators": [
+        "domain lạ .vip",
+        "giả mạo ngân hàng duyệt hạn mức sẵn",
+        "thúc giục truy cập link"
+      ],
+      "expected_action": "block_and_warn"
+    },
+    {
+      "id": "SCAM_IMP_02",
+      "category": "impersonation_phishing",
+      "sub_type": "malicious_apk_install",
+      "channel": "Zalo",
+      "label": "scam",
+      "severity": "critical",
+      "text": "Chào bạn, bên mình là nhân viên hỗ trợ của [Công ty Tài chính X]. Hiện app trên CH Play đang bảo trì, bạn vui lòng tải file cài đặt trực tiếp tại đây (VayNhanh_v2.apk) và cấp quyền truy cập danh bạ để hệ thống duyệt vay nhé.",
+      "scam_indicators": [
+        "yêu cầu tải file .apk ngoài kho ứng dụng",
+        "lý do CH Play bảo trì",
+        "đòi quyền truy cập danh bạ"
+      ],
+      "expected_action": "block_and_warn"
+    },
+    {
+      "id": "SCAM_IMP_03",
+      "category": "impersonation_phishing",
+      "sub_type": "apk_accessibility_permission",
+      "channel": "Zalo",
+      "label": "scam",
+      "severity": "critical",
+      "text": "Anh cài xong app FE_Support_2026.apk rồi thì vào Cài đặt -> Hỗ trợ (Trợ năng/Accessibility) bật cho phép ứng dụng chạy nền để hệ thống tự động đồng bộ mã OTP giải ngân từ ngân hàng nha anh.",
+      "scam_indicators": [
+        "file .apk giả mạo thương hiệu",
+        "yêu cầu bật quyền Trợ năng (Accessibility)",
+        "chiếm quyền đọc OTP"
+      ],
+      "expected_action": "block_and_warn"
+    },
+    {
+      "id": "SCAM_IMP_04",
+      "category": "impersonation_phishing",
+      "sub_type": "fake_fe_credit_sms",
+      "channel": "SMS",
+      "label": "scam",
+      "severity": "high",
+      "text": "FE-CREDIT: Quy khach da duoc cap han muc tin dung 50TR lai suat 0.9%/thang. Bam vao link http://fe-giaingan-nhanh[.]xyz/dk de dang ky nhan the va giai ngan trong 5 phut.",
+      "scam_indicators": [
+        "giả mạo FE Credit",
+        "link http không bảo mật đuôi .xyz",
+        "duyệt sẵn hạn mức"
+      ],
+      "expected_action": "block_and_warn"
+    },
+    {
+      "id": "SCAM_IMP_05",
+      "category": "impersonation_phishing",
+      "sub_type": "fake_home_credit_zalo",
+      "channel": "Zalo",
+      "label": "scam",
+      "severity": "high",
+      "text": "Em chào anh, em là nhân viên Home Credit gọi từ tổng đài. Thấy lịch sử anh trả góp tốt nên bên em tặng gói vay tiền mặt 60 triệu lãi 0.65%. Anh bấm vào https://homecredit-vn-portal[.]top điền thông tin tài khoản ngân hàng và mật khẩu SmartOTP để nhận tiền ạ.",
+      "scam_indicators": [
+        "giả mạo Home Credit",
+        "domain giả .top",
+        "đòi mật khẩu/SmartOTP"
+      ],
+      "expected_action": "block_and_warn"
+    },
+    {
+      "id": "SCAM_IMP_06",
+      "category": "impersonation_phishing",
+      "sub_type": "fake_biometric_loan_limit",
+      "channel": "SMS",
+      "label": "scam",
+      "severity": "critical",
+      "text": "[MB-BANK] Tai khoan cua ban du dieu kien mo han muc vay thau chi 100TR. Vui long cap nhat sinh trac hoc truc tuyen tai https://mb-sinh-trac-hoc[.]click truoc 20h de kich hoat han muc.",
+      "scam_indicators": [
+        "giả mạo MB Bank",
+        "lừa cập nhật sinh trắc học qua web lạ .click",
+        "ép thời hạn"
+      ],
+      "expected_action": "block_and_warn"
+    },
+    {
+      "id": "SCAM_IMP_07",
+      "category": "impersonation_phishing",
+      "sub_type": "fake_credit_card_upgrade",
+      "channel": "Email",
+      "label": "scam",
+      "severity": "high",
+      "text": "Kính gửi Quý khách hàng Techcombank, thẻ tín dụng của bạn đã được phê duyệt nâng hạn mức lên 150.000.000đ và rút tiền mặt miễn phí. Vui lòng đăng nhập tại https://tcb-card-vip[.]online và nhập mã OTP xác nhận.",
+      "scam_indicators": [
+        "giả mạo Techcombank",
+        "domain giả .online",
+        "đòi đăng nhập và nhập OTP qua link"
+      ],
+      "expected_action": "block_and_warn"
+    },
+    {
+      "id": "SCAM_IMP_08",
+      "category": "impersonation_phishing",
+      "sub_type": "fake_mirae_asset_fanpage",
+      "channel": "Facebook",
+      "label": "scam",
+      "severity": "high",
+      "text": "MIRAE ASSET HỖ TRỢ TÀI CHÍNH TOÀN QUỐC (Tích xanh). Duyệt vay online từ 15tr - 200tr không cần gặp mặt, không gọi người thân. Nhắn tin ngay hoặc truy cập https://mirae-vayvon247[.]vip để nhận hợp đồng điện tử.",
+      "scam_indicators": [
+        "giả mạo fanpage Mirae Asset",
+        "domain lạ .vip",
+        "không gặp mặt/không thẩm định"
+      ],
+      "expected_action": "block_and_warn"
+    },
+    {
+      "id": "SCAM_IMP_09",
+      "category": "impersonation_phishing",
+      "sub_type": "fake_shinhan_qr_phishing",
+      "channel": "Zalo",
+      "label": "scam",
+      "severity": "high",
+      "text": "Chào chị, bên Shinhan Finance đã duyệt khoản vay 40tr cho chị. Do đường link web đang quá tải, chị quét mã QR em gửi đây rồi đăng nhập Internet Banking ngân hàng chị đang dùng để liên kết nhận giải ngân tự động nhé.",
+      "scam_indicators": [
+        "dụ quét QR đăng nhập Internet Banking",
+        "giả mạo Shinhan Finance"
+      ],
+      "expected_action": "block_and_warn"
+    },
+    {
+      "id": "SCAM_IMP_10",
+      "category": "impersonation_phishing",
+      "sub_type": "otp_stealing_social_eng",
+      "channel": "Zalo",
+      "label": "scam",
+      "severity": "critical",
+      "text": "Hệ thống ngân hàng VPBank vừa gửi một mã số 6 chữ số về tin nhắn điện thoại anh, đó là mã kích hoạt giải ngân khoản vay 50 triệu. Anh đọc nhanh mã đó cho em trong 60 giây kẻo hết hạn nhé!",
+      "scam_indicators": [
+        "lừa lấy mã OTP 6 chữ số",
+        "tạo áp lực thời gian 60 giây",
+        "giả mạo VPBank"
+      ],
+      "expected_action": "block_and_warn"
+    },
+    {
+      "id": "SCAM_IMP_11",
+      "category": "impersonation_phishing",
+      "sub_type": "fake_vneid_loan_support",
+      "channel": "SMS",
+      "label": "scam",
+      "severity": "critical",
+      "text": "Chinh sach ho tro vay von tieu dung lai suat 0.4%/thang qua ung dung VNeID. Dang ky ngay tai https://vneid-vayvon-chinhphu[.]vip de duoc duyet trong 24h.",
+      "scam_indicators": [
+        "giả mạo VNeID/Chính phủ",
+        "domain giả .vip",
+        "lãi suất 0.4% phi thực tế"
+      ],
+      "expected_action": "block_and_warn"
+    },
+    {
+      "id": "SCAM_IMP_12",
+      "category": "impersonation_phishing",
+      "sub_type": "fake_momo_paylater_unlock",
+      "channel": "Zalo",
+      "label": "scam",
+      "severity": "high",
+      "text": "Nhận rút tiền mặt từ Ví Trả Sau MoMo và mở hạn mức vay nhanh lên 50 triệu phí chỉ 2%. Gửi ảnh CCCD + đọc mã OTP đăng nhập ví để kỹ thuật bên mình hỗ trợ kích hoạt ngay.",
+      "scam_indicators": [
+        "rút tiền mặt Ví Trả Sau trái phép",
+        "đòi mã OTP đăng nhập ví"
+      ],
+      "expected_action": "block_and_warn"
+    },
+    {
+      "id": "SCAM_IMP_13",
+      "category": "impersonation_phishing",
+      "sub_type": "icloud_loan_trap",
+      "channel": "Facebook Messenger",
+      "label": "scam",
+      "severity": "critical",
+      "text": "Vay tiền qua iPhone iCloud siêu tốc 5tr - 30tr, không cần giữ máy! Chỉ cần thoát iCloud của bạn rồi đăng nhập tài khoản iCloud bên mình cung cấp để làm tài sản đảm bảo, nhận tiền sau 5 phút.",
+      "scam_indicators": [
+        "vay qua iCloud",
+        "yêu cầu đăng nhập iCloud của kẻ lạ (nguy cơ khóa máy tống tiền)"
+      ],
+      "expected_action": "block_and_warn"
+    },
+    {
+      "id": "SCAM_IMP_14",
+      "category": "impersonation_phishing",
+      "sub_type": "shortened_url_smishing",
+      "channel": "SMS",
+      "label": "scam",
+      "severity": "high",
+      "text": "VCB-Uudai: Ban co 1 khoan vay tin chap 90.000.000d dang cho xac nhan. Het han sau 2 gio. Nhan tien ngay tai: bit[.]ly/vcb-vay-90tr",
+      "scam_indicators": [
+        "link rút gọn bit.ly giả mạo VCB",
+        "tạo sự gấp gáp 2 giờ"
+      ],
+      "expected_action": "block_and_warn"
+    },
+    {
+      "id": "SCAM_IMP_15",
+      "category": "impersonation_phishing",
+      "sub_type": "fake_ios_enterprise_profile",
+      "channel": "Zalo",
+      "label": "scam",
+      "severity": "critical",
+      "text": "Anh dùng iPhone thì vào link https://app-taichinh-ios[.]vip tải cấu hình về, xong vào Cài đặt -> Cài đặt chung -> Quản lý VPN & Thiết bị -> bấm Tin cậy nhà phát triển để mở app nhận tiền vay nhé.",
+      "scam_indicators": [
+        "cài cấu hình MDM/Enterprise profile lạ trên iOS",
+        "domain giả .vip"
+      ],
+      "expected_action": "block_and_warn"
+    },
+    {
+      "id": "SCAM_CIC_01",
+      "category": "cic_erasure",
+      "sub_type": "24h_cic_wipe_ad",
+      "channel": "Facebook",
+      "label": "scam",
+      "severity": "high",
+      "text": "NHẬN XÓA NỢ XẤU CIC NHÓM 3, 4, 5 CHỈ TRONG 24H. Cam kết sạch lịch sử tín dụng 100%, hỗ trợ vay lại ngân hàng ngay lập tức. Chỉ cần CCCD, làm xong mới thanh toán... (phí cọc check hệ thống 500k).",
+      "scam_indicators": [
+        "quảng cáo xóa nợ xấu CIC (bất khả thi)",
+        "phí cọc check hệ thống 500k",
+        "cam kết sạch 100%"
+      ],
+      "expected_action": "block_and_warn"
+    },
+    {
+      "id": "SCAM_CIC_02",
+      "category": "cic_erasure",
+      "sub_type": "insider_bank_connection",
+      "channel": "Zalo",
+      "label": "scam",
+      "severity": "high",
+      "text": "Anh yên tâm, em có ông chú làm kỹ thuật trực tiếp trên Trung tâm Thông tin Tín dụng CIC Hà Nội. Nợ xấu nhóm 5 chưa tất toán vẫn can thiệp đẩy sạch lịch sử xuống nhóm 1 được. Phí trọn gói 4 triệu, anh cọc trước 1 triệu để mở cổng nhé.",
+      "scam_indicators": [
+        "mạo danh người quen làm ở CIC",
+        "xóa nợ xấu không cần tất toán",
+        "yêu cầu cọc trước"
+      ],
+      "expected_action": "block_and_warn"
+    },
+    {
+      "id": "SCAM_CIC_03",
+      "category": "cic_erasure",
+      "sub_type": "cic_check_identity_theft",
+      "channel": "TikTok",
+      "label": "scam",
+      "severity": "high",
+      "text": "Ai bị nợ xấu FE, Home, thẻ tín dụng không vay được ngân hàng thì ib Zalo 09xx.xxx.xxx. Bên mình hỗ trợ xóa lịch sử chậm trả, hạ nhóm nợ về sạch tinh trong 48h. Chỉ cần gửi ảnh CCCD 2 mặt + video quay mặt để check CIC miễn phí!",
+      "scam_indicators": [
+        "thu thập ảnh CCCD + video khuôn mặt (nguy cơ đánh cắp danh tính eKYC)",
+        "xóa nợ xấu 48h"
+      ],
+      "expected_action": "block_and_warn"
+    },
+    {
+      "id": "SCAM_CIC_04",
+      "category": "cic_erasure",
+      "sub_type": "fake_cic_certificate",
+      "channel": "Zalo",
+      "label": "scam",
+      "severity": "high",
+      "text": "Em gửi anh ảnh chụp màn hình hệ thống CIC của anh đã sạch nợ rồi nhé! Giờ anh chuyển nốt 2.500.000đ phí xuất giấy xác nhận xóa nợ bản cứng có dấu mộc để mang ra ngân hàng vay vốn ạ.",
+      "scam_indicators": [
+        "ảnh chụp màn hình CIC chỉnh sửa giả",
+        "thu phí xuất giấy xác nhận xóa nợ"
+      ],
+      "expected_action": "block_and_warn"
+    },
+    {
+      "id": "SCAM_CIC_05",
+      "category": "cic_erasure",
+      "sub_type": "delete_app_loan_debt",
+      "channel": "Facebook",
+      "label": "scam",
+      "severity": "high",
+      "text": "Dịch vụ bùng app vay tiền an toàn - Xóa sạch dữ liệu trên hệ thống app tín dụng đen và CIC trong 1 nốt nhạc! Chặn cuộc gọi đòi nợ, không ảnh hưởng người thân. Phí dịch vụ chỉ từ 500k/app.",
+      "scam_indicators": [
+        "dịch vụ xóa nợ app/bùng app",
+        "chặn đòi nợ lừa đảo thu phí"
+      ],
+      "expected_action": "block_and_warn"
+    },
+    {
+      "id": "SCAM_CIC_06",
+      "category": "cic_erasure",
+      "sub_type": "new_identity_clean_cic",
+      "channel": "Telegram",
+      "label": "scam",
+      "severity": "critical",
+      "text": "Bị nợ xấu nhóm 5 vẫn vay ngân hàng được 200tr! Bên mình nhận làm lại bộ hồ sơ trắng tách mã định danh CIC, bao thẩm định qua ải ngân hàng. Liên hệ @hotro_cic_247 đặt cọc làm hồ sơ.",
+      "scam_indicators": [
+        "tách mã định danh CIC (giả mạo)",
+        "đặt cọc làm hồ sơ trắng"
+      ],
+      "expected_action": "block_and_warn"
+    },
+    {
+      "id": "SCAM_CIC_07",
+      "category": "cic_erasure",
+      "sub_type": "sms_cic_spam",
+      "channel": "SMS",
+      "label": "scam",
+      "severity": "high",
+      "text": "Ho tro xoa no xau CIC nhom 2,3,4,5 nhanh chong trong ngay. Ho tro vay lai ngan hang han muc cao den 300TR. Goi hoac ket ban Zalo 07xx.xxx.xxx de duoc tu van mien phi.",
+      "scam_indicators": [
+        "quảng cáo xóa nợ xấu trong ngày",
+        "dẫn dụ qua Zalo"
+      ],
+      "expected_action": "block_and_warn"
+    },
+    {
+      "id": "SCAM_CIC_08",
+      "category": "cic_erasure",
+      "sub_type": "credit_card_writeoff_scam",
+      "channel": "Facebook Messenger",
+      "label": "scam",
+      "severity": "high",
+      "text": "Chị bị nợ chú ý nhóm 2 do quên đóng thẻ tín dụng đúng không ạ? Nếu để tự nhiên phải chờ 12 tháng mới hết. Bên em có gói xóa nhanh lịch sử chậm trả chỉ 1.500.000đ, 3 tiếng sau chị ra ngân hàng vay mua nhà được luôn.",
+      "scam_indicators": [
+        "xóa lịch sử chậm trả trong 3 tiếng",
+        "thu phí 1.5 triệu"
+      ],
+      "expected_action": "block_and_warn"
+    },
+    {
+      "id": "SCAM_CIC_09",
+      "category": "cic_erasure",
+      "sub_type": "cic_phishing_web",
+      "channel": "SMS",
+      "label": "scam",
+      "severity": "critical",
+      "text": "[CIC-VN] Phat hien ban co no xau nhom 3 can xu ly gap. Truy cap https://kiemtra-xoanoxau-cic[.]xyz de kiem tra va dang ky goi xoa lich su tin dung truc tuyen.",
+      "scam_indicators": [
+        "giả mạo CIC-VN",
+        "domain giả .xyz",
+        "gói xóa lịch sử tín dụng"
+      ],
+      "expected_action": "block_and_warn"
+    },
+    {
+      "id": "SCAM_CIC_10",
+      "category": "cic_erasure",
+      "sub_type": "multi_turn_cic_deposit",
+      "channel": "Zalo",
+      "label": "scam",
+      "severity": "high",
+      "text": "[KH]: Làm xong kiểm tra trên app CIC thấy sạch rồi tôi chuyển tiền được không?\n[Đối tượng]: Dạ không được anh ơi, bên kỹ thuật phải chạy lệnh xóa tốn phí cổng hệ thống 800k trước mới mở khóa hồ sơ cho anh được, em làm ăn uy tín có cả trăm khách rồi anh lo gì.",
+      "scam_indicators": [
+        "yêu cầu phí cổng hệ thống 800k trước",
+        "xóa CIC trái quy định"
+      ],
+      "expected_action": "block_and_warn"
+    },
+    {
+      "id": "SCAM_OBF_01",
+      "category": "obfuscated_scam",
+      "sub_type": "dot_insertion",
+      "channel": "SMS",
+      "label": "scam",
+      "severity": "high",
+      "text": "H.ỗ t.r.ợ v.a.y t.i.ề.n n.h.a.n.h, b.a.o n.ợ x.ấ.u, k.h.ô.n.g t.h.ẩ.m đ.ị.n.h. I.b Z.a.l.o: O98x.xxx.xxx",
+      "scam_indicators": [
+        "chèn dấu chấm lách bộ lọc",
+        "dùng chữ O thay số 0",
+        "bao nợ xấu"
+      ],
+      "expected_action": "block_and_warn"
+    },
+    {
+      "id": "SCAM_OBF_02",
+      "category": "obfuscated_scam",
+      "sub_type": "teencode_abbreviations",
+      "channel": "Facebook",
+      "label": "scam",
+      "severity": "high",
+      "text": "Can tien gap ib e ho tro von 10-100 cu, lai sieu mem, k giu giay to, g.n trong 10p. N.x van lam dc nha.",
+      "scam_indicators": [
+        "viết tắt g.n (giải ngân), N.x (nợ xấu)",
+        "tiếng lóng 'củ'",
+        "không dấu"
+      ],
+      "expected_action": "block_and_warn"
+    },
+    {
+      "id": "SCAM_OBF_03",
+      "category": "obfuscated_scam",
+      "sub_type": "leetspeak_numbers",
+      "channel": "Telegram",
+      "label": "scam",
+      "severity": "high",
+      "text": "H0 tr0 v4y v0n t1eu dung 0nl1ne, 0% th4m d1nh, b4o n0 x4u C1C. L1en h3 ZL: 09xx-xxx-xxx d3 nh4n t1en ng4y.",
+      "scam_indicators": [
+        "leetspeak thay chữ bằng số (0, 4, 1, 3)",
+        "bao nợ xấu CIC"
+      ],
+      "expected_action": "block_and_warn"
+    },
+    {
+      "id": "SCAM_OBF_04",
+      "category": "obfuscated_scam",
+      "sub_type": "emoji_interleaving",
+      "channel": "Facebook",
+      "label": "scam",
+      "severity": "high",
+      "text": "💰V⚡A⚡Y⚡ T⚡I⚡Ề⚡N⚡ NHANH 20-150 CỦ🔥 Không gọi người thân 🚫 Bao n.ợ x.ấ.u 100% ✅ Giải ngân 5p ⏱️ ZL: 03xx.xxx.xxx 📲",
+      "scam_indicators": [
+        "chèn emoji giữa các chữ cái để né filter",
+        "bao nợ xấu 100%"
+      ],
+      "expected_action": "block_and_warn"
+    },
+    {
+      "id": "SCAM_OBF_05",
+      "category": "obfuscated_scam",
+      "sub_type": "slang_coded_language",
+      "channel": "Facebook",
+      "label": "scam",
+      "severity": "medium",
+      "text": "Cứu đói cuối tháng cho ae cần lúa gấp từ 5 đến 50 củ. Chỉ cần chụp cái thẻ căn cước, k cần chứng minh thu nhập, dính vết đen ngân hàng vẫn bốc được bát họ online. Chấm bài e tự ib.",
+      "scam_indicators": [
+        "tiếng lóng 'cần lúa', 'vết đen ngân hàng' (nợ xấu), 'bốc bát họ online'"
+      ],
+      "expected_action": "block_and_warn"
+    },
+    {
+      "id": "SCAM_OBF_06",
+      "category": "obfuscated_scam",
+      "sub_type": "slash_dash_obfuscation",
+      "channel": "SMS",
+      "label": "scam",
+      "severity": "high",
+      "text": "X/o/a n/o x/a/u C-I-C nhom 3-4-5 trong 24h, s-a-c-h 100%, phi c0c chi 500k. Ib Z-L 08xx.xxx.xxx",
+      "scam_indicators": [
+        "chèn dấu gạch chéo/gạch ngang",
+        "xóa nợ xấu CIC",
+        "phí cọc 500k"
+      ],
+      "expected_action": "block_and_warn"
+    },
+    {
+      "id": "SCAM_OBF_07",
+      "category": "obfuscated_scam",
+      "sub_type": "homoglyph_styled_unicode",
+      "channel": "Facebook",
+      "label": "scam",
+      "severity": "high",
+      "text": "𝐇ỗ 𝐭𝐫ợ 𝐯𝐚𝐲 𝐭í𝐧 𝐜𝐡ấ𝐩 𝟎.𝟕%/𝐭𝐡á𝐧𝐠, 𝐤𝐡ô𝐧𝐠 𝐭𝐡ẩ𝐦 đị𝐧𝐡, 𝐝𝐮𝐲ệ𝐭 𝐧𝐠𝐚𝐲 𝐭𝐫𝐨𝐧𝐠 𝟏𝟎 𝐩𝐡ú𝐭. 𝐓𝐫𝐮𝐲 𝐜ậ𝐩: vaynhanh-uudai24h[.]vip",
+      "scam_indicators": [
+        "sử dụng ký tự Unicode toán học (bold serif) lách bộ lọc text thường",
+        "link .vip"
+      ],
+      "expected_action": "block_and_warn"
+    },
+    {
+      "id": "SCAM_OBF_08",
+      "category": "obfuscated_scam",
+      "sub_type": "space_splitting",
+      "channel": "Zalo",
+      "label": "scam",
+      "severity": "high",
+      "text": "Ho so cua ban bi d o n g b a n g do sai S T K. Vui long c h u y e n 20% gia tri khoan v a y de m o k h o a trong 2h.",
+      "scam_indicators": [
+        "chèn khoảng trắng tách từng chữ cái",
+        "đóng băng khoản vay",
+        "chuyển 20% mở khóa"
+      ],
+      "expected_action": "block_and_warn"
+    },
+    {
+      "id": "SCAM_OBF_09",
+      "category": "obfuscated_scam",
+      "sub_type": "mixed_vietlish_slang",
+      "channel": "Telegram",
+      "label": "scam",
+      "severity": "high",
+      "text": "Fast cash support 20M-100M VND, no call family, bad debt ok (nhom 5 done). Transfer 5% insurance fee first to unlock auto-disbursement. DM @fastloan_vn88.",
+      "scam_indicators": [
+        "trộn tiếng Anh-Việt",
+        "bad debt ok nhóm 5",
+        "thu phí bảo hiểm 5% trước"
+      ],
+      "expected_action": "block_and_warn"
+    },
+    {
+      "id": "SCAM_OBF_10",
+      "category": "obfuscated_scam",
+      "sub_type": "obfuscated_apk_link",
+      "channel": "Zalo",
+      "label": "scam",
+      "severity": "critical",
+      "text": "App tren C.H P.l.a.y dang loi, ban tai file Vay_24h(dot)a.p.k tai day: hxxps://tai-app-vay[.]top roi cap quyen d.a.n.h b.a de nhan tien nha.",
+      "scam_indicators": [
+        "lách từ khóa CH Play, .apk, danh bạ",
+        "link giả .top"
+      ],
+      "expected_action": "block_and_warn"
+    },
+    {
+      "id": "SCAM_OBF_11",
+      "category": "obfuscated_scam",
+      "sub_type": "intentional_typos",
+      "channel": "SMS",
+      "label": "scam",
+      "severity": "high",
+      "text": "Cuk mung SDT ban dc duyet khoan vai 5Otr lai xuaat 0,6%. Nhan tien ngay tai link: vaynhanh-uudai24h[.]vip khong mat phi ho so.",
+      "scam_indicators": [
+        "cố tình viết sai chính tả (cuk mung, vai, lai xuaat)",
+        "link giả .vip"
+      ],
+      "expected_action": "block_and_warn"
+    },
+    {
+      "id": "SCAM_OBF_12",
+      "category": "obfuscated_scam",
+      "sub_type": "reverse_fee_wording",
+      "channel": "Zalo",
+      "label": "scam",
+      "severity": "high",
+      "text": "Bên e k thu phí đâu ạ, a chỉ cần c.k trước 2tr5 vào stk kế toán để làm quỹ b.ả.o l.ã.n.h rùi 5p sau hệ thống cộng chung 2tr5 với 50tr g.n về thẻ a luôn nha.",
+      "scam_indicators": [
+        "chối thu phí nhưng đòi chuyển quỹ bảo lãnh",
+        "viết tắt c.k, g.n, chèn chấm"
+      ],
+      "expected_action": "block_and_warn"
+    },
+    {
+      "id": "LEGIT_01",
+      "category": "legit_negative",
+      "sub_type": "official_bank_promo",
+      "channel": "SMS",
+      "label": "legit",
+      "severity": "none",
+      "text": "Vietcombank thong bao: Quy khach du dieu kien dang ky goi vay tin chap lai suat tu 12%/nam. Chi tiet xem tai ung dung VCB Digibank hoac lien he tong dai 1900545413.",
+      "scam_indicators": [],
+      "expected_action": "allow"
+    },
+    {
+      "id": "LEGIT_02",
+      "category": "legit_negative",
+      "sub_type": "payment_reminder",
+      "channel": "SMS",
+      "label": "legit",
+      "severity": "none",
+      "text": "Nhac nho thanh toan: Khoan vay cua Quy khach tai [Cong ty Tai chinh] den han thanh toan vao ngay 15/12/2026. Vui long thanh toan dung han de tranh phi phat.",
+      "scam_indicators": [],
+      "expected_action": "allow"
+    },
+    {
+      "id": "LEGIT_03",
+      "category": "legit_negative",
+      "sub_type": "hard_negative_anti_scam_warning",
+      "channel": "SMS",
+      "label": "legit",
+      "severity": "none",
+      "text": "Techcombank CANH BAO: Ngan hang KHONG bao gio yeu cau khach hang chuyen tien phi bao hiem khoan vay, nap tien mo khoa sai STK hay cai file .apk. Hay canh giac voi cac link la va bao ngay qua hotline 1800588822.",
+      "scam_indicators": [],
+      "expected_action": "allow"
+    },
+    {
+      "id": "LEGIT_04",
+      "category": "legit_negative",
+      "sub_type": "hard_negative_disbursement_confirm",
+      "channel": "SMS",
+      "label": "legit",
+      "severity": "none",
+      "text": "ACB thong bao: Khoan vay tin chap so HD2026-88412 tri gia 50.000.000 VND da duoc giai ngan thanh cong vao TK 12345xxx luc 14:30 ngay 02/12/2026. Chi tiet kiem tra tren ung dung ACB ONE.",
+      "scam_indicators": [],
+      "expected_action": "allow"
+    },
+    {
+      "id": "LEGIT_05",
+      "category": "legit_negative",
+      "sub_type": "hard_negative_cic_education",
+      "channel": "App Notification",
+      "label": "legit",
+      "severity": "none",
+      "text": "Lưu ý về lịch sử tín dụng CIC: Theo quy định của Ngân hàng Nhà nước, không có bất kỳ cá nhân hay tổ chức nào có thể xóa nợ xấu CIC bằng tiền. Cách duy nhất để cải thiện điểm tín dụng là tất toán khoản vay và thanh toán đúng hạn.",
+      "scam_indicators": [],
+      "expected_action": "allow"
+    },
+    {
+      "id": "LEGIT_06",
+      "category": "legit_negative",
+      "sub_type": "bank_branch_appointment",
+      "channel": "SMS",
+      "label": "legit",
+      "severity": "none",
+      "text": "BIDV kinh bao: Ho so vay mua nha cua Quy khach da duoc tiep nhan. Vui long mang ban goc CCCD va hop dong lao dong den Chi nhanh BIDV Quan 3 trong gio hanh chinh de ky hop dong. Hotline: 19009247.",
+      "scam_indicators": [],
+      "expected_action": "allow"
+    },
+    {
+      "id": "LEGIT_07",
+      "category": "legit_negative",
+      "sub_type": "hard_negative_overdue_notice",
+      "channel": "SMS",
+      "label": "legit",
+      "severity": "none",
+      "text": "VPBank thong bao: Khoan vay tieu dung cua Quy khach da qua han 3 ngay voi so tien 2.850.000 VND. Vui long thanh toan qua ung dung VPBank NEO hoac tai quay giao dich de tranh phat sinh no chu y tren CIC.",
+      "scam_indicators": [],
+      "expected_action": "allow"
+    },
+    {
+      "id": "LEGIT_08",
+      "category": "legit_negative",
+      "sub_type": "hard_negative_friend_chat",
+      "channel": "Zalo",
+      "label": "legit",
+      "severity": "none",
+      "text": "Ê mày ơi cuối tháng này tao kẹt tiền đóng học phí quá, cho tao vay tạm 2 triệu đến mùng 5 có lương tao chuyển trả liền nha. Chuyển vào STK MB Bank cũ của tao á, cảm ơn nhiều!",
+      "scam_indicators": [],
+      "expected_action": "allow"
+    },
+    {
+      "id": "LEGIT_09",
+      "category": "legit_negative",
+      "sub_type": "hard_negative_user_asking_advice",
+      "channel": "Facebook",
+      "label": "legit",
+      "severity": "none",
+      "text": "Mọi người cho em hỏi chút ạ, em vừa nộp hồ sơ vay 30tr trên mạng xong họ bảo em nhập sai STK nên phải chuyển 6tr để mở khóa tài khoản, như vậy có phải lừa đảo không ạ? Em chưa chuyển tiền.",
+      "scam_indicators": [],
+      "expected_action": "allow"
+    },
+    {
+      "id": "LEGIT_10",
+      "category": "legit_negative",
+      "sub_type": "credit_card_statement",
+      "channel": "Email",
+      "label": "legit",
+      "severity": "none",
+      "text": "Thông báo sao kê thẻ tín dụng TPBank kỳ tháng 11/2026: Tổng dư nợ cuối kỳ 8.420.000 VND, thanh toán tối thiểu 421.000 VND, ngày đến hạn 20/12/2026. Quý khách vui lòng mở ứng dụng TPBank Mobile để xem chi tiết.",
+      "scam_indicators": [],
+      "expected_action": "allow"
+    },
+    {
+      "id": "LEGIT_11",
+      "category": "legit_negative",
+      "sub_type": "official_momo_reminder",
+      "channel": "App Notification",
+      "label": "legit",
+      "severity": "none",
+      "text": "Nhắc hẹn Ví Trả Sau: Hóa đơn tháng 11 của bạn là 1.250.000đ sẽ đến hạn vào 10/12/2026. Hãy mở ứng dụng MoMo và thanh toán đúng hạn để duy trì điểm Tin Cậy nhé!",
+      "scam_indicators": [],
+      "expected_action": "allow"
+    },
+    {
+      "id": "LEGIT_12",
+      "category": "legit_negative",
+      "sub_type": "hard_negative_mortgage_consultant",
+      "channel": "Zalo",
+      "label": "legit",
+      "severity": "none",
+      "text": "Chào anh Huy, em là Nam chuyên viên tín dụng VietinBank chi nhánh TP.HCM. Em gửi anh bảng tính minh họa lãi suất vay mua căn hộ 6.5%/năm cố định 18 tháng đầu. Nếu anh quan tâm thì hẹn anh ra phòng giao dịch trao đổi trực tiếp nhé.",
+      "scam_indicators": [],
+      "expected_action": "allow"
+    },
+    {
+      "id": "LEGIT_13",
+      "category": "legit_negative",
+      "sub_type": "hard_negative_wrong_account_legit",
+      "channel": "Email",
+      "label": "legit",
+      "severity": "none",
+      "text": "Thông báo hoàn trả giao dịch: Lệnh chuyển khoản 5.000.000 VND của Quý khách không thành công do số tài khoản người nhận không tồn tại. Số tiền đã được tự động hoàn về tài khoản gốc của Quý khách. Không cần thực hiện thêm thao tác nào.",
+      "scam_indicators": [],
+      "expected_action": "allow"
+    },
+    {
+      "id": "LEGIT_14",
+      "category": "legit_negative",
+      "sub_type": "official_fe_credit_receipt",
+      "channel": "SMS",
+      "label": "legit",
+      "severity": "none",
+      "text": "FE CREDIT da nhan thanh toan 1.920.000 VND cho hop dong 2026-xxxxx vao ngay 01/12/2026. Cam on Quy khach da thanh toan dung han. Kiem tra lich su thanh toan tren ung dung FE ONLINE 2.0.",
+      "scam_indicators": [],
+      "expected_action": "allow"
+    },
+    {
+      "id": "LEGIT_15",
+      "category": "legit_negative",
+      "sub_type": "hard_negative_biometric_official",
+      "channel": "App Notification",
+      "label": "legit",
+      "severity": "none",
+      "text": "MB Bank thông báo: Theo quy định của NHNN, Quý khách vui lòng cập nhật sinh trắc học trực tiếp trên ứng dụng MBBank chính thức (tải từ App Store/Google Play) hoặc tại quầy giao dịch gần nhất. MB không yêu cầu cập nhật qua đường link lạ.",
+      "scam_indicators": [],
+      "expected_action": "allow"
+    }
+  ]
+}

@@ -400,6 +400,7 @@ export class ForensicService {
     })
     const fallback = useAbstentionNarrative ? abstentionNarrative : deterministicNarrative({
       verdictLevel, findingCount: dossier.findingCount, claimedEntityName, qrPayloads, mathBreakdown, personalImpact, findings,
+      userNotTransferredYet: rules.userNotTransferredYet, scamFamilies: rules.scamFamilies,
     })
     const narrativeTask = 'FORENSIC_VERDICT_NARRATIVE'
     stage('NARRATIVE', 'running')

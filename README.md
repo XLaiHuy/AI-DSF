@@ -15,7 +15,7 @@ FinCopilot AI giúp cá nhân và hộ gia đình tại Việt Nam kiểm chứn
 
 | Màn hình | Chức năng chính |
 | --- | --- |
-| `/` | Đọc **FinCopilot tổng hợp hôm nay**, xem cảnh báo nổi bật và bấm 1 chạm chạy các mẫu Giám định (**Bẫy lỗi 102 VietQR**, **Hợp đồng lãi phẳng**, **Ví USDT lừa đảo**). |
+| `/` | Đọc **FinCopilot tổng hợp hôm nay**, xem cảnh báo nổi bật và bấm 1 chạm chạy các mẫu Giám định (**Bẫy chuyển tiền QR lỗi 102**, **Hợp đồng lãi phẳng**, **Ví USDT lừa đảo**). |
 | `/forensic` | Thẩm định đa phương thức (văn bản, ảnh chụp, mã VietQR, ví crypto, PDF tối đa 25 trang) theo khung **FERS-v1**, **Contract X-Ray** (`40,24% APR`), in đơn trình báo A05/tra soát A4 và xuất hồ sơ tình báo **STIX 2.1**. |
 | `/survey` | **5 chế độ** trên một màn hình: *Vay & Đảo nợ* (Khảo sát vay 18 gói, Đổi khoản vay / Đảo nợ, Tự nhập so sánh) và *Tích lũy & Mục tiêu* (Đầu tư/tích lũy, Lập kế hoạch mục tiêu). Hỗ trợ liên kết thẳng từ báo cáo hợp đồng qua `?auditId=` hoặc `?mode=`. |
 | `/profile` | Quản lý Sức khỏe tài chính, **Sổ vay**, **Sổ mục tiêu**, dự phóng dư nợ & tích lũy **6 / 12 / 24 tháng**, và kiểm soát quyền riêng tư trí nhớ AI. |
@@ -96,13 +96,13 @@ node scripts/check-production-env.mjs
 
 ## Kết quả kiểm chứng kỹ thuật
 
-Tổng cộng **1.353 ca kiểm thử tự động** *(+ 1 bài tích hợp Postgres/Redis opt-in)* đều đạt trên nhánh `dev`:
+Tổng cộng **1.457 ca kiểm thử tự động** *(+ 1 bài tích hợp Postgres/Redis opt-in)* đều đạt trên nhánh `dev`:
 
 | Cổng kiểm tra | Kết quả đo thực tế | Lệnh xác minh |
 | --- | --- | --- |
 | Toán tài chính (`@fincopilot/financial-math`) | **89 / 89** test đạt · **100 / 100** ca benchmark công thức | `pnpm --filter @fincopilot/financial-math test` |
 | Bộ đọc biểu lãi ngân hàng | **15 / 15** parser test đạt | `node --test scripts/bank-parsers/*.test.mjs` |
-| Backend API & Benchmark FERS-v1 | **1.067** ca mặc định đạt (**101 / 101** FERS tất định) · 1 ca tích hợp `RUN_LOAN_RATE_INTEGRATION` bỏ qua khi chạy offline | `pnpm --filter api exec vitest run src --pool=threads --maxWorkers=4 --testTimeout=15000` |
+| Backend API & Benchmark FERS-v1 | **1.171** ca mặc định đạt (gồm **101** kịch bản FERS-v1 tất định & **80** kịch bản kiểm thử lừa đảo cho vay giả lập) · 1 ca tích hợp `RUN_LOAN_RATE_INTEGRATION` bỏ qua khi chạy offline | `pnpm --filter api exec vitest run src --pool=threads --maxWorkers=4 --testTimeout=15000` |
 | Kiểm thử trình duyệt Playwright | **177 / 177** ca E2E đạt ở 320px, 360px, 390px và 1280px (kèm xuất PDF Dark/Light & kiểm tra tương phản `>= 4.5:1`) | `pnpm test:e2e -- --workers=2` |
 | Kiểm thử bảo mật (Security Smoke) | **5 / 5** ca kiểm tra header bảo mật & phân quyền đạt | `pnpm test:ai-e2e` |
 | Chất lượng mã & Build | TypeScript (`tsc --noEmit`), ESLint và production build sạch cho cả `api` và `web` | `pnpm lint` và `pnpm build` |
@@ -214,4 +214,8 @@ Tổng hợp toàn bộ phụ thuộc trực tiếp khai báo trong 5 manifest (
 2. **Catalog 38 sản phẩm (gồm 18 gói vay thuộc 5 mục đích) từ 16 tổ chức trong [config/loan-rate-snapshot.json](config/loan-rate-snapshot.json):**
    - **Ngân hàng & công ty tài chính:** Vietcombank (vay mua nhà, vay mua ô tô, tiết kiệm), BIDV (bổ sung vốn lưu động, vay mua nhà, tiết kiệm), VietinBank (tiết kiệm), Agribank (kinh doanh, nhà ở xã hội, tiết kiệm), MB (vay kinh doanh thế chấp, tiết kiệm), Techcombank (mua nhà, tiết kiệm), ACB (kinh doanh, tiết kiệm), VPBank (tín chấp, mua ô tô), VIB (tiêu dùng, mua ô tô), TPBank (FAQ vay tiêu dùng cá nhân), FE Credit & Home Credit (vay tiêu dùng trả góp).
    - **Tích lũy & Quỹ mở:** Túi Thần Tài (MoMo), VCBF, VinaCapital, Dragon Capital (DCVFM).
-3. **Nguồn đối chiếu kênh thanh toán:** OpenPhish ([điều khoản](https://openphish.com/terms.html)), URLhaus (`malware-filter` [repo](https://gitlab.com/malware-filter/urlhaus-filter)), GoPlus ([tài liệu](https://docs.gopluslabs.io/reference/api-overview)), mempool.space ([API](https://mempool.space/docs/api/rest)), Blockscout ([API](https://docs.blockscout.com/devs/blockscout-api)). Ảnh QR, hợp đồng mẫu và dữ liệu BGK là dữ liệu tổng hợp dùng cho mục đích kiểm chứng cuộc thi.
+3. **Nguồn đối chiếu kênh thanh toán:** OpenPhish ([điều khoản](https://openphish.com/terms.html)), URLhaus (`malware-filter` [repo](https://gitlab.com/malware-filter/urlhaus-filter)), GoPlus ([tài liệu](https://docs.gopluslabs.io/reference/api-overview)), mempool.space ([API](https://mempool.space/docs/api/rest)), Blockscout ([API](https://docs.blockscout.com/devs/blockscout-api)).
+4. **Cam kết dữ liệu cá nhân & dữ liệu doanh nghiệp (Điều 12.4):**
+   - Dự án **không sử dụng bất kỳ dữ liệu cá nhân thật** hay **dữ liệu nội bộ của doanh nghiệp/ngân hàng/tổ chức nào**.
+   - Toàn bộ hồ sơ BGK (`demo@fincopilot.vn`), ảnh chụp mã QR mẫu, hợp đồng mẫu và bộ 80 kịch bản kiểm thử lừa đảo cho vay (`apps/api/src/modules/forensic/eval/loan-scam-dataset-80.json`) là **dữ liệu tổng hợp giả lập (synthetic)** do nhóm tự biên soạn phục vụ kiểm chứng cuộc thi.
+   - Khi người dùng tải lên ảnh hoặc PDF trên hệ thống trực tuyến, FinCopilot AI tự động che thông tin nhạy cảm (PII: SĐT, CCCD, số tài khoản, email) trước khi lưu báo cáo và xóa tệp gốc khỏi RAM (`zero-fill`) ngay sau bước trích xuất.
