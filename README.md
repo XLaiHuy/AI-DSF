@@ -4,6 +4,21 @@
 
 FinCopilot AI giúp cá nhân và hộ gia đình tại Việt Nam kiểm chứng dấu hiệu lừa đảo trước khi bấm chuyển tiền, bóc tách chi phí thực ẩn sau hợp đồng vay và lập kế hoạch tài chính cá nhân có căn cứ toán học. Sản phẩm kết hợp hai chủ đề **Trợ lý AI (Trợ lý tài chính)** và **Chống lừa đảo**, kết nối chặt theo kiến trúc **Hybrid AI + Deterministic**.
 
+> **English TL;DR:** **FinCopilot AI** is a personal finance & anti-scam defense platform (`Next.js 15` + `NestJS 11 / Fastify` + `PostgreSQL / Redis`) built on a **Hybrid AI + Deterministic** architecture. Deterministic rules (**FERS-v1**, VietQR/STIX 2.1 checks) and **`decimal.js` financial math** (IRR, Actual/365 APR/EAR, DTI, amortization schedules — verified by **1,457 automated tests**) lock down all risk verdicts and monetary calculations, while multimodal LLMs explain findings in plain Vietnamese.
+
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/assets/fincopilot-cover.webp" alt="FinCopilot AI Forensic & Loan Simulator Dashboard" width="100%" />
+      <br /><sub><b>Forensic Triage & Loan X-Ray Workspace</b> (<a href="https://fincopilot-tht.me">Live App</a>)</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/assets/fincopilot-radar.webp" alt="FinCopilot AI Risk Radar & Personalized Impact" width="100%" />
+      <br /><sub><b>Verified Threat Radar & Cashflow Forecasting</b></sub>
+    </td>
+  </tr>
+</table>
+
 ---
 
 ## Trải nghiệm trực tuyến cho Ban Giám khảo
@@ -62,7 +77,8 @@ FinCopilot AI giúp cá nhân và hộ gia đình tại Việt Nam kiểm chứn
 Yêu cầu: **Node.js ≥ 24**, **pnpm 10.33.2**, và **Docker Compose v2** (chạy PostgreSQL 16 + Redis 7).
 
 ```powershell
-git switch dev
+git clone https://github.com/XLaiHuy/AI-DSF.git
+cd AI-DSF
 corepack enable
 Copy-Item .env.example .env   # Đặt JWT_SECRET riêng; có thể để trống key AI/OAuth để chạy luồng tất định
 pnpm install --frozen-lockfile
