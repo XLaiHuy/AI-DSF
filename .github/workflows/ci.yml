@@ -20,8 +20,11 @@ jobs:
           cache: pnpm
       - name: Install workspace dependencies
         run: pnpm install --frozen-lockfile
-      - name: Generate Prisma client
-        run: pnpm --filter api exec prisma generate
+      - name: Build internal workspace packages & generate Prisma client
+        run: |
+          pnpm --filter @fincopilot/shared-types build
+          pnpm --filter @fincopilot/financial-math build
+          pnpm --filter api exec prisma generate
       - name: Financial math tests
         run: pnpm --filter @fincopilot/financial-math test
       - name: Bank parser tests
