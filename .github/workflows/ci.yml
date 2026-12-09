@@ -33,5 +33,9 @@ jobs:
         run: pnpm --filter api exec vitest run src --pool=threads --maxWorkers=4 --testTimeout=15000
       - name: Lint workspace
         run: pnpm lint
-      - name: Typecheck workspace
-        run: pnpm typecheck
+      - name: Typecheck packages, web & build API
+        run: |
+          pnpm --filter @fincopilot/shared-types typecheck
+          pnpm --filter @fincopilot/financial-math typecheck
+          pnpm --filter web typecheck
+          pnpm --filter api build
